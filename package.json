@@ -1,0 +1,35 @@
+{
+  "name": "lms-operational-app",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "clean": "node -e \"for (const dir of ['.next', '.next-dev']) { try { require('fs').rmSync(dir, { recursive: true, force: true }); } catch (e) { console.error(e); } } console.log('Cache .next & .next-dev berhasil dibersihkan');\""
+  },
+  "dependencies": {
+    "@fortawesome/fontawesome-svg-core": "^7.3.1",
+    "@fortawesome/free-solid-svg-icons": "^7.3.1",
+    "@fortawesome/react-fontawesome": "^3.5.0",
+    "@types/pg": "^8.23.1",
+    "framer-motion": "^14.10.1",
+    "lucide-react": "^0.460.0",
+    "mysql2": "^3.24.6",
+    "next": "^15.1.0",
+    "pg": "^8.23.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "recharts": "^2.15.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.2"
+  }
+}

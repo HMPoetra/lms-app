@@ -1,0 +1,320 @@
+import {
+  ApprovalStatus,
+  AttendanceStatus,
+  EnrollmentStatus,
+  TrainingMethod,
+  UserRole,
+} from "./lms-types";
+
+export interface ValidationResult<T> {
+  ok: boolean;
+  data?: T;
+  error?: string;
+  fieldErrors?: Record<string, string>;
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const CERT_SERIAL_RE = /^[A-Z0-9\-\/]{6,48}$/;
+
+export const ALLOWED_USER_ROLES: readonly UserRole[] = [
+  "kepala_admin",
+  "admin",
+  "trainer",
+  "trainee",
+];
+
+/**
+ * Strips potentially dangerous HTML tags, script injections, and control characters
+ * from user-supplied plain text inputs while preserving normal punctuation.
+ */
+export function sanitizePlainText(input: unknown, maxLength = 500): string {
+  if (typeof input !== "string") return "";
+  return input
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
+    .replace(/on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLength);
+}
+
+/**
+ * Validates HTTP(S) or safe relative workspace URLs and blocks javascript:/data:/vbscript: vectors.
+ */
+export function validateSafeUrl(rawUrl: string): ValidationResult<string> {
+  const cleaned = sanitizePlainText(rawUrl, 1024);
+  if (!cleaned) {
+    return { ok: false, error: "URL tidak boleh kosong." };
+  }
+  if (/^(javascript|data|vbscript):/i.test(cleaned)) {
+    return { ok: false, error: "Skema URL tidak diizinkan demi keamanan." };
+  }
+  if (cleaned.startsWith("/")) {
+    return { ok: true, data: cleaned };
+  }
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { ok: false, error: "Gunakan protokol HTTP atau HTTPS yang valid." };
+    }
+    return { ok: true, data: parsed.toString() };
+  } catch {
+    return { ok: false, error: "Format URL tidak valid." };
+  }
+}
+
+export function validateEmail(emailRaw: unknown): ValidationResult<string> {
+  const cleaned = sanitizePlainText(emailRaw, 160).toLowerCase();
+  if (!cleaned) {
+    return { ok: false, error: "Email wajib diisi." };
+  }
+  if (!EMAIL_RE.test(cleaned)) {
+    return { ok: false, error: "Format email tidak valid." };
+  }
+  return { ok: true, data: cleaned };
+}
+
+export function validateLoginInput(payload: {
+  role?: unknown;
+  email?: unknown;
+  password?: unknown;
+}): ValidationResult<{ role: UserRole; email: string; password: string }> {
+  const role = String(payload.role || "") as UserRole;
+  const fieldErrors: Record<string, string> = {};
+
+  if (!ALLOWED_USER_ROLES.includes(role)) {
+    fieldErrors.role = "Role akun tidak dikenali.";
+  }
+
+  const emailRes = validateEmail(payload.email);
+  if (!emailRes.ok) {
+    fieldErrors.email = emailRes.error || "Email tidak valid.";
+  }
+
+  const password = typeof payload.password === "string" ? payload.password : "";
+  if (password.trim().length === 0) {
+    fieldErrors.password = "Kata sandi wajib diisi.";
+  } else if (password.length < 4) {
+    fieldErrors.password = "Kata sandi minimal 4 karakter.";
+  } else if (password.length > 128) {
+    fieldErrors.password = "Kata sandi maksimal 128 karakter.";
+  }
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return {
+      ok: false,
+      error: Object.values(fieldErrors)[0],
+      fieldErrors,
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      role,
+      email: emailRes.data!,
+      password,
+    },
+  };
+}
+
+export function validateCertificateSerialQuery(serialRaw: unknown): ValidationResult<string> {
+  const cleaned = sanitizePlainText(serialRaw, 64).toUpperCase();
+  if (!cleaned) {
+    return { ok: false, error: "Nomor seri sertifikat wajib diisi." };
+  }
+  if (!CERT_SERIAL_RE.test(cleaned)) {
+    return {
+      ok: false,
+      error:
+        "Nomor seri hanya boleh berisi huruf kapital, angka, '-' atau '/' (6-48 karakter).",
+    };
+  }
+  return { ok: true, data: cleaned };
+}
+
+export function validateProfileUpdateInput(payload: {
+  fullName?: unknown;
+  phoneNumber?: unknown;
+  password?: unknown;
+}): ValidationResult<{ fullName: string; phoneNumber: string; password?: string }> {
+  const fieldErrors: Record<string, string> = {};
+  const fullName = sanitizePlainText(payload.fullName, 120);
+  const phoneNumber = sanitizePlainText(payload.phoneNumber, 32);
+
+  if (fullName.length < 2) {
+    fieldErrors.fullName = "Nama lengkap minimal 2 karakter.";
+  }
+  if (phoneNumber && !/^[0-9+\-\s()]{6,24}$/.test(phoneNumber)) {
+    fieldErrors.phoneNumber = "Format nomor telepon tidak valid.";
+  }
+
+  let password: string | undefined;
+  if (typeof payload.password === "string" && payload.password.trim().length > 0) {
+    if (payload.password.trim().length < 6) {
+      fieldErrors.password = "Kata sandi baru minimal 6 karakter.";
+    } else {
+      password = payload.password.trim().slice(0, 128);
+    }
+  }
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return { ok: false, error: Object.values(fieldErrors)[0], fieldErrors };
+  }
+
+  return { ok: true, data: { fullName, phoneNumber, password } };
+}
+
+export function validateModuleInput(payload: {
+  moduleTitle?: unknown;
+  syllabusSummary?: unknown;
+  standardHours?: unknown;
+  passingGrade?: unknown;
+}): ValidationResult<{
+  moduleTitle: string;
+  syllabusSummary: string;
+  standardHours: number;
+  passingGrade: number;
+}> {
+  const fieldErrors: Record<string, string> = {};
+  const moduleTitle = sanitizePlainText(payload.moduleTitle, 180);
+  const syllabusSummary = sanitizePlainText(payload.syllabusSummary, 1200);
+  const standardHours = Number(payload.standardHours);
+  const passingGrade = Number(payload.passingGrade ?? 75);
+
+  if (moduleTitle.length < 3) {
+    fieldErrors.moduleTitle = "Judul modul minimal 3 karakter.";
+  }
+  if (!Number.isFinite(standardHours) || standardHours <= 0 || standardHours > 500) {
+    fieldErrors.standardHours = "Durasi standar harus antara 1 sampai 500 jam.";
+  }
+  if (!Number.isFinite(passingGrade) || passingGrade < 40 || passingGrade > 100) {
+    fieldErrors.passingGrade = "Ambang batas kelulusan harus antara 40 hingga 100.";
+  }
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return { ok: false, error: Object.values(fieldErrors)[0], fieldErrors };
+  }
+
+  return {
+    ok: true,
+    data: { moduleTitle, syllabusSummary, standardHours, passingGrade },
+  };
+}
+
+export function validateScheduleInput(payload: {
+  moduleId?: unknown;
+  trainerId?: unknown;
+  method?: unknown;
+  roomOrLink?: unknown;
+  startDate?: unknown;
+  endDate?: unknown;
+  startTime?: unknown;
+  endTime?: unknown;
+  maxQuota?: unknown;
+}): ValidationResult<{
+  moduleId: number;
+  trainerId: string;
+  method: TrainingMethod;
+  roomOrLink: string;
+  startDate: string;
+  endDate: string;
+  startTime: string;
+  endTime: string;
+  maxQuota: number;
+}> {
+  const fieldErrors: Record<string, string> = {};
+  const moduleId = Number(payload.moduleId);
+  const trainerId = sanitizePlainText(payload.trainerId, 80);
+  const method = String(payload.method || "Online") as TrainingMethod;
+  const roomOrLink = sanitizePlainText(payload.roomOrLink, 240);
+  const startDate = sanitizePlainText(payload.startDate, 20);
+  const endDate = sanitizePlainText(payload.endDate || payload.startDate, 20);
+  const startTime = sanitizePlainText(payload.startTime, 10);
+  const endTime = sanitizePlainText(payload.endTime, 10);
+  const maxQuota = Number(payload.maxQuota);
+
+  if (!Number.isInteger(moduleId) || moduleId <= 0) {
+    fieldErrors.moduleId = "Modul pelatihan wajib dipilih.";
+  }
+  if (!trainerId) fieldErrors.trainerId = "Trainer wajib dipilih.";
+  if (!["Online", "Offline", "Hybrid"].includes(method)) {
+    fieldErrors.method = "Metode harus Online, Offline, atau Hybrid.";
+  }
+  if (!roomOrLink) fieldErrors.roomOrLink = "Ruangan atau tautan sesi wajib diisi.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+    fieldErrors.startDate = "Tanggal mulai harus format YYYY-MM-DD.";
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+    fieldErrors.endDate = "Tanggal selesai harus format YYYY-MM-DD.";
+  } else if (startDate > endDate) {
+    fieldErrors.endDate = "Tanggal selesai tidak boleh sebelum tanggal mulai.";
+  }
+  if (!/^\d{2}:\d{2}$/.test(startTime)) fieldErrors.startTime = "Jam mulai tidak valid.";
+  if (!/^\d{2}:\d{2}$/.test(endTime)) fieldErrors.endTime = "Jam selesai tidak valid.";
+  if (startDate === endDate && startTime >= endTime) {
+    fieldErrors.endTime = "Jam selesai harus lebih akhir dari jam mulai.";
+  }
+  if (!Number.isInteger(maxQuota) || maxQuota < 1 || maxQuota > 1000) {
+    fieldErrors.maxQuota = "Kuota kelas harus 1 - 1000 peserta.";
+  }
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return { ok: false, error: Object.values(fieldErrors)[0], fieldErrors };
+  }
+
+  return {
+    ok: true,
+    data: {
+      moduleId,
+      trainerId,
+      method,
+      roomOrLink,
+      startDate,
+      endDate,
+      startTime,
+      endTime,
+      maxQuota,
+    },
+  };
+}
+
+export function validateEnrollmentStatusPatch(payload: {
+  enrollmentId?: unknown;
+  attendanceStatus?: unknown;
+  status?: unknown;
+}): ValidationResult<{
+  enrollmentId: number;
+  attendanceStatus?: AttendanceStatus;
+  status?: EnrollmentStatus;
+}> {
+  const enrollmentId = Number(payload.enrollmentId);
+  if (!Number.isInteger(enrollmentId) || enrollmentId <= 0) {
+    return { ok: false, error: "ID enrollment wajib berupa bilangan bulat positif." };
+  }
+  const attendanceStatus = payload.attendanceStatus as AttendanceStatus | undefined;
+  const status = payload.status as EnrollmentStatus | undefined;
+
+  if (
+    attendanceStatus &&
+    !["Hadir", "Izin", "Alpha", "Belum Dicatat"].includes(attendanceStatus)
+  ) {
+    return { ok: false, error: "Status presensi tidak valid." };
+  }
+  if (
+    status &&
+    !["Pending", "On Progress", "Completed", "Suspended", "Failed", "Cancelled"].includes(status)
+  ) {
+    return { ok: false, error: "Status enrollment tidak valid." };
+  }
+  return { ok: true, data: { enrollmentId, attendanceStatus, status } };
+}
+
+export function validateApprovalStatus(raw: unknown): ValidationResult<ApprovalStatus> {
+  const val = String(raw || "") as ApprovalStatus;
+  if (!["Draft", "Pending Verification", "Approved", "Done", "Rejected", "Archived"].includes(val)) {
+    return { ok: false, error: "Status persetujuan tidak valid." };
+  }
+  return { ok: true, data: val };
+}

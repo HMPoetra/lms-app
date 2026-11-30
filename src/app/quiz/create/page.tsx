@@ -1,0 +1,912 @@
+"use client";
+
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Layers,
+  Link2,
+  Plus,
+  SlidersHorizontal,
+} from "lucide-react";
+
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  useLMS,
+  QuizCategory,
+  QUIZ_CATEGORIES,
+  DEFAULT_MODULE_WEIGHT_CONFIG,
+} from "@/context/LMSContext";
+import { QUIZ_CATEGORY_META } from "@/components/QuizCardHelpers";
+import { dispatchNavigationStart } from "@/components/LoadingIndicators";
+
+type SubmitTarget = "detail" | "list";
+
+export default function CreateQuizPage() {
+  const router = useRouter();
+  const {
+    modules,
+    moduleWeightModes,
+    createQuizPackage,
+    addMcQuestion,
+    addEssayPrompt,
+    addCaseTask,
+    addCrosswordClue,
+    cloneCrosswordCluesToModule,
+    createSopGameChallenge,
+    cloneSopGameToModule,
+  } = useLMS();
+
+  const defaultModId = modules[0]?.id ?? 1;
+
+  const [selectedModuleId, setSelectedModuleId] = useState<number>(defaultModId);
+  const [creatorCategory, setCreatorCategory] = useState<QuizCategory>("Pilihan Ganda");
+  const [creatorQuizTitle, setCreatorQuizTitle] = useState("");
+  const [creatorQuizDesc, setCreatorQuizDesc] = useState("");
+  const [creatorMinutes, setCreatorMinutes] = useState<number>(25);
+  const [creatorPassingGrade, setCreatorPassingGrade] = useState<number>(75);
+  const [creatorAttemptLimit, setCreatorAttemptLimit] = useState<number>(0);
+  const [creatorInstructions, setCreatorInstructions] = useState<string>("");
+  const [creatorLinkedModuleIds, setCreatorLinkedModuleIds] = useState<number[]>([defaultModId]);
+  const [creatorStarterMode, setCreatorStarterMode] = useState<
+    "custom" | "template" | "empty"
+  >("custom");
+
+  // Starter item states per category
+  const [creatorQText, setCreatorQText] = useState("");
+  const [creatorOpts, setCreatorOpts] = useState<[string, string, string, string, string]>([
+    "A. ",
+    "B. ",
+    "C. ",
+    "D. ",
+    "E. ",
+  ]);
+  const [creatorCorrectIdx, setCreatorCorrectIdx] = useState<number>(0);
+
+  const [creatorTtsWord, setCreatorTtsWord] = useState("");
+  const [creatorTtsDir, setCreatorTtsDir] = useState<"ACROSS" | "DOWN">("ACROSS");
+  const [creatorTtsRow, setCreatorTtsRow] = useState<number>(0);
+  const [creatorTtsCol, setCreatorTtsCol] = useState<number>(0);
+  const [creatorTtsClue, setCreatorTtsClue] = useState("");
+
+  const [creatorGameTitle, setCreatorGameTitle] = useState("");
+  const [creatorGameDesc, setCreatorGameDesc] = useState(
+    "Susun tahapan prosedur operasional standar (SOP) secara berurutan."
+  );
+  const [creatorGameStep1, setCreatorGameStep1] = useState("");
+  const [creatorGameStep2, setCreatorGameStep2] = useState("");
+
+  const [creatorEssayTitle, setCreatorEssayTitle] = useState("");
+  const [creatorEssayPrompt, setCreatorEssayPrompt] = useState("");
+  const [creatorEssayKeywords, setCreatorEssayKeywords] = useState(
+    "SOP, K3, OPM, Verifikasi"
+  );
+
+  const [creatorTaskTitle, setCreatorTaskTitle] = useState("");
+  const [creatorTaskScenario, setCreatorTaskScenario] = useState("");
+  const [creatorTaskDeliverables, setCreatorTaskDeliverables] = useState(
+    "Foto hasil praktik lapangan\nDokumen checklist verifikasi"
+  );
+
+  const [submittingTarget, setSubmittingTarget] = useState<SubmitTarget | null>(null);
+
+  // Sync initial ?moduleId=...&category=... query params cleanly without Suspense requirement
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const modParam = Number(params.get("moduleId"));
+    const catParam = params.get("category") as QuizCategory | null;
+
+    if (modParam && modules.some((m) => m.id === modParam)) {
+      const targetMod = modules.find((m) => m.id === modParam);
+      setSelectedModuleId(modParam);
+      setCreatorLinkedModuleIds([modParam]);
+      if (targetMod?.passingGrade) {
+        setCreatorPassingGrade(targetMod.passingGrade);
+      }
+    }
+
+    if (catParam && QUIZ_CATEGORIES.includes(catParam)) {
+      setCreatorCategory(catParam);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const primarySelectedModule = useMemo(
+    () => modules.find((m) => m.id === selectedModuleId) || modules[0],
+    [modules, selectedModuleId]
+  );
+
+  const activeWeightConfig = useMemo(
+    () => moduleWeightModes[selectedModuleId] || DEFAULT_MODULE_WEIGHT_CONFIG,
+    [moduleWeightModes, selectedModuleId]
+  );
+  const quizMode = activeWeightConfig.quizMode;
+  const ttsMode = activeWeightConfig.ttsMode;
+
+  const activeMeta = QUIZ_CATEGORY_META[creatorCategory];
+
+  const toggleLinkedModule = (modId: number) => {
+    setCreatorLinkedModuleIds((prev) => {
+      if (prev.includes(modId)) {
+        if (prev.length <= 1) return prev;
+        return prev.filter((id) => id !== modId);
+      }
+      return [...prev, modId];
+    });
+  };
+
+  const executeCreateQuiz = (target: SubmitTarget) => {
+    if (submittingTarget) return;
+    setSubmittingTarget(target);
+
+    const targetLinkedIds =
+      creatorLinkedModuleIds.length > 0 ? creatorLinkedModuleIds : [selectedModuleId];
+    const resolvedTitle =
+      creatorQuizTitle.trim() ||
+      `${activeMeta.title} — ${primarySelectedModule?.moduleCode || "Modul"}`;
+
+    const createdPkg = createQuizPackage({
+      title: resolvedTitle,
+      category: creatorCategory,
+      linkedModuleIds: targetLinkedIds,
+      estimatedMinutes: Math.max(5, Number(creatorMinutes) || 25),
+      passingGrade: Math.min(100, Math.max(1, Number(creatorPassingGrade) || 75)),
+      attemptLimit: creatorAttemptLimit > 0 ? creatorAttemptLimit : undefined,
+      instructions: creatorInstructions.trim() || undefined,
+      description: creatorQuizDesc.trim() || activeMeta.subtitle,
+    });
+
+    const primaryModId = targetLinkedIds.includes(selectedModuleId)
+      ? selectedModuleId
+      : targetLinkedIds[0];
+
+    if (creatorStarterMode === "template") {
+      if (creatorCategory === "Teka Teki Silang") {
+        cloneCrosswordCluesToModule(primaryModId, 1, createdPkg.id, {
+          skipCategorySync: true,
+        });
+      } else if (creatorCategory === "Games") {
+        cloneSopGameToModule(primaryModId, 1, createdPkg.id, {
+          skipCategorySync: true,
+        });
+      }
+    } else if (creatorStarterMode === "custom") {
+      if (creatorCategory === "Pilihan Ganda" && creatorQText.trim()) {
+        addMcQuestion(
+          {
+            moduleId: primaryModId,
+            quizPackageId: createdPkg.id,
+            question: creatorQText.trim(),
+            options: creatorOpts,
+            correctIndex: creatorCorrectIdx,
+            weight: quizMode === "manual" ? 100 : undefined,
+          },
+          { skipCategorySync: true }
+        );
+      } else if (
+        creatorCategory === "Teka Teki Silang" &&
+        creatorTtsWord.trim() &&
+        creatorTtsClue.trim()
+      ) {
+        addCrosswordClue(
+          {
+            moduleId: primaryModId,
+            quizPackageId: createdPkg.id,
+            number: 1,
+            direction: creatorTtsDir,
+            word: creatorTtsWord.trim().toUpperCase(),
+            clue: creatorTtsClue.trim(),
+            row: creatorTtsRow,
+            col: creatorTtsCol,
+            weight: ttsMode === "manual" ? 100 : undefined,
+          },
+          { skipCategorySync: true }
+        );
+      } else if (
+        creatorCategory === "Games" &&
+        creatorGameTitle.trim() &&
+        creatorGameStep1.trim() &&
+        creatorGameStep2.trim()
+      ) {
+        createSopGameChallenge(
+          {
+            moduleId: primaryModId,
+            quizPackageId: createdPkg.id,
+            title: creatorGameTitle.trim(),
+            description: creatorGameDesc.trim() || "Susun urutan SOP secara berurutan.",
+            orderedSteps: [creatorGameStep1.trim(), creatorGameStep2.trim()],
+          },
+          { skipCategorySync: true }
+        );
+      } else if (
+        creatorCategory === "Esay" &&
+        creatorEssayTitle.trim() &&
+        creatorEssayPrompt.trim()
+      ) {
+        const keywords = creatorEssayKeywords
+          .split(",")
+          .map((k) => k.trim())
+          .filter(Boolean);
+        addEssayPrompt(
+          {
+            moduleId: primaryModId,
+            quizPackageId: createdPkg.id,
+            title: creatorEssayTitle.trim(),
+            prompt: creatorEssayPrompt.trim(),
+            rubricKeywords: keywords.length > 0 ? keywords : ["SOP", "Verifikasi"],
+          },
+          { skipCategorySync: true }
+        );
+      } else if (
+        creatorCategory === "Tugas" &&
+        creatorTaskTitle.trim() &&
+        creatorTaskScenario.trim()
+      ) {
+        const deliv = creatorTaskDeliverables
+          .split("\n")
+          .map((d) => d.trim())
+          .filter(Boolean);
+        addCaseTask(
+          {
+            moduleId: primaryModId,
+            quizPackageId: createdPkg.id,
+            title: creatorTaskTitle.trim(),
+            scenario: creatorTaskScenario.trim(),
+            deliverables: deliv.length > 0 ? deliv : ["Dokumen hasil praktik lapangan"],
+          },
+          { skipCategorySync: true }
+        );
+      }
+    }
+
+    const nextUrl =
+      target === "detail"
+        ? `/quiz/${encodeURIComponent(createdPkg.id)}?moduleId=${primaryModId}`
+        : `/quiz?moduleId=${primaryModId}&quizId=${encodeURIComponent(createdPkg.id)}`;
+
+    dispatchNavigationStart(nextUrl);
+    router.push(nextUrl);
+  };
+
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    executeCreateQuiz("detail");
+  };
+
+  const handleSaveAndBackToList = () => {
+    const form = document.getElementById("create-quiz-form") as HTMLFormElement | null;
+    if (form && !form.reportValidity()) return;
+    executeCreateQuiz("list");
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* TOP PAGE CONTAINER + HEADER */}
+      <div
+        className={`bg-white rounded-2xl border ${activeMeta.cardBorder} border-t-4 ${activeMeta.topAccent} shadow-sm overflow-hidden`}
+      >
+        {/* Top Action Navigation Strip */}
+        <div className="px-4 sm:px-6 py-3 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+          <Link
+            href={`/quiz?moduleId=${selectedModuleId}`}
+            className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 hover:text-blue-700 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:border-blue-300 transition"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Kembali ke Daftar Quiz</span>
+          </Link>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-medium text-slate-500">
+              Kategori Aktif:
+            </span>
+            <span
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 ${activeMeta.badgeBg}`}
+            >
+              <activeMeta.icon className="w-3 h-3" />
+              <span>{activeMeta.shortBadge}</span>
+            </span>
+          </div>
+        </div>
+
+        {/* Workspace Banner */}
+        <div
+          className={`px-4 sm:px-6 py-5 ${activeMeta.headerBg} border-b border-slate-100 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4`}
+        >
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold text-blue-700 bg-white px-2.5 py-0.5 rounded-full border border-blue-200/80">
+                Trainer Assessment Builder
+              </span>
+              {primarySelectedModule && (
+                <span className="font-mono text-[11px] font-semibold text-slate-700 bg-white px-2.5 py-0.5 rounded-full border border-slate-200">
+                  Default Modul: {primarySelectedModule.moduleCode}
+                </span>
+              )}
+            </div>
+            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2.5">
+              <activeMeta.icon className={`w-5 h-5 shrink-0 ${activeMeta.iconText}`} />
+              <span>Buat {activeMeta.title} Baru &amp; Tentukan Modul Terkait</span>
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-3xl">
+              {activeMeta.subtitle}. Anda dapat mengganti kategori evaluasi, menghubungkan ke
+              satu atau beberapa modul pelatihan, serta langsung menambahkan item soal/challenge awal.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* MAIN FORM BODY */}
+      <form
+        id="create-quiz-form"
+        onSubmit={handleFormSubmit}
+        className="space-y-6 text-xs"
+      >
+        {/* STEP 1: PILIH JENIS / KATEGORI QUIZ */}
+        <div className="bg-white rounded-2xl p-4 sm:p-6 border border-slate-200/90 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="font-bold text-slate-800 text-xs flex items-center gap-2">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600" />
+              <span>1. Pilih Jenis / Kategori Evaluasi</span>
+            </label>
+            <span className="text-[11px] text-slate-500">
+              Terpilih: <strong className="text-slate-900">{creatorCategory}</strong>
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+            {QUIZ_CATEGORIES.map((cat) => {
+              const meta = QUIZ_CATEGORY_META[cat];
+              const selected = creatorCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setCreatorCategory(cat);
+                    setCreatorStarterMode("custom");
+                  }}
+                  className={`p-3.5 rounded-xl border text-left transition flex items-start gap-2.5 ${selected
+                    ? `border-blue-600 bg-blue-50/70 ring-2 ring-blue-500/20 shadow-xs`
+                    : "border-slate-200 bg-white hover:bg-slate-50"
+                    }`}
+                >
+                  <meta.icon className={`w-4 h-4 mt-0.5 shrink-0 ${meta.iconText}`} />
+                  <div className="min-w-0">
+                    <div className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                      <span>{meta.shortBadge}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 leading-snug mt-0.5 line-clamp-2">
+                      {meta.subtitle}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* STEP 2 & STEP 3 GRID */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* STEP 2: DETAIL PAKET QUIZ */}
+          <div className="lg:col-span-6 bg-white rounded-2xl p-4 sm:p-6 border border-slate-200/90 shadow-sm space-y-4">
+            <div className="font-bold text-slate-800 text-xs flex items-center gap-2 pb-3 border-b border-slate-100">
+              <Layers className="w-3.5 h-3.5 text-indigo-600" />
+              <span>2. Detail Paket {activeMeta.shortBadge}</span>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1.5">
+                Nama / Judul Quiz <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="text"
+                value={creatorQuizTitle}
+                onChange={(e) => setCreatorQuizTitle(e.target.value)}
+                placeholder={`Contoh: ${activeMeta.title} — ${primarySelectedModule?.moduleCode || "FTTH"
+                  } Batch 2`}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">
+                  Estimasi Durasi (Menit)
+                </label>
+                <input
+                  type="number"
+                  min={5}
+                  max={180}
+                  value={creatorMinutes}
+                  onChange={(e) => setCreatorMinutes(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">
+                  Passing Grade / KKM (%)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={creatorPassingGrade}
+                  onChange={(e) => setCreatorPassingGrade(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">
+                  Batas Percobaan (0 = Bebas)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={20}
+                  value={creatorAttemptLimit}
+                  onChange={(e) => setCreatorAttemptLimit(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1.5">
+                Instruksi Pengerjaan Trainee (Opsional)
+              </label>
+              <input
+                type="text"
+                value={creatorInstructions}
+                onChange={(e) => setCreatorInstructions(e.target.value)}
+                placeholder="Contoh: Kerjakan mandiri tanpa membuka tab lain. Nilai KKM minimal 75."
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1.5">
+                Deskripsi Singkat (Opsional)
+              </label>
+              <textarea
+                rows={3}
+                value={creatorQuizDesc}
+                onChange={(e) => setCreatorQuizDesc(e.target.value)}
+                placeholder="Keterangan singkat materi yang diujikan, aturan pengerjaan, atau instruksi peserta..."
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+
+          {/* STEP 3: CHECKLIST MULTI-SELECT MODUL TERKAIT */}
+          <div className="lg:col-span-6 bg-white rounded-2xl p-4 sm:p-6 border border-slate-200/90 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <label className="font-bold text-slate-800 text-xs flex items-center gap-2">
+                <Link2 className="w-3.5 h-3.5 text-blue-600" />
+                <span>3. Tentukan Modul Terkait</span>
+              </label>
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                {creatorLinkedModuleIds.length} Modul Dipilih
+              </span>
+            </div>
+
+            <p className="text-[11px] text-slate-500">
+              Anda boleh memilih lebih dari 1 modul. Paket quiz ini akan otomatis muncul pada daftar
+              evaluasi serta fitur <strong>Sisipkan Kuis</strong> di seluruh modul yang dipilih.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto pr-1">
+              {modules.map((mod) => {
+                const checked = creatorLinkedModuleIds.includes(mod.id);
+                return (
+                  <label
+                    key={mod.id}
+                    className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ${checked
+                      ? "bg-blue-50/70 border-blue-500 ring-1 ring-blue-500/20"
+                      : "bg-slate-50/70 border-slate-200 hover:bg-white"
+                      }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleLinkedModule(mod.id)}
+                      className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-mono text-[10px] font-semibold text-blue-600">
+                        {mod.moduleCode}
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-800 leading-snug line-clamp-2">
+                        {mod.moduleTitle}
+                      </div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* STEP 4: KONTEN AWAL QUIZ */}
+        <div className="bg-white rounded-2xl p-4 sm:p-6 border border-slate-200/90 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-100">
+            <label className="font-bold text-slate-800 text-xs flex items-center gap-2">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              <span>4. Konten Awal {creatorCategory}</span>
+            </label>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setCreatorStarterMode("custom")}
+                className={`px-3 py-1.5 rounded-xl font-semibold border transition ${creatorStarterMode === "custom"
+                  ? "bg-slate-900 text-white border-slate-900"
+                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                  }`}
+              >
+                Isi Item Pertama Sekarang
+              </button>
+              {(creatorCategory === "Teka Teki Silang" || creatorCategory === "Games") && (
+                <button
+                  type="button"
+                  onClick={() => setCreatorStarterMode("template")}
+                  className={`px-3 py-1.5 rounded-xl font-semibold border transition ${creatorStarterMode === "template"
+                    ? "bg-amber-600 text-white border-amber-600"
+                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                    }`}
+                >
+                  Salin Template MOD-FTTH-101
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCreatorStarterMode("empty")}
+                className={`px-3 py-1.5 rounded-xl font-semibold border transition ${creatorStarterMode === "empty"
+                  ? "bg-slate-900 text-white border-slate-900"
+                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                  }`}
+              >
+                Buat Kosong (Isi Soal di Halaman Detail)
+              </button>
+            </div>
+          </div>
+
+          {creatorStarterMode === "custom" && (
+            <div className="p-4 sm:p-5 rounded-xl bg-slate-50/80 border border-slate-200 space-y-4">
+              {creatorCategory === "Pilihan Ganda" && (
+                <>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1.5">
+                      Pertanyaan Pertama <span className="text-rose-600">*</span>
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={creatorQText}
+                      onChange={(e) => setCreatorQText(e.target.value)}
+                      placeholder="Tulis pertanyaan pilihan ganda..."
+                      className="w-full rounded-xl border border-slate-200 p-3 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <div className="font-semibold text-slate-700">
+                      Pilihan Jawaban (A–E) &amp; Kunci Jawaban:
+                    </div>
+                    {creatorOpts.map((opt, idx) => (
+                      <div key={idx} className="flex items-center gap-2.5">
+                        <input
+                          type="text"
+                          value={opt}
+                          onChange={(e) => {
+                            const copy = [...creatorOpts] as [
+                              string,
+                              string,
+                              string,
+                              string,
+                              string
+                            ];
+                            copy[idx] = e.target.value;
+                            setCreatorOpts(copy);
+                          }}
+                          className="flex-1 rounded-xl border border-slate-200 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          required
+                        />
+                        <label className="flex items-center gap-1.5 font-semibold text-emerald-700 shrink-0 px-3 py-1.5 rounded-xl bg-white border border-slate-200 cursor-pointer">
+                          <input
+                            type="radio"
+                            name="creatorCorrect"
+                            checked={creatorCorrectIdx === idx}
+                            onChange={() => setCreatorCorrectIdx(idx)}
+                          />
+                          <span>Kunci</span>
+                        </label>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {creatorCategory === "Teka Teki Silang" && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="lg:col-span-2">
+                      <label className="block font-semibold text-slate-700 mb-1.5">
+                        Kata Kunci <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={creatorTtsWord}
+                        onChange={(e) => setCreatorTtsWord(e.target.value)}
+                        placeholder="Contoh: GPON"
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white uppercase font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1.5">
+                        Arah
+                      </label>
+                      <select
+                        value={creatorTtsDir}
+                        onChange={(e) =>
+                          setCreatorTtsDir(e.target.value as "ACROSS" | "DOWN")
+                        }
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="ACROSS">Mendatar (ACROSS)</option>
+                        <option value="DOWN">Menurun (DOWN)</option>
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1.5">
+                          Row (0–8)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={8}
+                          value={creatorTtsRow}
+                          onChange={(e) => setCreatorTtsRow(Number(e.target.value))}
+                          className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1.5">
+                          Col (0–8)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={8}
+                          value={creatorTtsCol}
+                          onChange={(e) => setCreatorTtsCol(Number(e.target.value))}
+                          className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1.5">
+                      Petunjuk (Clue) <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={creatorTtsClue}
+                      onChange={(e) => setCreatorTtsClue(e.target.value)}
+                      placeholder="Contoh: Teknologi jaringan akses serat optik Gigabit"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      required
+                    />
+                  </div>
+                </>
+              )}
+
+              {creatorCategory === "Games" && (
+                <>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1.5">
+                        Judul Challenge Games Urutan SOP <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={creatorGameTitle}
+                        onChange={(e) => setCreatorGameTitle(e.target.value)}
+                        placeholder="Contoh: Urutan SOP Penanganan Gangguan..."
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1.5">
+                        Deskripsi Challenge
+                      </label>
+                      <input
+                        type="text"
+                        value={creatorGameDesc}
+                        onChange={(e) => setCreatorGameDesc(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1.5">
+                        Langkah #1 <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={creatorGameStep1}
+                        onChange={(e) => setCreatorGameStep1(e.target.value)}
+                        placeholder="1. Cek keselamatan kerja & tiket..."
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1.5">
+                        Langkah #2 <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={creatorGameStep2}
+                        onChange={(e) => setCreatorGameStep2(e.target.value)}
+                        placeholder="2. Verifikasi hasil & submit report..."
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        required
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {creatorCategory === "Esay" && (
+                <>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1.5">
+                      Judul Soal Esay <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={creatorEssayTitle}
+                      onChange={(e) => setCreatorEssayTitle(e.target.value)}
+                      placeholder="Contoh: Analisa Masalah Koneksi Wi-Fi 6..."
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1.5">
+                      Pertanyaan Esay <span className="text-rose-600">*</span>
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={creatorEssayPrompt}
+                      onChange={(e) => setCreatorEssayPrompt(e.target.value)}
+                      placeholder="Tuliskan soal uraian analitis..."
+                      className="w-full rounded-xl border border-slate-200 p-3 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1.5">
+                      Kata Kunci Rubrik (Pisahkan Koma)
+                    </label>
+                    <input
+                      type="text"
+                      value={creatorEssayKeywords}
+                      onChange={(e) => setCreatorEssayKeywords(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                </>
+              )}
+
+              {creatorCategory === "Tugas" && (
+                <>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1.5">
+                      Judul Tugas Studi Kasus <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={creatorTaskTitle}
+                      onChange={(e) => setCreatorTaskTitle(e.target.value)}
+                      placeholder="Contoh: Uji Heatmapping Wi-Fi Dual Band"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1.5">
+                      Skenario Tugas <span className="text-rose-600">*</span>
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={creatorTaskScenario}
+                      onChange={(e) => setCreatorTaskScenario(e.target.value)}
+                      placeholder="Deskripsikan instruksi tugas praktik..."
+                      className="w-full rounded-xl border border-slate-200 p-3 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1.5">
+                      Deliverables Wajib (1 Baris per Item)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={creatorTaskDeliverables}
+                      onChange={(e) => setCreatorTaskDeliverables(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 p-3 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {creatorStarterMode === "template" && (
+            <div className="p-4 rounded-xl bg-amber-50/80 border border-amber-200 text-amber-900">
+              Quiz <strong>{creatorCategory}</strong> akan langsung dibuat dengan menyalin
+              konten template siap pakai dari modul <strong>MOD-FTTH-101</strong>.
+            </div>
+          )}
+
+          {creatorStarterMode === "empty" && (
+            <div className="p-4 rounded-xl bg-blue-50/80 border border-blue-200 text-blue-900">
+              Paket Quiz akan dibuat terkait ke{" "}
+              <strong>{creatorLinkedModuleIds.length} modul</strong>. Setelah disimpan, Anda
+              dapat langsung menambahkan item soal/builder di halaman <strong>Detail</strong>.
+            </div>
+          )}
+        </div>
+
+        {/* SUBMIT BAR */}
+        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <Link
+            href={`/quiz?moduleId=${selectedModuleId}`}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Batal &amp; Kembali</span>
+          </Link>
+
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={submittingTarget !== null}
+              onClick={handleSaveAndBackToList}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-semibold transition disabled:opacity-60"
+            >
+              {submittingTarget === "list" ? (
+                <span className="w-3.5 h-3.5 rounded-full border-2 border-slate-700 border-t-transparent animate-spin shrink-0" />
+              ) : (
+                <Plus className="w-3.5 h-3.5 text-emerald-600" />
+              )}
+              <span>Simpan &amp; Kembali ke Daftar</span>
+            </button>
+
+            <button
+              type="submit"
+              disabled={submittingTarget !== null}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm transition disabled:opacity-60"
+            >
+              {submittingTarget === "detail" ? (
+                <span className="w-3.5 h-3.5 rounded-full border-2 border-white border-t-transparent animate-spin shrink-0" />
+              ) : (
+                <ArrowRight className="w-3.5 h-3.5" />
+              )}
+              <span>Simpan &amp; Buka Halaman Detail</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}
+
