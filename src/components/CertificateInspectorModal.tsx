@@ -18,6 +18,7 @@ import {
   formatCertificateSerial,
   getGradeLetterAndPredicate,
   ModuleItem,
+  useLMS,
   UserTrainingEnrollment,
 } from "@/context/LMSContext";
 
@@ -42,6 +43,11 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
   trainerName,
   onClose,
 }) => {
+  const { users } = useLMS();
+  const kepalaAdminSigner =
+    users.find((u) => u.role === "kepala_admin" && u.isActive)?.fullName ||
+    "Kepala Admin TC";
+
   useEffect(() => {
     const handleKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") onClose();
@@ -203,11 +209,11 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
                 <div>
                   <div className="h-10 flex items-center justify-center">
                     <div className="font-serif italic text-sm text-blue-900 font-bold border-b border-slate-300 px-3 pb-0.5">
-                      Ir. Hendra Wijaya, M.T.
+                      {kepalaAdminSigner}
                     </div>
                   </div>
                   <div className="font-bold text-slate-900 mt-1">
-                    Ir. Hendra Wijaya, M.T.
+                    {kepalaAdminSigner}
                   </div>
                   <div className="text-[10px] text-slate-500">
                     Kepala Admin LMS &amp; TC

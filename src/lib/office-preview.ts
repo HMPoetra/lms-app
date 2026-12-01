@@ -13,6 +13,7 @@ export interface OfficePreviewResult {
 }
 
 const MAX_UNZIPPED_ENTRY_BYTES = 4 * 1024 * 1024;
+const MAX_TOTAL_UNZIPPED_BYTES = 16 * 1024 * 1024;
 const MAX_ENTRIES = 512;
 
 function decodeXmlEntities(raw: string): string {
@@ -54,6 +55,7 @@ function readZipXmlEntries(
   let cursor = centralDirOffset;
 
   const count = Math.min(totalEntries, MAX_ENTRIES);
+  let totalUnzippedBytes = 0;
   for (let i = 0; i < count; i += 1) {
     if (cursor + 46 > buf.length) break;
     if (buf.readUInt32LE(cursor) !== 0x02014b50) break;
@@ -73,6 +75,7 @@ function readZipXmlEntries(
 
     if (!filterName(entryName)) continue;
     if (uncompressedSize > MAX_UNZIPPED_ENTRY_BYTES) continue;
+    if (totalUnzippedBytes + uncompressedSize > MAX_TOTAL_UNZIPPED_BYTES) break;
     if (localHeaderOffset + 30 > buf.length) continue;
     if (buf.readUInt32LE(localHeaderOffset) !== 0x04034b50) continue;
 
@@ -94,6 +97,8 @@ function readZipXmlEntries(
       } else {
         continue;
       }
+      totalUnzippedBytes += content.length;
+      if (totalUnzippedBytes > MAX_TOTAL_UNZIPPED_BYTES) break;
       result.set(entryName, content.toString("utf8"));
     } catch {
       // Skip malformed zip entry safely
@@ -104,23 +109,51 @@ function readZipXmlEntries(
 
 function extractParagraphTexts(xml: string, tagName: "w:p" | "a:p"): string[] {
   const paragraphs: string[] = [];
-  const pRegex = new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)<\\/${tagName}>`, "g");
+  const pOpen = `<${tagName}`;
+  const pClose = `</${tagName}>`;
   const tTag = tagName === "w:p" ? "w:t" : "a:t";
-  const tRegex = new RegExp(`<${tTag}\\b[^>]*>([\\s\\S]*?)<\\/${tTag}>`, "g");
+  const tOpen = `<${tTag}`;
+  const tClose = `</${tTag}>`;
 
-  let match: RegExpExecArray | null;
-  while ((match = pRegex.exec(xml)) !== null) {
-    const inner = match[1] || "";
-    const parts: string[] = [];
-    let tMatch: RegExpExecArray | null;
-    while ((tMatch = tRegex.exec(inner)) !== null) {
-      parts.push(decodeXmlEntities(tMatch[1] || ""));
+  let pPos = 0;
+  while (paragraphs.length < 600) {
+    const start = xml.indexOf(pOpen, pPos);
+    if (start < 0) break;
+    const afterChar = xml[start + pOpen.length];
+    if (afterChar !== ">" && afterChar !== " " && afterChar !== "\t" && afterChar !== "\r" && afterChar !== "\n") {
+      pPos = start + pOpen.length;
+      continue;
     }
+    const openEnd = xml.indexOf(">", start);
+    if (openEnd < 0) break;
+    const end = xml.indexOf(pClose, openEnd + 1);
+    if (end < 0) break;
+
+    const inner = xml.slice(openEnd + 1, end);
+    pPos = end + pClose.length;
+
+    const parts: string[] = [];
+    let tPos = 0;
+    while (parts.length < 2000) {
+      const tStart = inner.indexOf(tOpen, tPos);
+      if (tStart < 0) break;
+      const tAfter = inner[tStart + tOpen.length];
+      if (tAfter !== ">" && tAfter !== " " && tAfter !== "\t" && tAfter !== "\r" && tAfter !== "\n") {
+        tPos = tStart + tOpen.length;
+        continue;
+      }
+      const tOpenEnd = inner.indexOf(">", tStart);
+      if (tOpenEnd < 0) break;
+      const tEnd = inner.indexOf(tClose, tOpenEnd + 1);
+      if (tEnd < 0) break;
+      parts.push(decodeXmlEntities(inner.slice(tOpenEnd + 1, tEnd)));
+      tPos = tEnd + tClose.length;
+    }
+
     const line = parts.join("").replace(/\s+/g, " ").trim();
     if (line) {
       paragraphs.push(line);
     }
-    if (paragraphs.length >= 600) break;
   }
   return paragraphs;
 }

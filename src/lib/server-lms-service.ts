@@ -3,19 +3,24 @@ import { buildInitialSeedSnapshot } from "./lms-seed";
 import { hasPermission } from "./lms-rbac";
 import { formatDateTimeNow } from "./lms-engine";
 import {
+  appendSingleAuditEntryInDb,
+  commitSnapshotCache,
   getDbUserWithHashByEmail,
   getDbUserWithHashById,
   getPasswordHashMapFromDb,
   getServerDb,
+  isTokenRevokedInDb,
   nextMonotonicCertSeq,
   readFullSnapshotFromDb,
+  revokeTokenInDb,
   withDbTransaction,
   writeSnapshotIntoDb,
 } from "./server-db";
 import {
+  hashPasswordScrypt,
   serverCache,
   signSessionToken,
-  verifyPasswordScrypt,
+  verifyPasswordScryptAsync,
   verifySessionToken,
 } from "./server-security";
 import {
@@ -29,6 +34,33 @@ import { handleOperationsAction } from "./server-actions-operations";
 
 export const SESSION_COOKIE_NAME = "lms_session";
 
+const PASSWORD_HASH_ACTIONS = new Set([
+  "ADD_USER",
+  "IMPORT_USERS_BATCH",
+  "UPDATE_USER",
+  "UPDATE_OWN_PROFILE",
+  "CHANGE_PASSWORD",
+]);
+const EMPTY_PASSWORD_HASH_MAP = new Map<string, string>();
+let dummyScryptHashCache: string | null = null;
+
+function getDummyScryptHash(): string {
+  if (!dummyScryptHashCache) {
+    dummyScryptHashCache = hashPasswordScrypt("constant-time-dummy-megavision-lms");
+  }
+  return dummyScryptHashCache;
+}
+
+function extractSessionToken(request: Request): string {
+  const cookieToken = getCookieFromHeader(
+    request.headers.get("cookie"),
+    SESSION_COOKIE_NAME
+  );
+  const bearerHeader = request.headers.get("authorization");
+  const bearerToken = bearerHeader?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || "";
+  return cookieToken || bearerToken;
+}
+
 function getCookieFromHeader(cookieHeader: string | null, name: string): string | null {
   if (!cookieHeader) return null;
   const parts = cookieHeader.split(";");
@@ -37,7 +69,12 @@ function getCookieFromHeader(cookieHeader: string | null, name: string): string 
     if (idx <= 0) continue;
     const k = part.slice(0, idx).trim();
     if (k === name) {
-      return decodeURIComponent(part.slice(idx + 1).trim());
+      const rawVal = part.slice(idx + 1).trim();
+      try {
+        return decodeURIComponent(rawVal);
+      } catch {
+        return rawVal;
+      }
     }
   }
   return null;
@@ -46,10 +83,17 @@ function getCookieFromHeader(cookieHeader: string | null, name: string): string 
 export function resolveAuthenticatedUserFromRequest(
   request: Request
 ): UserAccount | null {
-  const token = getCookieFromHeader(request.headers.get("cookie"), SESSION_COOKIE_NAME);
+  const cookieToken = getCookieFromHeader(
+    request.headers.get("cookie"),
+    SESSION_COOKIE_NAME
+  );
+  const bearerHeader = request.headers.get("authorization");
+  const bearerToken = bearerHeader?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || "";
+  const token = cookieToken || bearerToken;
   if (!token) return null;
   const claims = verifySessionToken(token);
   if (!claims) return null;
+  if (isTokenRevokedInDb(token)) return null;
 
   const dbUser = getDbUserWithHashById(claims.sub);
   if (!dbUser || !dbUser.isActive) return null;
@@ -58,26 +102,40 @@ export function resolveAuthenticatedUserFromRequest(
   return safeUser;
 }
 
-export function authenticateUserCredentialsOnServer(params: {
+export function revokeSessionTokenFromRequest(request: Request): void {
+  const token = extractSessionToken(request);
+  if (!token) return;
+  const claims = verifySessionToken(token);
+  if (!claims) return;
+  revokeTokenInDb(token, claims.exp);
+}
+
+export async function authenticateUserCredentialsOnServer(params: {
   email: string;
   password: string;
   requestedRole?: string;
-}): {
+}): Promise<{
   ok: boolean;
   status: number;
   error?: string;
   user?: UserAccount;
   token?: string;
-} {
+}> {
   const dbUser = getDbUserWithHashByEmail(params.email);
-  if (!dbUser) {
-    return { ok: false, status: 401, error: "Email atau kata sandi salah." };
-  }
-  if (params.requestedRole && dbUser.role !== params.requestedRole) {
+  const hashToVerify = dbUser?.passwordHash || getDummyScryptHash();
+  const passwordValid =
+    Boolean(params.password) &&
+    (await verifyPasswordScryptAsync(params.password, hashToVerify));
+
+  if (
+    !dbUser ||
+    !passwordValid ||
+    (params.requestedRole && dbUser.role !== params.requestedRole)
+  ) {
     return {
       ok: false,
       status: 401,
-      error: "Kombinasi email, kata sandi, dan role akun tidak cocok.",
+      error: "Email, kata sandi, atau role akun tidak cocok.",
     };
   }
   if (!dbUser.isActive) {
@@ -86,9 +144,6 @@ export function authenticateUserCredentialsOnServer(params: {
       status: 403,
       error: "Akun Anda dinonaktifkan. Hubungi Administrator Training Center.",
     };
-  }
-  if (!params.password || !verifyPasswordScrypt(params.password, dbUser.passwordHash)) {
-    return { ok: false, status: 401, error: "Email atau kata sandi salah." };
   }
 
   const { passwordHash: _ignored, ...safeUser } = dbUser;
@@ -99,21 +154,24 @@ export function authenticateUserCredentialsOnServer(params: {
     email: safeUser.email,
   });
 
-  // Record audit login atomically
+  // Record audit login atomically via single-row append (no 24-table snapshot rewrite)
   try {
-    withDbTransaction((db) => {
-      const snap = readFullSnapshotFromDb(db);
-      const hashes = getPasswordHashMapFromDb(db);
-      const nextAudit = appendAuditInSnapshot(
-        snap,
-        safeUser,
-        "LOGIN_SUCCESS",
-        "auth_sessions",
-        {},
-        { userId: safeUser.id, role: safeUser.role, timestamp: formatDateTimeNow() },
-        safeUser.id
-      );
-      writeSnapshotIntoDb(db, { ...snap, auditLogs: nextAudit }, hashes);
+    const nowStr = formatDateTimeNow();
+    appendSingleAuditEntryInDb({
+      id: 0,
+      userId: safeUser.id,
+      userName: safeUser.fullName,
+      userRole: safeUser.role,
+      actionType: "LOGIN_SUCCESS",
+      targetTable: "auth_sessions",
+      entityId: safeUser.id,
+      oldValues: "{}",
+      newValues: JSON.stringify({
+        userId: safeUser.id,
+        role: safeUser.role,
+        timestamp: nowStr,
+      }),
+      createdAt: nowStr,
     });
   } catch {
     // Do not block auth if login audit logging encountered contention
@@ -171,7 +229,9 @@ export function executeLmsServerAction(params: {
         };
       }
 
-      const passwordHashes = getPasswordHashMapFromDb(db);
+      const passwordHashes = PASSWORD_HASH_ACTIONS.has(action)
+        ? getPasswordHashMapFromDb(db)
+        : EMPTY_PASSWORD_HASH_MAP;
       const allocateCertSeq = () => nextMonotonicCertSeq(db);
 
       if (action === "RESET_DEMO_DATA") {
@@ -193,6 +253,7 @@ export function executeLmsServerAction(params: {
         );
         const nextSnap: LMSStoreSnapshot = { ...seedSnap, auditLogs: resetAudit };
         writeSnapshotIntoDb(db, nextSnap);
+        commitSnapshotCache(db, nextSnap);
         db.prepare(
           "INSERT OR REPLACE INTO system_meta (meta_key, meta_value, updated_at) VALUES (?, ?, ?)"
         ).run("cert_serial_seq", "10", formatDateTimeNow());
@@ -247,19 +308,47 @@ export function executeLmsServerAction(params: {
       }
 
       const finalSnap = outcome.nextSnap || snap;
-      const finalHashes = outcome.passwordHashes || passwordHashes;
-      writeSnapshotIntoDb(db, finalSnap, finalHashes);
+      writeSnapshotIntoDb(db, finalSnap, outcome.passwordHashes, snap);
+      commitSnapshotCache(db, finalSnap);
       serverCache.invalidatePrefix("cert:");
       serverCache.invalidatePrefix("analytics:");
 
       const refreshedActor =
         finalSnap.users.find((u) => u.id === currentActor.id) || currentActor;
 
+      let safeData = outcome.data;
+      if (
+        refreshedActor.role === "trainee" &&
+        safeData &&
+        typeof safeData === "object" &&
+        "submission" in (safeData as Record<string, unknown>)
+      ) {
+        const dataObj = safeData as Record<string, unknown>;
+        const sub = dataObj.submission as Record<string, unknown> | undefined;
+        if (sub && typeof sub === "object") {
+          const cleanAnswers = Array.isArray(sub.answers)
+            ? sub.answers.map((a) =>
+                a && typeof a === "object"
+                  ? { ...(a as Record<string, unknown>), correctAnswer: undefined }
+                  : a
+              )
+            : sub.answers;
+          safeData = {
+            ...dataObj,
+            submission: {
+              ...sub,
+              suggestedScore: undefined,
+              answers: cleanAnswers,
+            },
+          };
+        }
+      }
+
       return {
         ok: true,
         status: 200,
         warnings: outcome.warnings,
-        data: outcome.data,
+        data: safeData,
         user: stripUserSecrets(refreshedActor),
         snapshot: buildScopedSnapshotForSession(finalSnap, refreshedActor),
       };
@@ -272,4 +361,42 @@ export function executeLmsServerAction(params: {
       error: "Terjadi kesalahan internal saat memproses transaksi ke database.",
     };
   }
+}
+
+/**
+ * Verifies whether an authenticated user is authorized to read or preview
+ * a specific uploaded filename (prevents trainee IDOR across drafts or peers).
+ */
+export function canActorAccessUploadedFile(
+  actor: UserAccount,
+  safeFilename: string,
+  uploadedBy?: string | number
+): boolean {
+  if (actor.role !== "trainee") return true;
+  if (uploadedBy !== undefined && String(uploadedBy) === String(actor.id)) {
+    return true;
+  }
+
+  const state = getScopedStateForUser(actor).snapshot;
+  const targets = [
+    `/api/materials/file/${safeFilename}`,
+    `/api/materials/file/${encodeURIComponent(safeFilename)}`,
+  ];
+  const matchesTarget = (value: unknown): boolean =>
+    typeof value === "string" && targets.some((t) => value.includes(t));
+
+  if (state.materials.some((mat) => matchesTarget(mat.contentUrl))) {
+    return true;
+  }
+  if (
+    state.assessmentSubmissions.some((sub) =>
+      (sub.answers || []).some((ans) => matchesTarget(ans.userAnswer))
+    )
+  ) {
+    return true;
+  }
+  if (targets.some((t) => JSON.stringify(state.tieredPrograms || []).includes(t))) {
+    return true;
+  }
+  return false;
 }

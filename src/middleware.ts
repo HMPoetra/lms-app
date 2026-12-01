@@ -21,7 +21,6 @@ const PROTECTED_WORKSPACE_PREFIXES = [
   "/quiz",
   "/schedule",
   "/users-data",
-  "/reports",
   "/settings",
   "/trainee-portal",
   "/print",
@@ -37,10 +36,13 @@ function base64UrlToUint8Array(input: string): Uint8Array {
   return bytes;
 }
 
-function getEdgeSigningSecret(): string {
+function getEdgeSigningSecret(): string | null {
   const envSecret = process.env.LMS_AUTH_SECRET;
   if (envSecret && envSecret.trim().length >= 16) {
     return envSecret.trim();
+  }
+  if (process.env.NODE_ENV === "production") {
+    return null;
   }
   return "megavision-lms-dev-hmac-secret-local-only";
 }
@@ -54,8 +56,11 @@ async function verifySessionEdge(
   const [encodedBody, providedSig] = parts;
   if (!encodedBody || !providedSig) return null;
 
+  const secret = getEdgeSigningSecret();
+  if (!secret) return null;
+
   try {
-    const keyData = new TextEncoder().encode(getEdgeSigningSecret());
+    const keyData = new TextEncoder().encode(secret);
     const cryptoKey = await crypto.subtle.importKey(
       "raw",
       keyData,
@@ -98,6 +103,17 @@ async function verifySessionEdge(
   } catch {
     return null;
   }
+}
+
+function resolveSafeRequestOrigin(request: NextRequest): string {
+  const rawHost = request.headers.get("x-forwarded-host") || request.headers.get("host") || "";
+  const cleanHost = rawHost.split(",")[0].trim();
+  if (cleanHost && /^[a-zA-Z0-9.\-:\[\]]+$/.test(cleanHost)) {
+    const rawProto = request.headers.get("x-forwarded-proto") || request.nextUrl.protocol.replace(":", "");
+    const cleanProto = rawProto.split(",")[0].trim().toLowerCase() === "https" ? "https" : "http";
+    return `${cleanProto}://${cleanHost}`;
+  }
+  return request.url;
 }
 
 export async function middleware(request: NextRequest) {
@@ -145,8 +161,10 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  const originBase = resolveSafeRequestOrigin(request);
+
   if (!session) {
-    const loginUrl = new URL("/login", request.url);
+    const loginUrl = new URL("/login", originBase);
     loginUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(loginUrl);
   }
@@ -158,7 +176,7 @@ export async function middleware(request: NextRequest) {
 
   if (!isRouteAllowedForRole(session.role, pathname)) {
     const defaultTarget = ROLE_DEFAULT_ROUTES[session.role] || "/login";
-    return NextResponse.redirect(new URL(defaultTarget, request.url));
+    return NextResponse.redirect(new URL(defaultTarget, originBase));
   }
 
   return NextResponse.next();

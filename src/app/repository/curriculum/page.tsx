@@ -566,14 +566,16 @@ export default function RepositoryCurriculumPage() {
             : undefined
         }
         secondaryActions={
-          <Link
-            href="/modules"
-            onClick={() => dispatchNavigationStart("/modules")}
-            className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5"
-          >
-            <GraduationCap className="w-3.5 h-3.5 text-blue-600" />
-            <span>Workspace Modul Penuh</span>
-          </Link>
+          canEdit ? (
+            <Link
+              href="/modules"
+              onClick={() => dispatchNavigationStart("/modules")}
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5"
+            >
+              <GraduationCap className="w-3.5 h-3.5 text-blue-600" />
+              <span>Workspace Modul Penuh</span>
+            </Link>
+          ) : undefined
         }
         tabs={[
           {
@@ -707,7 +709,16 @@ export default function RepositoryCurriculumPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    verifyModule(m.id, "Approved");
+                    const res = verifyModule(m.id, "Approved");
+                    if (!res.ok) {
+                      notify({
+                        type: "error",
+                        title: "Gagal Menyetujui Modul",
+                        message: res.error || "Persetujuan modul gagal diproses.",
+                        category: "Kurikulum",
+                      });
+                      return;
+                    }
                     notify({
                       type: "success",
                       title: "Modul Disetujui",
@@ -1059,7 +1070,16 @@ export default function RepositoryCurriculumPage() {
         onSubmit={(e) => {
           e.preventDefault();
           if (weightEditModId === null) return;
-          updateModuleWeights(weightEditModId, draftWeights);
+          const res = updateModuleWeights(weightEditModId, draftWeights);
+          if (!res.ok) {
+            notify({
+              type: "error",
+              title: "Validasi Bobot Gagal",
+              message: res.message || "Total bobot kategori aktif harus tepat 100%.",
+              category: "Kurikulum",
+            });
+            return;
+          }
           setWeightEditModId(null);
           notify({
             type: "success",

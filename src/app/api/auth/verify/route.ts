@@ -3,28 +3,39 @@ import {
   authenticateUserCredentialsOnServer,
   SESSION_COOKIE_NAME,
 } from "@/lib/server-lms-service";
-import { getClientIpFromHeaders, rateLimiter } from "@/lib/server-security";
+import {
+  getClientIpFromHeaders,
+  isSameOriginRequest,
+  rateLimiter,
+  readJsonBodyBounded,
+} from "@/lib/server-security";
 import { validateLoginInput } from "@/lib/lms-validation";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  const clientIp = getClientIpFromHeaders(request.headers);
-
-  let body: { role?: unknown; email?: unknown; password?: unknown; rememberMe?: unknown };
-  try {
-    body = (await request.json()) as {
-      role?: unknown;
-      email?: unknown;
-      password?: unknown;
-      rememberMe?: unknown;
-    };
-  } catch {
+  if (!isSameOriginRequest(request)) {
     return NextResponse.json(
-      { ok: false, error: "Body request harus berformat JSON yang valid." },
-      { status: 400 }
+      { ok: false, error: "Origin permintaan login tidak diizinkan." },
+      { status: 403 }
     );
   }
+
+  const clientIp = getClientIpFromHeaders(request.headers);
+
+  const parsed = await readJsonBodyBounded(request, 64 * 1024);
+  if (!parsed.ok) {
+    return NextResponse.json(
+      { ok: false, error: parsed.error },
+      { status: parsed.status }
+    );
+  }
+  const body = parsed.data as {
+    role?: unknown;
+    email?: unknown;
+    password?: unknown;
+    rememberMe?: unknown;
+  };
 
   const validated = validateLoginInput({
     role: body.role,
@@ -43,13 +54,19 @@ export async function POST(request: Request) {
     );
   }
 
-  const perEmailRl = rateLimiter.check(
-    `auth-email:${clientIp}:${validated.data.email}`,
+  const normalizedEmail = validated.data.email.toLowerCase();
+  const failEmailRl = rateLimiter.isLimited(
+    `auth-fail-email:${normalizedEmail}`,
     12,
     60_000
   );
-  const perIpRl = rateLimiter.check(`auth-ip:${clientIp}`, 120, 60_000);
-  const activeRl = !perEmailRl.allowed ? perEmailRl : perIpRl;
+  const failIpRl = rateLimiter.isLimited(`auth-ip-fail:${clientIp}`, 30, 60_000);
+  const burstIpRl = rateLimiter.check(`auth-ip:${clientIp}`, 1200, 60_000);
+  const activeRl = !failEmailRl.allowed
+    ? failEmailRl
+    : !failIpRl.allowed
+      ? failIpRl
+      : burstIpRl;
   if (!activeRl.allowed) {
     const retryAfterSec = Math.max(
       1,
@@ -70,15 +87,35 @@ export async function POST(request: Request) {
     );
   }
 
-  const authRes = authenticateUserCredentialsOnServer({
-    email: validated.data.email,
-    password: validated.data.password,
-    requestedRole: validated.data.role,
-  });
+  let authRes: Awaited<ReturnType<typeof authenticateUserCredentialsOnServer>>;
+  try {
+    authRes = await authenticateUserCredentialsOnServer({
+      email: validated.data.email,
+      password: validated.data.password,
+      requestedRole: validated.data.role,
+    });
+  } catch (err) {
+    console.error("[AUTH_VERIFY_DB_ERROR]", err);
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "Database autentikasi server belum siap atau gagal diakses. Periksa konfigurasi DB & versi Node.js (>=22.5).",
+      },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 
   if (!authRes.ok || !authRes.user || !authRes.token) {
+    if (authRes.status === 401 || authRes.status === 403) {
+      rateLimiter.check(`auth-fail-email:${normalizedEmail}`, 12, 60_000);
+      rateLimiter.check(`auth-ip-fail:${clientIp}`, 30, 60_000);
+    }
     return NextResponse.json(
-      { ok: false, error: authRes.error || "Email atau kata sandi salah." },
+      {
+        ok: false,
+        error: authRes.error || "Email, kata sandi, atau role akun tidak cocok.",
+      },
       { status: authRes.status }
     );
   }

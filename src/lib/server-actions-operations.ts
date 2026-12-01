@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import {
   AssessmentSubmissionAnswerItem,
   AssessmentSubmissionRecord,
@@ -22,7 +23,6 @@ import {
   checkModulePrerequisites,
   computeAnalyticsMetrics,
   convertDurationToHours,
-  DEFAULT_EXAM_QUESTION_BANK,
   DEFAULT_ZERO_WEIGHTS,
   evaluateCompletionAndCertificate,
   evaluateCrosswordSubmission,
@@ -37,6 +37,7 @@ import {
   validateParticipantBatchAssignment,
   validateScheduleProposal,
 } from "./lms-engine";
+import { DEFAULT_EXAM_QUESTION_BANK } from "./server-exam-bank";
 import {
   sanitizePlainText,
   validateApprovalStatus,
@@ -53,6 +54,106 @@ import {
 
 function fail(error: string): ServerActionOutcome {
   return { ok: false, error };
+}
+
+function toBoundedScore(raw: unknown): number | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return null;
+  return Math.min(100, Math.max(0, Math.round(n)));
+}
+
+function canGradeModuleOrEnrollment(
+  actor: UserAccount,
+  mod?: { ownerTrainerId?: string; createdBy?: string },
+  enr?: UserTrainingEnrollment
+): boolean {
+  if (actor.role !== "trainer") return true;
+  if (enr && enr.trainerId === actor.id) return true;
+  if (mod && (mod.ownerTrainerId === actor.id || mod.createdBy === actor.id)) {
+    return true;
+  }
+  return false;
+}
+
+function appendCompletedQuizMaterialIds(params: {
+  snap: LMSStoreSnapshot;
+  enrollment: UserTrainingEnrollment;
+  moduleId: number;
+  category: QuizCategory;
+  score: number;
+  quizPackageId?: string;
+  isExam?: boolean;
+  examMaterialId?: number;
+}): number[] {
+  const { snap, enrollment, moduleId, category, score, quizPackageId, isExam, examMaterialId } = params;
+  const completed = [...(enrollment.completedMaterialIds || [])];
+  const mod = snap.modules.find((m) => m.id === moduleId);
+  const modMats = snap.materials.filter((m) => m.moduleId === moduleId);
+
+  if (isExam) {
+    const examMat =
+      examMaterialId !== undefined
+        ? modMats.find((m) => m.id === examMaterialId)
+        : modMats.find((m) => m.contentType === "Exam" || Boolean(m.isExam));
+    if (examMat) {
+      const kkm = resolveExamPassingGrade(examMat, mod?.passingGrade);
+      if (score >= kkm && !completed.includes(examMat.id)) {
+        completed.push(examMat.id);
+      }
+    }
+    return completed;
+  }
+
+  const pkg = quizPackageId
+    ? snap.quizPackages.find((x) => x.id === quizPackageId)
+    : snap.quizPackages.find(
+        (x) =>
+          (x.moduleId === moduleId || x.linkedModuleIds?.includes(moduleId)) &&
+          x.category === category
+      );
+  const pkgKkm = pkg?.passingGrade ?? mod?.passingGrade ?? 75;
+  if (score < pkgKkm) return completed;
+
+  for (const m of modMats) {
+    if (m.contentType !== "Quiz" || m.isExam) continue;
+    const matchesPkg =
+      pkg &&
+      (String(m.quizId || "") === pkg.id ||
+        m.materialTitle.trim().toLowerCase() === pkg.title.trim().toLowerCase());
+    if (matchesPkg && !completed.includes(m.id)) {
+      completed.push(m.id);
+    }
+  }
+  return completed;
+}
+
+function buildExternalTraineeUser(params: {
+  traineeId: string;
+  fullName: string;
+  phoneNumber: string;
+  companyId: number;
+  placementId: number;
+  jobPositionId: number;
+  jobLevelId: number;
+  gender: "Male" | "Female";
+}): UserAccount {
+  return {
+    id: params.traineeId,
+    fullName: params.fullName,
+    email: `${params.traineeId.toLowerCase()}@participant.megavision.local`,
+    phoneNumber: params.phoneNumber || "-",
+    role: "trainee",
+    gender: params.gender,
+    companyId: params.companyId,
+    placementId: params.placementId,
+    jobPositionId: params.jobPositionId,
+    jobLevelId: params.jobLevelId,
+    isActive: true,
+    // Unpredictable locked token so imported participant stubs cannot log in without triggering expensive scrypt hashing
+    password: `locked:${crypto.randomBytes(16).toString("hex")}`,
+    createdAt: formatDateTimeNow().slice(0, 10),
+  };
 }
 
 function canMutateEnrollmentAsStaffOrOwner(
@@ -159,7 +260,9 @@ export function handleOperationsAction(params: {
       const modMats = snap.materials.filter((m) => m.moduleId === moduleId);
 
       if (isExam && examMaterialId !== undefined) {
-        const examMat = modMats.find((m) => m.id === examMaterialId);
+        const examMat = modMats.find(
+          (m) => m.id === examMaterialId && (m.contentType === "Exam" || Boolean(m.isExam))
+        );
         if (!examMat) return fail("Ujian akhir modul tidak ditemukan.");
         const lockState = evaluateMaterialLockState({
           material: examMat,
@@ -172,7 +275,10 @@ export function handleOperationsAction(params: {
         if (lockState.locked && actor.role === "trainee") {
           return fail(lockState.reason || "Ujian akhir masih terkunci.");
         }
-        const examLimit = Number(p.attemptLimit || 0);
+        const linkedExamPkg = examMat.quizId
+          ? snap.quizPackages.find((x) => x.id === String(examMat.quizId))
+          : undefined;
+        const examLimit = linkedExamPkg?.attemptLimit || 0;
         if (examLimit > 0) {
           const priorExamCount = snap.assessmentSubmissions.filter(
             (s) =>
@@ -185,9 +291,14 @@ export function handleOperationsAction(params: {
             return fail(`Batas percobaan ujian (${examLimit}x) telah habis.`);
           }
         }
+      } else if (isExam) {
+        return fail("ID materi Ujian Akhir wajib disertakan.");
       } else if (!isExam && quizPackageId) {
         const pkg = snap.quizPackages.find((x) => x.id === quizPackageId);
         if (!pkg) return fail("Paket quiz tidak ditemukan.");
+        if (pkg.moduleId !== moduleId && !(pkg.linkedModuleIds || []).includes(moduleId)) {
+          return fail("Paket quiz tidak tertaut ke modul enrollment ini.");
+        }
         const linkedMat = modMats.find(
           (m) =>
             m.contentType === "Quiz" &&
@@ -330,11 +441,20 @@ export function handleOperationsAction(params: {
       }
 
       // Attempt session & expiration check
+      if (actor.role === "trainee" && !attemptSessionId) {
+        return fail("Sesi pengerjaan quiz server wajib dimulai sebelum mengirim jawaban.");
+      }
       let nextAttemptSessions = snap.quizAttemptSessions || [];
       let durationSeconds = p.durationSeconds !== undefined ? Math.max(0, Number(p.durationSeconds)) : undefined;
       if (attemptSessionId) {
         const sess = nextAttemptSessions.find((s) => s.id === attemptSessionId);
-        if (!sess || sess.enrollmentId !== enrollmentId) {
+        if (
+          !sess ||
+          sess.enrollmentId !== enrollmentId ||
+          sess.moduleId !== moduleId ||
+          sess.isExam ||
+          (pkg && sess.quizPackageId !== pkg.id)
+        ) {
           return fail("Sesi pengerjaan tidak valid.");
         }
         if (sess.status === "submitted") {
@@ -342,8 +462,8 @@ export function handleOperationsAction(params: {
         }
         const nowMs = Date.now();
         const expiresMs = Date.parse(sess.expiresAt);
-        const allowLateAutoSubmit = Boolean(p.autoSubmittedOnTimeout);
-        if (Number.isFinite(expiresMs) && nowMs > expiresMs + 60_000 && !allowLateAutoSubmit) {
+        const graceMs = p.autoSubmittedOnTimeout ? 120_000 : 60_000;
+        if (Number.isFinite(expiresMs) && nowMs > expiresMs + graceMs) {
           nextAttemptSessions = nextAttemptSessions.map((s) =>
             s.id === attemptSessionId ? { ...s, status: "expired" } : s
           );
@@ -646,10 +766,15 @@ export function handleOperationsAction(params: {
       if (enr.status === "Cancelled" || enr.status === "Suspended") {
         return fail(`Enrollment berstatus ${enr.status}.`);
       }
+      if (enr.moduleId !== moduleId) {
+        return fail("Enrollment peserta tidak terdaftar pada modul ujian ini.");
+      }
 
       const mod = snap.modules.find((m) => m.id === moduleId);
       const modMats = snap.materials.filter((m) => m.moduleId === moduleId);
-      const examMat = modMats.find((m) => m.id === examMaterialId);
+      const examMat = modMats.find(
+        (m) => m.id === examMaterialId && (m.contentType === "Exam" || Boolean(m.isExam))
+      );
       if (!examMat) return fail("Materi Ujian Akhir tidak ditemukan.");
 
       const lockState = evaluateMaterialLockState({
@@ -664,11 +789,21 @@ export function handleOperationsAction(params: {
         return fail(lockState.reason || "Ujian Akhir masih terkunci.");
       }
 
+      if (actor.role === "trainee" && !attemptSessionId) {
+        return fail("Sesi Ujian Akhir server wajib dimulai sebelum mengirim jawaban.");
+      }
+
       let nextAttemptSessions = snap.quizAttemptSessions || [];
       let durationSeconds = p.durationSeconds !== undefined ? Math.max(0, Number(p.durationSeconds)) : undefined;
       if (attemptSessionId) {
         const sess = nextAttemptSessions.find((s) => s.id === attemptSessionId);
-        if (!sess || sess.enrollmentId !== enrollmentId) {
+        if (
+          !sess ||
+          sess.enrollmentId !== enrollmentId ||
+          sess.moduleId !== moduleId ||
+          !sess.isExam ||
+          sess.examMaterialId !== examMaterialId
+        ) {
           return fail("Sesi ujian tidak valid.");
         }
         if (sess.status === "submitted") {
@@ -676,7 +811,8 @@ export function handleOperationsAction(params: {
         }
         const nowMs = Date.now();
         const expiresMs = Date.parse(sess.expiresAt);
-        if (Number.isFinite(expiresMs) && nowMs > expiresMs + 60_000 && !p.autoSubmittedOnTimeout) {
+        const graceMs = p.autoSubmittedOnTimeout ? 120_000 : 60_000;
+        if (Number.isFinite(expiresMs) && nowMs > expiresMs + graceMs) {
           return fail("Waktu pengerjaan Ujian Akhir telah habis.");
         }
         if (durationSeconds === undefined) {
@@ -692,7 +828,10 @@ export function handleOperationsAction(params: {
         );
       }
 
-      const examLimit = Number(p.attemptLimit || 0);
+      const linkedExamPkg = examMat.quizId
+        ? snap.quizPackages.find((x) => x.id === String(examMat.quizId))
+        : undefined;
+      const examLimit = linkedExamPkg?.attemptLimit || 0;
       const priorExamSubs = snap.assessmentSubmissions.filter(
         (s) =>
           s.enrollmentId === enr.id &&
@@ -852,7 +991,26 @@ export function handleOperationsAction(params: {
       if (!Number.isInteger(moduleId) || !QUIZ_CATEGORIES.includes(category)) {
         return fail("Data modul atau kategori penilaian tidak valid.");
       }
-      const score = Math.min(100, Math.max(0, Math.round(Number(sub.score || 0))));
+      const mod = snap.modules.find((m) => m.id === moduleId);
+      if (!mod) return fail("Modul tidak ditemukan.");
+      const targetEnr =
+        enrollmentId !== undefined
+          ? snap.enrollments.find((e) => e.id === enrollmentId)
+          : undefined;
+      if (enrollmentId !== undefined && !targetEnr) {
+        return fail("Enrollment peserta tidak ditemukan.");
+      }
+      if (targetEnr && targetEnr.moduleId !== moduleId) {
+        return fail("Enrollment tidak sesuai dengan modul evaluasi.");
+      }
+      if (!canGradeModuleOrEnrollment(actor, mod, targetEnr)) {
+        return fail("Trainer hanya dapat mencatat nilai untuk modul atau peserta binaan sendiri.");
+      }
+      const parsedScore = toBoundedScore(sub.score ?? 0);
+      if (parsedScore === null) {
+        return fail("Nilai skor harus berupa angka 0-100 yang valid.");
+      }
+      const score = parsedScore;
       const nextId = snap.assessmentSubmissions.reduce((mx, s) => Math.max(mx, s.id), 0) + 1;
       const entry: AssessmentSubmissionRecord = {
         id: nextId,
@@ -860,10 +1018,10 @@ export function handleOperationsAction(params: {
         quizPackageId: sub.quizPackageId ? String(sub.quizPackageId) : undefined,
         category,
         enrollmentId,
-        participantName: sanitizePlainText(sub.participantName || "Peserta", 120),
+        participantName: sanitizePlainText(sub.participantName || targetEnr?.fullName || "Peserta", 120),
         participantUnit: sanitizePlainText(sub.participantUnit || "Operasional", 120),
         score,
-        rawScore: sub.rawScore !== undefined ? Number(sub.rawScore) : score,
+        rawScore: sub.rawScore !== undefined && Number.isFinite(Number(sub.rawScore)) ? Number(sub.rawScore) : score,
         weightingMode: sub.weightingMode === "manual" ? "manual" : "auto",
         detailSummary: sanitizePlainText(sub.detailSummary || "Input nilai instruktur", 300),
         durationSeconds: sub.durationSeconds ? Number(sub.durationSeconds) : undefined,
@@ -887,31 +1045,49 @@ export function handleOperationsAction(params: {
         assessmentSubmissions: [entry, ...snap.assessmentSubmissions],
       };
 
-      if (enrollmentId !== undefined) {
-        const targetEnr = nextSnap.enrollments.find((e) => e.id === enrollmentId);
-        if (targetEnr) {
-          const patchedEnr: UserTrainingEnrollment = entry.isExam
-            ? {
-              ...targetEnr,
-              finalExamScore: Math.max(targetEnr.finalExamScore ?? 0, score),
-              finalExamPassed:
-                Boolean(targetEnr.finalExamPassed) ||
-                score >= (snap.modules.find((m) => m.id === moduleId)?.passingGrade ?? 75),
-            }
-            : targetEnr;
-          const reconciled = reconcileSingleEnrollmentInSnapshot({
-            enrollment: patchedEnr,
-            snap: nextSnap,
-            actor,
-            allocateCertSeq,
-          });
-          nextSnap = {
-            ...nextSnap,
-            enrollments: nextSnap.enrollments.map((e) =>
-              e.id === enrollmentId ? reconciled.enrollment : e
-            ),
+      if (enrollmentId !== undefined && targetEnr) {
+        const examMat = entry.isExam
+          ? snap.materials.find(
+              (m) =>
+                m.moduleId === moduleId &&
+                (entry.examMaterialId ? m.id === entry.examMaterialId : m.contentType === "Exam" || Boolean(m.isExam))
+            )
+          : undefined;
+        const examKkm = resolveExamPassingGrade(examMat, mod.passingGrade);
+        const nextCompletedIds = appendCompletedQuizMaterialIds({
+          snap: nextSnap,
+          enrollment: targetEnr,
+          moduleId,
+          category,
+          score,
+          quizPackageId: entry.quizPackageId,
+          isExam: entry.isExam,
+          examMaterialId: entry.examMaterialId,
+        });
+        const patchedEnr: UserTrainingEnrollment = entry.isExam
+          ? {
+            ...targetEnr,
+            completedMaterialIds: nextCompletedIds,
+            finalExamScore: Math.max(targetEnr.finalExamScore ?? 0, score),
+            finalExamPassed:
+              Boolean(targetEnr.finalExamPassed) || score >= examKkm,
+          }
+          : {
+            ...targetEnr,
+            completedMaterialIds: nextCompletedIds,
           };
-        }
+        const reconciled = reconcileSingleEnrollmentInSnapshot({
+          enrollment: patchedEnr,
+          snap: nextSnap,
+          actor,
+          allocateCertSeq,
+        });
+        nextSnap = {
+          ...nextSnap,
+          enrollments: nextSnap.enrollments.map((e) =>
+            e.id === enrollmentId ? reconciled.enrollment : e
+          ),
+        };
       }
 
       nextSnap = {
@@ -928,7 +1104,19 @@ export function handleOperationsAction(params: {
       const submissionId = Number(p.submissionId);
       const target = snap.assessmentSubmissions.find((s) => s.id === submissionId);
       if (!target) return fail("Riwayat pengumpulan tidak ditemukan.");
-      const newScore = Math.min(100, Math.max(0, Math.round(Number(p.newScore || 0))));
+      const mod = snap.modules.find((m) => m.id === target.moduleId);
+      const linkedEnr =
+        target.enrollmentId !== undefined
+          ? snap.enrollments.find((e) => e.id === target.enrollmentId)
+          : undefined;
+      if (!canGradeModuleOrEnrollment(actor, mod, linkedEnr)) {
+        return fail("Trainer hanya dapat mengoreksi submission modul atau peserta binaan sendiri.");
+      }
+      const parsedNewScore = toBoundedScore(p.newScore);
+      if (parsedNewScore === null) {
+        return fail("Skor baru harus berupa angka 0-100 yang valid.");
+      }
+      const newScore = parsedNewScore;
       const trainerNote = p.trainerNote !== undefined ? sanitizePlainText(p.trainerNote, 600) : target.trainerNote;
       const nowStr = formatDateTimeNow();
 
@@ -954,14 +1142,34 @@ export function handleOperationsAction(params: {
       if (target.enrollmentId !== undefined) {
         const enr = nextSnap.enrollments.find((e) => e.id === target.enrollmentId);
         if (enr) {
-          let updatedEnr = { ...enr };
+          const nextCompletedIds = appendCompletedQuizMaterialIds({
+            snap: nextSnap,
+            enrollment: enr,
+            moduleId: target.moduleId,
+            category: target.category,
+            score: newScore,
+            quizPackageId: target.quizPackageId,
+            isExam: target.isExam,
+            examMaterialId: target.examMaterialId,
+          });
+          let updatedEnr: UserTrainingEnrollment = {
+            ...enr,
+            completedMaterialIds: nextCompletedIds,
+          };
           if (trainerNote) updatedEnr.trainerFeedback = trainerNote;
           if (target.isExam) {
             const examSubs = nextSnap.assessmentSubmissions.filter(
               (s) => s.enrollmentId === enr.id && s.moduleId === target.moduleId && Boolean(s.isExam)
             );
             const bestExam = examSubs.reduce((mx, s) => Math.max(mx, s.score), 0);
-            const kkm = snap.modules.find((m) => m.id === target.moduleId)?.passingGrade ?? 75;
+            const examMat = nextSnap.materials.find(
+              (m) =>
+                m.moduleId === target.moduleId &&
+                (target.examMaterialId
+                  ? m.id === target.examMaterialId
+                  : m.contentType === "Exam" || Boolean(m.isExam))
+            );
+            const kkm = resolveExamPassingGrade(examMat, mod?.passingGrade);
             updatedEnr.finalExamScore = bestExam;
             updatedEnr.finalExamPassed = bestExam >= kkm;
           }
@@ -1004,6 +1212,14 @@ export function handleOperationsAction(params: {
       const submissionId = Number(p.submissionId);
       const target = snap.assessmentSubmissions.find((s) => s.id === submissionId);
       if (!target) return fail("Riwayat pengumpulan tidak ditemukan.");
+      const mod = snap.modules.find((m) => m.id === target.moduleId);
+      const linkedEnr =
+        target.enrollmentId !== undefined
+          ? snap.enrollments.find((e) => e.id === target.enrollmentId)
+          : undefined;
+      if (!canGradeModuleOrEnrollment(actor, mod, linkedEnr)) {
+        return fail("Trainer hanya dapat menghapus submission modul atau peserta binaan sendiri.");
+      }
 
       let nextSnap: LMSStoreSnapshot = {
         ...snap,
@@ -1030,7 +1246,14 @@ export function handleOperationsAction(params: {
               (s) => s.enrollmentId === enr.id && s.moduleId === target.moduleId && Boolean(s.isExam)
             );
             const best = remExams.length > 0 ? remExams.reduce((mx, s) => Math.max(mx, s.score), 0) : undefined;
-            const kkm = snap.modules.find((m) => m.id === target.moduleId)?.passingGrade ?? 75;
+            const examMat = nextSnap.materials.find(
+              (m) =>
+                m.moduleId === target.moduleId &&
+                (target.examMaterialId
+                  ? m.id === target.examMaterialId
+                  : m.contentType === "Exam" || Boolean(m.isExam))
+            );
+            const kkm = resolveExamPassingGrade(examMat, mod?.passingGrade);
             patchedEnr = {
               ...patchedEnr,
               finalExamScore: best,
@@ -1111,7 +1334,11 @@ export function handleOperationsAction(params: {
       const cleanedScores = { ...enr.quizScores };
       for (const cat of QUIZ_CATEGORIES) {
         if (rawScores[cat] !== undefined) {
-          cleanedScores[cat] = Math.min(100, Math.max(0, Math.round(Number(rawScores[cat] || 0))));
+          const parsed = toBoundedScore(rawScores[cat]);
+          if (parsed === null) {
+            return fail(`Nilai kategori ${cat} harus berupa angka 0-100.`);
+          }
+          cleanedScores[cat] = parsed;
         }
       }
       const customCategoryTitles =
@@ -1121,11 +1348,28 @@ export function handleOperationsAction(params: {
       let finalExamScore = enr.finalExamScore;
       let finalExamPassed = enr.finalExamPassed;
       if (p.finalExamScore !== undefined && p.finalExamScore !== null) {
-        finalExamScore = Math.min(100, Math.max(0, Math.round(Number(p.finalExamScore))));
-        const kkm = snap.modules.find((m) => m.id === enr.moduleId)?.passingGrade ?? 75;
+        const parsedExam = toBoundedScore(p.finalExamScore);
+        if (parsedExam === null) {
+          return fail("Nilai Ujian Akhir harus berupa angka 0-100.");
+        }
+        finalExamScore = parsedExam;
+        const examMat = snap.materials.find(
+          (m) => m.moduleId === enr.moduleId && (m.contentType === "Exam" || Boolean(m.isExam))
+        );
+        const kkm = resolveExamPassingGrade(
+          examMat,
+          snap.modules.find((m) => m.id === enr.moduleId)?.passingGrade
+        );
         finalExamPassed =
-          p.finalExamPassed !== undefined ? Boolean(p.finalExamPassed) : finalExamScore >= kkm;
+          p.finalExamPassed !== undefined
+            ? Boolean(p.finalExamPassed) && finalExamScore >= kkm
+            : finalExamScore >= kkm;
       }
+
+      const nextFeedback =
+        p.feedback !== undefined
+          ? sanitizePlainText(p.feedback, 800)
+          : enr.trainerFeedback;
 
       const patched: UserTrainingEnrollment = {
         ...enr,
@@ -1133,6 +1377,7 @@ export function handleOperationsAction(params: {
         customCategoryTitles,
         finalExamScore,
         finalExamPassed,
+        trainerFeedback: nextFeedback,
       };
       const reconciled = reconcileSingleEnrollmentInSnapshot({
         enrollment: patched,
@@ -1377,9 +1622,42 @@ export function handleOperationsAction(params: {
       const existing = snap.schedules.find((s) => s.id === scheduleId);
       if (!existing) return fail("Jadwal batch tidak ditemukan.");
       const patch = (p.patch || {}) as Partial<TrainingSchedule>;
+      const requestedOverrideReason =
+        patch.overrideUnapprovedReason !== undefined
+          ? sanitizePlainText(patch.overrideUnapprovedReason, 300)
+          : existing.overrideUnapprovedReason;
+      const changingOverride =
+        patch.overrideUnapprovedReason !== undefined &&
+        requestedOverrideReason !== (existing.overrideUnapprovedReason || "");
+      if (changingOverride && requestedOverrideReason && !hasPermission(actor.role, "override_schedule_unapproved_module")) {
+        return fail("Hanya Kepala Admin yang berwenang mengubah override modul belum Approved.");
+      }
+
       const merged: TrainingSchedule = {
         ...existing,
-        ...patch,
+        batchCode: patch.batchCode !== undefined ? sanitizePlainText(patch.batchCode, 64) : existing.batchCode,
+        trainingNameId: patch.trainingNameId !== undefined ? Number(patch.trainingNameId) : existing.trainingNameId,
+        moduleId: patch.moduleId !== undefined ? Number(patch.moduleId) : existing.moduleId,
+        trainerId: patch.trainerId !== undefined ? String(patch.trainerId) : existing.trainerId,
+        placementId: patch.placementId !== undefined ? Number(patch.placementId) : existing.placementId,
+        method: (patch.method ?? existing.method) as TrainingMethod,
+        startDate: patch.startDate !== undefined ? String(patch.startDate) : existing.startDate,
+        endDate: patch.endDate !== undefined ? String(patch.endDate) : existing.endDate,
+        startTime: patch.startTime !== undefined ? String(patch.startTime) : existing.startTime,
+        endTime: patch.endTime !== undefined ? String(patch.endTime) : existing.endTime,
+        durationValue: patch.durationValue !== undefined ? Math.max(1, Number(patch.durationValue)) : existing.durationValue,
+        durationUnit: (patch.durationUnit ?? existing.durationUnit) as DurationUnitType,
+        roomOrLink: patch.roomOrLink !== undefined ? sanitizePlainText(patch.roomOrLink, 240) : existing.roomOrLink,
+        maxQuota: patch.maxQuota !== undefined ? Number(patch.maxQuota) : existing.maxQuota,
+        scheduleStatus: (patch.scheduleStatus ?? existing.scheduleStatus) as EnrollmentStatus,
+        participantEnrollmentIds: patch.participantEnrollmentIds !== undefined
+          ? Array.from(new Set(patch.participantEnrollmentIds.map(Number)))
+          : existing.participantEnrollmentIds,
+        overrideUnapprovedReason: requestedOverrideReason,
+        overrideApprovedBy:
+          changingOverride && requestedOverrideReason
+            ? actor.fullName
+            : existing.overrideApprovedBy,
         id: existing.id,
       };
 
@@ -1397,14 +1675,11 @@ export function handleOperationsAction(params: {
       });
       if (!validInput.ok) return fail(validInput.error || "Data jadwal tidak valid.");
 
-      // Handle module change or cancellation safely
-      let participantIds = [...(merged.participantEnrollmentIds || [])];
-      if (merged.moduleId !== existing.moduleId) {
-        participantIds = participantIds.filter((eid) => {
-          const e = snap.enrollments.find((x) => x.id === eid);
-          return e && e.moduleId === merged.moduleId;
-        });
-      }
+      // Handle module change or invalid enrollment assignments safely
+      const participantIds = (merged.participantEnrollmentIds || []).filter((eid) => {
+        const e = snap.enrollments.find((x) => x.id === eid);
+        return e && e.moduleId === merged.moduleId && e.status !== "Cancelled" && e.status !== "Suspended";
+      });
 
       const wantOverride = Boolean(merged.overrideUnapprovedReason);
       const allowOverride =
@@ -1590,6 +1865,15 @@ export function handleOperationsAction(params: {
       const nextAttendance = { ...(sched.attendanceMap || {}) };
       delete nextAttendance[enrollmentId];
 
+      const nextAttendanceByDate: Record<string, Record<number, BatchAttendanceEntry>> = {};
+      for (const [dateKey, dayMap] of Object.entries(sched.attendanceByDate || {})) {
+        const copy = { ...(dayMap || {}) };
+        delete copy[enrollmentId];
+        if (Object.keys(copy).length > 0) {
+          nextAttendanceByDate[dateKey] = copy;
+        }
+      }
+
       const nextHistory = [...(sched.attendanceHistory || [])];
       if (prevEntry && prevEntry.status !== "Belum Dicatat") {
         nextHistory.unshift({
@@ -1614,6 +1898,7 @@ export function handleOperationsAction(params: {
                 (eid) => eid !== enrollmentId
               ),
               attendanceMap: nextAttendance,
+              attendanceByDate: nextAttendanceByDate,
               attendanceHistory: nextHistory.slice(0, 500),
             }
             : s
@@ -1654,6 +1939,10 @@ export function handleOperationsAction(params: {
       const scheduleId = Number(p.scheduleId);
       const sched = snap.schedules.find((s) => s.id === scheduleId);
       if (!sched) return fail("Jadwal batch tidak ditemukan.");
+      if (sched.scheduleStatus === "Cancelled") {
+        return fail(`Batch ${sched.batchCode} berstatus Cancelled sehingga presensi tidak dapat dicatat.`);
+      }
+      const enrolledInBatch = new Set(sched.participantEnrollmentIds || []);
       const sessionDate = sanitizePlainText(p.sessionDate || sched.startDate || formatDateTimeNow().slice(0, 10), 20);
       const note = p.note !== undefined ? sanitizePlainText(p.note, 250) : undefined;
       const nowStr = formatDateTimeNow();
@@ -1661,6 +1950,9 @@ export function handleOperationsAction(params: {
       const targets: Array<{ enrollmentId: number; status: AttendanceStatus; note?: string }> = [];
       if (action === "MARK_BATCH_ATTENDANCE") {
         const eid = Number(p.enrollmentId);
+        if (!enrolledInBatch.has(eid)) {
+          return fail("Peserta bukan anggota terdaftar di batch jadwal ini.");
+        }
         const st = p.status as AttendanceStatus;
         if (!["Hadir", "Izin", "Alpha", "Belum Dicatat"].includes(st)) {
           return fail("Status presensi tidak valid.");
@@ -1675,6 +1967,9 @@ export function handleOperationsAction(params: {
           ? p.enrollmentIds.map(Number)
           : sched.participantEnrollmentIds || [];
         for (const eid of ids) {
+          if (!enrolledInBatch.has(eid)) {
+            return fail(`Peserta #${eid} bukan anggota batch jadwal ${sched.batchCode}.`);
+          }
           targets.push({ enrollmentId: eid, status: st, note });
         }
       }
@@ -1887,17 +2182,20 @@ export function handleOperationsAction(params: {
         : snap.users.find(
           (u) => u.fullName.trim().toLowerCase() === fullName.toLowerCase()
         );
-      const traineeId = linkedUser ? linkedUser.id : String(raw.traineeId || `ext-${Date.now()}`);
+      const nextId = snap.enrollments.reduce((mx, e) => Math.max(mx, e.id), 0) + 1;
+      const traineeId = linkedUser
+        ? linkedUser.id
+        : sanitizePlainText(raw.traineeId || `ext-${Date.now()}-${nextId}`, 64) || `ext-${Date.now()}-${nextId}`;
       const durVal = Math.max(1, Number(raw.durationValue || mod.standardHours || 8));
       const durUnit = (raw.durationUnit || "Hour") as DurationUnitType;
       const hours = Number(raw.hours) > 0 ? Number(raw.hours) : convertDurationToHours(durVal, durUnit);
-      const nextId = snap.enrollments.reduce((mx, e) => Math.max(mx, e.id), 0) + 1;
 
       const cleanQuizScores: Record<QuizCategory, number> = { ...DEFAULT_ZERO_WEIGHTS };
       if (raw.quizScores) {
         for (const cat of QUIZ_CATEGORIES) {
           if (raw.quizScores[cat] !== undefined) {
-            cleanQuizScores[cat] = Math.min(100, Math.max(0, Number(raw.quizScores[cat] || 0)));
+            const parsed = toBoundedScore(raw.quizScores[cat]);
+            if (parsed !== null) cleanQuizScores[cat] = parsed;
           }
         }
       }
@@ -1963,8 +2261,25 @@ export function handleOperationsAction(params: {
         );
       }
 
+      const nextUsers = linkedUser
+        ? snap.users
+        : [
+            ...snap.users,
+            buildExternalTraineeUser({
+              traineeId,
+              fullName,
+              phoneNumber: created.phoneNumber,
+              companyId: created.companyId,
+              placementId: created.placementId,
+              jobPositionId: created.jobPositionId,
+              jobLevelId: created.jobLevelId,
+              gender: created.gender,
+            }),
+          ];
+
       let nextSnap: LMSStoreSnapshot = {
         ...snap,
+        users: nextUsers,
         enrollments: [...snap.enrollments, created],
         schedules: nextSchedules,
       };
@@ -1995,26 +2310,51 @@ export function handleOperationsAction(params: {
       if (rows.length === 0) return fail("Data impor kosong.");
       let currentMaxId = snap.enrollments.reduce((mx, e) => Math.max(mx, e.id), 0);
       const inserted: UserTrainingEnrollment[] = [];
+      const nextUsers = [...snap.users];
       for (const r of rows.slice(0, 500)) {
         const fullName = sanitizePlainText(r.fullName, 140);
-        const mod = snap.modules.find((m) => m.id === Number(r.moduleId)) || snap.modules[0];
+        const mod = snap.modules.find((m) => m.id === Number(r.moduleId));
         if (!fullName || !mod) continue;
         currentMaxId += 1;
         const linkedUser = r.traineeId
-          ? snap.users.find((u) => u.id === String(r.traineeId))
-          : snap.users.find((u) => u.fullName.trim().toLowerCase() === fullName.toLowerCase());
+          ? nextUsers.find((u) => u.id === String(r.traineeId))
+          : nextUsers.find((u) => u.fullName.trim().toLowerCase() === fullName.toLowerCase());
+        const resolvedTraineeId =
+          linkedUser?.id ||
+          sanitizePlainText(r.traineeId || `imp-${currentMaxId}`, 64) ||
+          `imp-${currentMaxId}`;
         const durVal = Math.max(1, Number(r.durationValue || mod.standardHours || 8));
         const durUnit = (r.durationUnit || "Hour") as DurationUnitType;
+        const gender = r.gender === "Female" ? "Female" : "Male";
+        const phoneNumber = sanitizePlainText(r.phoneNumber || linkedUser?.phoneNumber || "-", 32);
+        const companyId = Number(r.companyId || linkedUser?.companyId || 1);
+        const placementId = Number(r.placementId || linkedUser?.placementId || 1);
+        const jobPositionId = Number(r.jobPositionId || linkedUser?.jobPositionId || 1);
+        const jobLevelId = Number(r.jobLevelId || linkedUser?.jobLevelId || 1);
+        if (!linkedUser) {
+          nextUsers.push(
+            buildExternalTraineeUser({
+              traineeId: resolvedTraineeId,
+              fullName,
+              phoneNumber,
+              companyId,
+              placementId,
+              jobPositionId,
+              jobLevelId,
+              gender,
+            })
+          );
+        }
         inserted.push({
           id: currentMaxId,
-          traineeId: linkedUser?.id || String(r.traineeId || `imp-${currentMaxId}`),
+          traineeId: resolvedTraineeId,
           fullName,
-          phoneNumber: sanitizePlainText(r.phoneNumber || linkedUser?.phoneNumber || "-", 32),
-          jobPositionId: Number(r.jobPositionId || linkedUser?.jobPositionId || 1),
-          jobLevelId: Number(r.jobLevelId || linkedUser?.jobLevelId || 1),
-          placementId: Number(r.placementId || linkedUser?.placementId || 1),
-          gender: r.gender === "Female" ? "Female" : "Male",
-          companyId: Number(r.companyId || linkedUser?.companyId || 1),
+          phoneNumber,
+          jobPositionId,
+          jobLevelId,
+          placementId,
+          gender,
+          companyId,
           trainingNameId: Number(r.trainingNameId || mod.trainingNameId),
           method: (r.method || "Offline") as TrainingMethod,
           status:
@@ -2033,9 +2373,10 @@ export function handleOperationsAction(params: {
           enrolledAt: formatDateTimeNow().slice(0, 10),
         });
       }
-      if (inserted.length === 0) return fail("Tidak ada baris impor yang valid.");
+      if (inserted.length === 0) return fail("Tidak ada baris impor yang valid (pastikan nama & moduleId valid).");
       let nextSnap: LMSStoreSnapshot = {
         ...snap,
+        users: nextUsers,
         enrollments: [...snap.enrollments, ...inserted],
       };
       nextSnap = {
@@ -2257,6 +2598,11 @@ export function handleOperationsAction(params: {
           e.id === enrollmentId
             ? {
               ...e,
+              isPassed: false,
+              status:
+                e.status === "Cancelled" || e.status === "Suspended"
+                  ? e.status
+                  : ("On Progress" as EnrollmentStatus),
               certificateStatus: "revoked",
               certificateRevokedAt: nowStr.slice(0, 10),
               certificateRevokedReason: reason,
@@ -2315,6 +2661,17 @@ export function handleOperationsAction(params: {
       const nowStr = formatDateTimeNow();
       const reason = sanitizePlainText(p.reason || "Penerbitan ulang e-sertifikat tervalidasi", 300);
       const history = [...(enr.certificateHistory || [])];
+      if (enr.certificateNumber && enr.certificateStatus !== "revoked") {
+        history.push({
+          id: history.length + 1,
+          serial: enr.certificateNumber,
+          eventType: "revoked",
+          actorId: actor.id,
+          actorName: actor.fullName,
+          reason: `Digantikan oleh sertifikat baru ${newSerial}`,
+          timestamp: nowStr,
+        });
+      }
       history.push({
         id: history.length + 1,
         serial: newSerial,
@@ -2365,8 +2722,20 @@ export function handleOperationsAction(params: {
       const enr = snap.enrollments.find((e) => e.id === enrollmentId);
       const mat = snap.materials.find((m) => m.id === materialId);
       if (!enr || !mat) return fail("Enrollment atau materi tidak ditemukan.");
+      if (mat.moduleId !== enr.moduleId) {
+        return fail("Materi tidak berasal dari modul enrollment ini.");
+      }
+      if (enr.status === "Cancelled" || enr.status === "Suspended") {
+        return fail(`Enrollment berstatus ${enr.status} tidak dapat memperbarui progres.`);
+      }
       if (!canMutateEnrollmentAsStaffOrOwner(actor, enr)) {
         return fail("Akses ditolak untuk enrollment ini.");
+      }
+      if (
+        actor.role === "trainee" &&
+        (mat.contentType === "Quiz" || mat.contentType === "Exam" || Boolean(mat.isExam))
+      ) {
+        return fail("Penyelesaian Quiz/Ujian Akhir hanya dicatat otomatis setelah submit evaluasi.");
       }
 
       const currentCompleted = [...(enr.completedMaterialIds || [])];
@@ -2738,83 +3107,6 @@ export function handleOperationsAction(params: {
         auditLogs: audit(nextSnap, "GENERATE_REPORTS", "training_reports", {}, { addedCount, updatedCount }),
       };
       return { ok: true, data: { addedCount, updatedCount }, nextSnap };
-    }
-
-    case "CLEAR_ALL_REPORTS": {
-      if (!hasPermission(actor.role, "manage_reports")) {
-        return fail("Izin mengosongkan seluruh laporan ditolak.");
-      }
-      const prevCount = snap.reports.length;
-      let nextSnap: LMSStoreSnapshot = {
-        ...snap,
-        reports: [],
-      };
-      nextSnap = {
-        ...nextSnap,
-        auditLogs: audit(
-          nextSnap,
-          "CLEAR_ALL_REPORTS",
-          "training_reports",
-          { deletedCount: prevCount },
-          {},
-          "all"
-        ),
-      };
-      return { ok: true, data: { deletedCount: prevCount }, nextSnap };
-    }
-
-    case "RESET_ALL_ENROLLMENT_SCORES": {
-      if (!hasPermission(actor.role, "manage_enrollments")) {
-        return fail("Izin mereset seluruh nilai peserta ditolak.");
-      }
-      const resetCount = snap.enrollments.length;
-      const nextEnrollments = snap.enrollments.map((enr) => ({
-        ...enr,
-        finalGrade: 0,
-        isPassed: false,
-        status: "Active" as EnrollmentStatus,
-        quizScores: {
-          "Pilihan Ganda": 0,
-          Esay: 0,
-          Tugas: 0,
-          "Teka Teki Silang": 0,
-          Games: 0,
-        },
-        finalExamScore: undefined,
-        finalExamPassed: false,
-        finalExamTitle: undefined,
-        certificateNumber: undefined,
-        certificateStatus: undefined,
-        certificateIssuedAt: undefined,
-        certificateRevokedAt: undefined,
-        certificateRevokedReason: undefined,
-        certificateHistory: [],
-        essayAnswerText: undefined,
-        taskSubmissionUrl: undefined,
-        trainerFeedback: undefined,
-        manualTranscriptEntries: [],
-        completedMaterialIds: [],
-        proctoringViolations: [],
-      }));
-
-      let nextSnap: LMSStoreSnapshot = {
-        ...snap,
-        enrollments: nextEnrollments,
-        assessmentSubmissions: [],
-        quizAttemptSessions: [],
-      };
-      nextSnap = {
-        ...nextSnap,
-        auditLogs: audit(
-          nextSnap,
-          "RESET_ALL_SCORES",
-          "user_enrollments",
-          { resetCount },
-          { finalGrade: 0, submissionsCleared: snap.assessmentSubmissions.length },
-          "all"
-        ),
-      };
-      return { ok: true, data: { resetCount }, nextSnap };
     }
 
     default:

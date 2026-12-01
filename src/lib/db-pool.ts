@@ -58,7 +58,9 @@ export async function getConfiguredDbPool(): Promise<{
           max: config.maxConnections,
           connectionTimeoutMillis: config.connectionTimeoutMs,
           idleTimeoutMillis: config.idleTimeoutMs,
-          ssl: config.sslEnabled ? { rejectUnauthorized: false } : undefined,
+          ssl: config.sslEnabled
+            ? { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== "false" }
+            : undefined,
         });
       });
     }

@@ -49,7 +49,7 @@ const USER_PRESETS: Record<UserRole, RolePresetData> = {
     name: "Ir. Hendra Wijaya, M.T.",
     email: "hendra.wijaya@lms-ops.id",
     title: "Kepala Admin",
-    desc: "Akses Penuh: Verifikasi Modul & Weekly Report TC, Preview Portal Trainee, Konfigurasi Global & Reset Demo",
+    desc: "Akses Penuh: Verifikasi Modul, Kelola Data User, Audit Log, Konfigurasi Global & Reset Demo",
     badgeBg: "bg-purple-50 text-purple-700 border-purple-200",
   },
   admin: {

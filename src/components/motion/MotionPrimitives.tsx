@@ -37,7 +37,7 @@ export function ScrollProgressRule({ className = "" }: { className?: string }) {
 }
 
 /**
- * Subtle page-enter container driven by transform + opacity so transitions never block navigation.
+ * Subtle page-enter container: never leaves SSR HTML at opacity 0 so content is always visible.
  */
 export function PageTransitionFrame({
   children,
@@ -51,7 +51,7 @@ export function PageTransitionFrame({
   return (
     <motion.div
       key={routeKey}
-      initial={{ opacity: 0, y: 8 }}
+      initial={false}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22, ease: EDITORIAL_EASE }}
       className={className}
@@ -62,7 +62,7 @@ export function PageTransitionFrame({
 }
 
 /**
- * Scroll-triggered editorial section reveal (once: true, GPU transform/opacity).
+ * Editorial section wrapper: stays visible immediately without viewport-visibility stalls.
  */
 export function RevealSection({
   children,
@@ -75,10 +75,9 @@ export function RevealSection({
 }) {
   return (
     <motion.section
-      initial={{ opacity: 0, y: 14 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.12 }}
-      transition={{ duration: 0.32, delay, ease: EDITORIAL_EASE }}
+      initial={false}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.28, delay, ease: EDITORIAL_EASE }}
       className={className}
     >
       {children}
@@ -97,10 +96,9 @@ export function StaggerContainer({
 }) {
   return (
     <motion.div
-      initial="hidden"
+      initial={false}
       animate="visible"
       variants={{
-        hidden: {},
         visible: {
           transition: {
             staggerChildren: stagger,
@@ -123,12 +121,12 @@ export function StaggerItem({
 }) {
   return (
     <motion.div
+      initial={false}
       variants={{
-        hidden: { opacity: 0, y: 10 },
         visible: {
           opacity: 1,
           y: 0,
-          transition: { duration: 0.24, ease: EDITORIAL_EASE },
+          transition: { duration: 0.22, ease: EDITORIAL_EASE },
         },
       }}
       className={className}

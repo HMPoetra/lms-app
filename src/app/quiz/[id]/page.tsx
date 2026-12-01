@@ -1255,6 +1255,31 @@ export default function QuizDetailPage() {
     }
   }, [taskRespondent.mode, taskRespondent.enrollmentId]);
 
+  const pkgAnalytics = useMemo(() => {
+    if (!activeQuizPackage) return null;
+    return buildQuizQuestionAnalytics({
+      pkg: activeQuizPackage,
+      mcQuestions,
+      crosswordClues,
+      sopGames,
+      essayPrompts,
+      caseTasks,
+      submissions: assessmentSubmissions,
+      enrollments,
+      moduleIdFilter: "all",
+      submissionScope: "latest_per_participant",
+    });
+  }, [
+    activeQuizPackage,
+    mcQuestions,
+    crosswordClues,
+    sopGames,
+    essayPrompts,
+    caseTasks,
+    assessmentSubmissions,
+    enrollments,
+  ]);
+
   if (!activeQuizPackage) {
     return (
       <div className="bg-white rounded-2xl border border-slate-200 p-8 sm:p-10 text-center max-w-xl mx-auto my-8 space-y-4 shadow-sm">
@@ -1283,30 +1308,6 @@ export default function QuizDetailPage() {
   }
 
   const meta = QUIZ_CATEGORY_META[activeQuizPackage.category];
-  const pkgAnalytics = useMemo(() => {
-    if (!activeQuizPackage) return null;
-    return buildQuizQuestionAnalytics({
-      pkg: activeQuizPackage,
-      mcQuestions,
-      crosswordClues,
-      sopGames,
-      essayPrompts,
-      caseTasks,
-      submissions: assessmentSubmissions,
-      enrollments,
-      moduleIdFilter: "all",
-      submissionScope: "latest_per_participant",
-    });
-  }, [
-    activeQuizPackage,
-    mcQuestions,
-    crosswordClues,
-    sopGames,
-    essayPrompts,
-    caseTasks,
-    assessmentSubmissions,
-    enrollments,
-  ]);
 
   const detailSoalHref = activeQuizPackage
     ? `/quiz/${encodeURIComponent(activeQuizPackage.id)}/detail-soal?moduleId=${selectedModuleId}`

@@ -876,12 +876,27 @@ export const TieredSchoolProgramsSection: React.FC<
                               </button>
                               <button
                                 type="button"
-                                onClick={() =>
-                                  updateTieredProgramSession(activeProgram.id, ses.id, {
-                                    status:
-                                      ses.status === "Published" ? "Draft" : "Published",
-                                  })
-                                }
+                                onClick={() => {
+                                  const nextSt =
+                                    ses.status === "Published" ? "Draft" : "Published";
+                                  const res = updateTieredProgramSession(
+                                    activeProgram.id,
+                                    ses.id,
+                                    { status: nextSt }
+                                  );
+                                  if (!res.ok) {
+                                    emitNotice(
+                                      "error",
+                                      res.error ||
+                                        "Pastikan modul tertaut sudah berstatus Approved sebelum Publish."
+                                    );
+                                    return;
+                                  }
+                                  emitNotice(
+                                    "success",
+                                    `Sesi "${ses.title}" berhasil diubah menjadi ${nextSt}.`
+                                  );
+                                }}
                                 className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition ${ses.status === "Published"
                                   ? "bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
                                   : "bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700"

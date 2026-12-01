@@ -165,6 +165,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const navIconByHref: Record<string, React.ComponentType<{ className?: string }>> = {
     "/dashboard": LayoutDashboard,
     "/repository": Database,
+    "/repository/users": UserCheck,
     "/schedule": CalendarRange,
     "/modules": BookOpen,
     "/quiz": Gamepad2,
@@ -186,6 +187,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         totalPendingApprovals + pendingGradingCount > 0
           ? totalPendingApprovals + pendingGradingCount
           : undefined,
+    },
+    {
+      href: "/repository/users",
+      label: "Kelola Data User",
     },
     {
       href: "/schedule",
@@ -491,6 +496,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const mobileShortLabelByHref: Record<string, string> = {
     "/dashboard": "Analitik",
     "/repository": "Repository",
+    "/repository/users": "Kelola User",
     "/schedule": "Jadwal",
     "/modules": "Modul",
     "/quiz": "Quiz",
@@ -505,6 +511,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     grades: "Transkrip",
   };
 
+  const isNavHrefActive = (href: string) =>
+    href === "/repository"
+      ? pathname === "/repository" ||
+        (Boolean(pathname?.startsWith("/repository/")) &&
+          !pathname?.startsWith("/repository/users"))
+      : pathname === href || Boolean(pathname?.startsWith(`${href}/`));
+
   const useMobileOverflow = activeRole !== "trainee" && authorizedNavItems.length > 4;
   const primaryMobileNavItems = useMobileOverflow
     ? authorizedNavItems.slice(0, 4)
@@ -512,8 +525,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const overflowMobileNavItems = useMobileOverflow
     ? authorizedNavItems.slice(4)
     : [];
-  const isOverflowRouteActive = overflowMobileNavItems.some(
-    (item) => pathname === item.href || pathname?.startsWith(`${item.href}/`)
+  const isOverflowRouteActive = overflowMobileNavItems.some((item) =>
+    isNavHrefActive(item.href)
   );
 
   return (
@@ -663,8 +676,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           ) : (
             authorizedNavItems.map((item) => {
               const NavIcon = navIconByHref[item.href] || Award;
-              const isActive =
-                pathname === item.href || pathname?.startsWith(`${item.href}/`);
+              const isActive = isNavHrefActive(item.href);
 
               return (
                 <div key={item.href} className="space-y-1">
@@ -742,7 +754,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       className="ml-4 pl-2.5 text-[10px] font-medium text-slate-400 hover:text-blue-600 py-0.5 block"
                     >
                       {repoNavExpanded
-                        ? "Tutup 7 kategori repository"
+                        ? `Tutup ${authorizedRepoGroups.length} kategori repository`
                         : `Lihat ${authorizedRepoGroups.length} kategori repository...`}
                     </button>
                   )}
@@ -977,7 +989,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   Menu Lainnya • {roleMeta.label}
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  Akses modul, laporan, dan portal LMS
+                  Akses menu, data, dan portal LMS
                 </div>
               </div>
               <button
@@ -993,8 +1005,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <div className="grid grid-cols-2 gap-2.5">
               {overflowMobileNavItems.map((item) => {
                 const NavIcon = navIconByHref[item.href] || Award;
-                const isActive =
-                  pathname === item.href || pathname?.startsWith(`${item.href}/`);
+                const isActive = isNavHrefActive(item.href);
                 return (
                   <Link
                     key={item.href}
@@ -1164,8 +1175,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           >
             {primaryMobileNavItems.map((item) => {
               const NavIcon = navIconByHref[item.href] || Award;
-              const isActive =
-                pathname === item.href || pathname?.startsWith(`${item.href}/`);
+              const isActive = isNavHrefActive(item.href);
               return (
                 <Link
                   key={item.href}

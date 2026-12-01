@@ -56,10 +56,10 @@ export const REPOSITORY_GROUPS: RepositoryGroupMeta[] = [
   {
     id: "users",
     href: "/repository/users",
-    label: "Pengguna & Hak Akses",
-    shortLabel: "Pengguna",
+    label: "Kelola Data User",
+    shortLabel: "Kelola User",
     description:
-      "Kelola akun Kepala Admin, Admin, Trainer, Trainee, penempatan perusahaan, jabatan, serta relasi batch.",
+      "Kelola akun Kepala Admin, Admin, Trainer, Trainee, aktivasi/nonaktif, input manual atau bulk CSV, penempatan, dan relasi batch.",
     requiredPermissions: ["manage_users"],
     accentClass: "text-indigo-700 bg-indigo-50 border-indigo-200",
   },
@@ -100,11 +100,11 @@ export const REPOSITORY_GROUPS: RepositoryGroupMeta[] = [
   {
     id: "governance",
     href: "/repository/governance",
-    label: "Laporan & Audit",
-    shortLabel: "Laporan & Audit",
+    label: "Log Audit Sistem",
+    shortLabel: "Log Audit",
     description:
-      "Laporan pelatihan, Weekly Report Training Center, proses verifikasi, serta jejak audit aktivitas immutable.",
-    requiredPermissions: ["manage_reports", "view_audit_logs"],
+      "Pemantauan jejak audit aktivitas sistem (immutable / append-only) untuk seluruh perubahan data dan otorisasi.",
+    requiredPermissions: ["view_audit_logs"],
     accentClass: "text-slate-800 bg-slate-100 border-slate-300",
   },
 ];
@@ -602,24 +602,23 @@ export function buildRepositoryGlobalIndex(
     });
   }
 
-  // Governance
-  if (canAccessRepositoryGroup(role, "governance")) {
-    snapshot.reports.forEach((rep) => {
+  // Governance (Log Audit Sistem)
+  if (canAccessRepositoryGroup(role, "governance") && hasPermission(role, "view_audit_logs")) {
+    snapshot.auditLogs.slice(0, 50).forEach((log) => {
       entries.push({
-        uid: `report:${rep.id}`,
+        uid: `audit:${log.id}`,
         groupId: "governance",
-        entityType: "reports",
-        entityLabel: rep.isWeeklyTcReport ? "Weekly Report TC" : "Laporan Pelatihan",
-        recordId: String(rep.id),
-        codeOrKey: rep.batchCode || rep.moduleCode || `RPT-${rep.id}`,
-        name: rep.reportTitle,
-        status: rep.verificationStatus,
-        isArchived: rep.verificationStatus === "Archived",
-        needsAction: rep.verificationStatus === "Pending Verification",
-        relationsText: `${rep.moduleCode} • ${placementNameMap.get(rep.placementId) || "-"} • ${rep.totalParticipants
-          } Peserta`,
-        targetHref: `/repository/governance?tab=reports&inspect=${rep.id}`,
-        updatedAt: rep.reportDate,
+        entityType: "audit",
+        entityLabel: "Log Audit",
+        recordId: String(log.id),
+        codeOrKey: `${log.actionType} • ${log.targetTable}`,
+        name: `${log.userName} (${log.userRole.toUpperCase()})`,
+        status: "Immutable",
+        isArchived: false,
+        needsAction: false,
+        relationsText: log.entityId ? `Entity #${log.entityId}` : "Aksi Sistem",
+        targetHref: `/repository/governance?inspect=${log.id}`,
+        updatedAt: log.createdAt,
       });
     });
   }
@@ -968,44 +967,29 @@ export function computeRepositoryMetrics(
     ],
   };
 
-  const repArchived = snapshot.reports.filter(
-    (r) => r.verificationStatus === "Archived"
-  ).length;
   const auditVisibleCount = hasPermission(role, "view_audit_logs")
     ? snapshot.auditLogs.length
     : 0;
-  const govTotal = snapshot.reports.length + auditVisibleCount;
-  const govNeedsAction = snapshot.reports.filter(
-    (r) => r.verificationStatus === "Pending Verification"
-  ).length;
 
   const governanceSummary: RepositoryCategorySummary = {
     groupId: "governance",
-    label: "Laporan & Audit",
+    label: "Log Audit Sistem",
     href: "/repository/governance",
-    total: govTotal,
-    active: govTotal - repArchived,
-    archived: repArchived,
-    needsAction: govNeedsAction,
+    total: auditVisibleCount,
+    active: auditVisibleCount,
+    archived: 0,
+    needsAction: 0,
     accessible: canAccessRepositoryGroup(role, "governance"),
-    breakdown: [
-      {
-        key: "reports",
-        label: "Laporan & Weekly TC",
-        count: snapshot.reports.length,
-        href: "/repository/governance?tab=reports",
-      },
-      ...(hasPermission(role, "view_audit_logs")
-        ? [
+    breakdown: hasPermission(role, "view_audit_logs")
+      ? [
           {
             key: "audit",
-            label: "Log Audit",
+            label: "Log Audit Aktivitas",
             count: snapshot.auditLogs.length,
-            href: "/repository/governance?tab=audit",
+            href: "/repository/governance",
           },
         ]
-        : []),
-    ],
+      : [],
   };
 
   const allSummaries = [
@@ -1084,7 +1068,6 @@ export function getEntityRelationSummary(
       const userCount = snapshot.users.filter((u) => u.placementId === numId).length;
       const schCount = snapshot.schedules.filter((s) => s.placementId === numId).length;
       const enrCount = snapshot.enrollments.filter((e) => e.placementId === numId).length;
-      const repCount = snapshot.reports.filter((r) => r.placementId === numId).length;
       links.push(
         { label: "Pengguna Area", count: userCount, href: "/repository/users" },
         {
@@ -1096,11 +1079,6 @@ export function getEntityRelationSummary(
           label: "Enrollment Peserta",
           count: enrCount,
           href: "/repository/operations?tab=enrollments",
-        },
-        {
-          label: "Laporan TC",
-          count: repCount,
-          href: "/repository/governance?tab=reports",
         }
       );
       break;
@@ -1109,15 +1087,13 @@ export function getEntityRelationSummary(
       targetTableCandidates = ["master_job_positions"];
       const userCount = snapshot.users.filter((u) => u.jobPositionId === numId).length;
       const enrCount = snapshot.enrollments.filter((e) => e.jobPositionId === numId).length;
-      const repCount = snapshot.reports.filter((r) => r.jobPositionId === numId).length;
       links.push(
         { label: "Pemegang Jabatan", count: userCount, href: "/repository/users" },
         {
           label: "Peserta Pelatihan",
           count: enrCount,
           href: "/repository/operations?tab=enrollments",
-        },
-        { label: "Laporan Terkait", count: repCount, href: "/repository/governance" }
+        }
       );
       break;
     }
@@ -1164,9 +1140,6 @@ export function getEntityRelationSummary(
         (m) => m.ownerTrainerId === strId || m.createdBy === strId
       ).length;
       const schCount = snapshot.schedules.filter((s) => s.trainerId === strId).length;
-      const repCount = snapshot.reports.filter(
-        (r) => r.createdBy === strId || r.verifiedBy === strId
-      ).length;
       links.push(
         {
           label: "Enrollment / Instruktur Peserta",
@@ -1178,11 +1151,6 @@ export function getEntityRelationSummary(
           label: "Batch Diampu",
           count: schCount,
           href: "/repository/operations?tab=schedules",
-        },
-        {
-          label: "Laporan Dibuat/Verifikasi",
-          count: repCount,
-          href: "/repository/governance?tab=reports",
         }
       );
       break;
@@ -1258,15 +1226,9 @@ export function getEntityRelationSummary(
       const sch = snapshot.schedules.find((s) => s.id === numId);
       const partCount = sch?.participantEnrollmentIds?.length || 0;
       const attCount = Object.keys(sch?.attendanceMap || {}).length;
-      const repCount = snapshot.reports.filter((r) => r.scheduleId === numId).length;
       links.push(
         { label: "Peserta Batch", count: partCount, href: `/schedule/${numId}` },
-        { label: "Catatan Presensi", count: attCount, href: `/schedule/${numId}` },
-        {
-          label: "Laporan Pelatihan",
-          count: repCount,
-          href: "/repository/governance?tab=reports",
-        }
+        { label: "Catatan Presensi", count: attCount, href: `/schedule/${numId}` }
       );
       break;
     }
@@ -1335,9 +1297,10 @@ export function paginateItems<T>(
   endIndex: number;
 } {
   const totalItems = items.length;
-  const safeSize = Math.max(1, pageSize);
+  const safeSize = Number.isFinite(pageSize) ? Math.max(1, Math.floor(pageSize)) : 20;
+  const rawPage = Number.isFinite(page) ? Math.floor(page) : 1;
   const totalPages = Math.max(1, Math.ceil(totalItems / safeSize));
-  const currentPage = Math.min(Math.max(1, page), totalPages);
+  const currentPage = Math.min(Math.max(1, rawPage), totalPages);
   const startIndex = (currentPage - 1) * safeSize;
   const slice = items.slice(startIndex, startIndex + safeSize);
   const endIndex = startIndex + slice.length;

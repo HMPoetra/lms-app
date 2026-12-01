@@ -43,6 +43,7 @@ export default function TraineeModuleDocumentDetailPage() {
 
   const {
     currentUser,
+    users,
     can,
     modules,
     materials,
@@ -64,6 +65,13 @@ export default function TraineeModuleDocumentDetailPage() {
     deleteManualTranscriptEntry,
   } = useLMS();
   const { notify } = useFeedback();
+
+  const kepalaAdminSigner = useMemo(
+    () =>
+      users.find((u) => u.role === "kepala_admin" && u.isActive)?.fullName ||
+      "Kepala Admin TC",
+    [users]
+  );
 
   const canManageTranscript = can("grade_manual") || can("simulate_transcript");
 
@@ -745,10 +753,10 @@ export default function TraineeModuleDocumentDetailPage() {
                 <div>
                   <div className="text-[10px] text-slate-500">Kepala TC</div>
                   <div className="font-serif italic text-sm text-blue-900 font-bold my-2">
-                    Ir. Hendra Wijaya, M.T.
+                    {kepalaAdminSigner}
                   </div>
                   <div className="font-semibold text-slate-900 text-[11px] truncate">
-                    Ir. Hendra Wijaya, M.T.
+                    {kepalaAdminSigner}
                   </div>
                 </div>
               </div>

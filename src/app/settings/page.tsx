@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   AlertTriangle,
   Archive,
@@ -18,11 +19,12 @@ import {
   Search,
   Settings,
   SquarePen,
+  Trash2,
   Users,
   X,
 } from "lucide-react";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useFeedback } from "@/context/FeedbackContext";
 import { MasterTrainingProgramCard } from "@/components/MasterTrainingProgramCard";
 import {
@@ -60,6 +62,7 @@ export default function SettingsMasterAuditPage() {
     addUserAccount,
     updateUserAccount,
     toggleUserStatus,
+    deleteUserAccount,
     resetDemoData,
     getCompanyName,
     getPlacementName,
@@ -116,6 +119,30 @@ export default function SettingsMasterAuditPage() {
   const [uPositionId, setUPositionId] = useState<number>(jobPositions[0]?.id || 1);
   const [uLevelId, setULevelId] = useState<number>(jobLevels[0]?.id || 1);
 
+  useEffect(() => {
+    if (companies.length > 0 && !companies.some((c) => c.id === uCompanyId)) {
+      setUCompanyId(companies[0].id);
+    }
+    if (placements.length > 0 && !placements.some((p) => p.id === uPlacementId)) {
+      setUPlacementId(placements[0].id);
+    }
+    if (jobPositions.length > 0 && !jobPositions.some((p) => p.id === uPositionId)) {
+      setUPositionId(jobPositions[0].id);
+    }
+    if (jobLevels.length > 0 && !jobLevels.some((l) => l.id === uLevelId)) {
+      setULevelId(jobLevels[0].id);
+    }
+  }, [
+    companies,
+    placements,
+    jobPositions,
+    jobLevels,
+    uCompanyId,
+    uPlacementId,
+    uPositionId,
+    uLevelId,
+  ]);
+
   const [userSearch, setUserSearch] = useState("");
   const [userRoleFilter, setUserRoleFilter] = useState<string>("ALL");
   const [editingUserModal, setEditingUserModal] = useState<{
@@ -141,7 +168,7 @@ export default function SettingsMasterAuditPage() {
     const accepted = await confirm({
       title: "Reset Seluruh Data ke Kondisi Demo Awal?",
       message:
-        "Seluruh perubahan data peserta, modul, jadwal, penilaian kuis, laporan, dan log audit yang tersimpan di browser akan dikembalikan ke baseline demo awal.",
+        "Seluruh perubahan data peserta, modul, jadwal, penilaian kuis, laporan, dan log audit yang tersimpan di database server akan dikembalikan ke baseline demo awal.",
       confirmLabel: "Ya, Reset Data Demo",
       cancelLabel: "Batal",
       variant: "danger",
@@ -799,7 +826,11 @@ export default function SettingsMasterAuditPage() {
                 Daftar Akun Sistem (Kepala Admin, Admin, Trainer &amp; Trainee)
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Hanya Kepala Admin yang berwenang menambah/mengubah akun dengan role Kepala Admin.
+                Hanya Kepala Admin yang berwenang menambah/mengubah akun Kepala Admin. Untuk{" "}
+                <Link href="/repository/users" className="text-blue-600 font-semibold hover:underline">
+                  Input Bulk CSV, Filter Organisasi &amp; Aksi Massal buka menu Kelola Data User
+                </Link>
+                .
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -917,6 +948,29 @@ export default function SettingsMasterAuditPage() {
                         >
                           {u.isActive ? "Nonaktifkan" : "Aktifkan"}
                         </button>
+                        <button
+                          type="button"
+                          disabled={isLockedKepalaAdmin || u.id === currentUser.id}
+                          onClick={async () => {
+                            const ok = await confirm({
+                              title: `Hapus Permanen Akun ${u.fullName}?`,
+                              message: `Akun ${u.email} beserta enrollment miliknya akan dihapus permanen.`,
+                              confirmLabel: "Ya, Hapus Permanen",
+                              variant: "danger",
+                            });
+                            if (!ok) return;
+                            const res = await deleteUserAccount(u.id);
+                            if (res.ok) {
+                              showFeedback("success", `Akun ${u.fullName} berhasil dihapus permanen.`);
+                            } else if (res.error) {
+                              showFeedback("error", res.error);
+                            }
+                          }}
+                          title="Hapus Akun Permanen"
+                          className="text-xs p-1.5 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center align-middle"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </td>
                     </tr>
                   );
@@ -940,14 +994,14 @@ export default function SettingsMasterAuditPage() {
                 jobPositionId: uPositionId,
                 jobLevelId: uLevelId,
                 isActive: true,
-                password: "password123",
+                password: "Password123!",
               });
               if (res.ok) {
                 setUName("");
                 setUEmail("");
                 showFeedback(
                   "success",
-                  "Akun baru berhasil dibuat (kata sandi default demo: password123)."
+                  "Akun baru berhasil dibuat (kata sandi default demo: Password123!)."
                 );
               } else {
                 showFeedback("error", res.error || "Gagal membuat akun.");

@@ -4,7 +4,8 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { hasPermission } from "@/lib/lms-rbac";
 import { resolveAuthenticatedUserFromRequest } from "@/lib/server-lms-service";
-import { rateLimiter } from "@/lib/server-security";
+import { isSameOriginRequest, rateLimiter } from "@/lib/server-security";
+import { resolveWritableUploadsDir } from "@/lib/server-storage-paths";
 
 export const dynamic = "force-dynamic";
 
@@ -55,12 +56,12 @@ function hasValidMagicSignature(buf: Buffer, ext: string): boolean {
     return buf[0] === 0x50 && buf[1] === 0x4b;
   }
   if (ext === ".doc") {
-    // OLE2 Compound Binary OR plain RTF / text document
+    // OLE2 Compound Binary OR RTF / OOXML container (never accept arbitrary 4-byte binary)
     const isOle =
       buf[0] === 0xd0 && buf[1] === 0xcf && buf[2] === 0x11 && buf[3] === 0xe0;
     const isZip = buf[0] === 0x50 && buf[1] === 0x4b;
     const isRtf = buf.subarray(0, 5).toString("ascii") === "{\\rtf";
-    return isOle || isZip || isRtf || buf.length >= 4;
+    return isOle || isZip || isRtf;
   }
   if (ext === ".png") {
     return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
@@ -82,7 +83,36 @@ function hasValidMagicSignature(buf: Buffer, ext: string): boolean {
 }
 
 export async function POST(request: Request) {
-  const actor = resolveAuthenticatedUserFromRequest(request);
+  if (!isSameOriginRequest(request)) {
+    return NextResponse.json(
+      { ok: false, error: "Origin permintaan upload tidak diizinkan." },
+      { status: 403 }
+    );
+  }
+
+  const contentLengthHeader = request.headers.get("content-length");
+  if (contentLengthHeader) {
+    const declaredBytes = Number(contentLengthHeader);
+    if (Number.isFinite(declaredBytes) && declaredBytes > MAX_DOCUMENT_BYTES + 1024 * 1024) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Ukuran total upload melebihi batas maksimum server (20 MB).",
+        },
+        { status: 413 }
+      );
+    }
+  }
+
+  let actor: ReturnType<typeof resolveAuthenticatedUserFromRequest>;
+  try {
+    actor = resolveAuthenticatedUserFromRequest(request);
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Gagal memverifikasi sesi login di server." },
+      { status: 500 }
+    );
+  }
   if (!actor) {
     return NextResponse.json(
       { ok: false, error: "Sesi login wajib aktif untuk mengunggah berkas." },
@@ -199,40 +229,47 @@ export async function POST(request: Request) {
     );
   }
 
-  const uploadsDir = path.join(process.cwd(), "data", "uploads");
-  fs.mkdirSync(uploadsDir, { recursive: true });
-
-  const baseSlug = path
-    .basename(rawName, ext)
-    .toLowerCase()
-    .replace(/[^a-z0-9\-_]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48) || "material";
+  const uploadsDir = resolveWritableUploadsDir();
+  const baseSlug =
+    path
+      .basename(rawName, ext)
+      .toLowerCase()
+      .replace(/[^a-z0-9\-_]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 48) || "material";
 
   const uniqueToken = `${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
   const storedName = `${uniqueToken}-${baseSlug}${ext}`;
   const mimeType = isImage ? IMAGE_EXT_MIME[ext] : docMeta.mime;
   const kind = isImage ? "image" : docMeta.kind;
 
-  fs.writeFileSync(path.join(uploadsDir, storedName), buffer);
-  fs.writeFileSync(
-    path.join(uploadsDir, `${storedName}.meta.json`),
-    JSON.stringify(
-      {
-        originalName: rawName,
-        storedName,
-        mimeType,
-        size: buffer.length,
-        kind,
-        ext,
-        uploadedBy: actor.id,
-        uploadedAt: new Date().toISOString(),
-      },
-      null,
-      2
-    ),
-    "utf8"
-  );
+  try {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+    fs.writeFileSync(path.join(uploadsDir, storedName), buffer);
+    fs.writeFileSync(
+      path.join(uploadsDir, `${storedName}.meta.json`),
+      JSON.stringify(
+        {
+          originalName: rawName,
+          storedName,
+          mimeType,
+          size: buffer.length,
+          kind,
+          ext,
+          uploadedBy: actor.id,
+          uploadedAt: new Date().toISOString(),
+        },
+        null,
+        2
+      ),
+      "utf8"
+    );
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Gagal menyimpan berkas ke direktori penyimpanan server." },
+      { status: 500 }
+    );
+  }
 
   return NextResponse.json(
     {

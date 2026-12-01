@@ -64,6 +64,14 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE INDEX IF NOT EXISTS idx_users_role_active ON users (role, is_active);
 CREATE INDEX IF NOT EXISTS idx_users_company_placement ON users (company_id, placement_id);
+CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users (LOWER(email));
+
+CREATE TABLE IF NOT EXISTS revoked_tokens (
+  token_hash VARCHAR(64) PRIMARY KEY,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_revoked_tokens_exp ON revoked_tokens (expires_at);
 
 CREATE TABLE IF NOT EXISTS modules (
   id INTEGER PRIMARY KEY,
@@ -119,7 +127,8 @@ CREATE TABLE IF NOT EXISTS module_materials (
   zoom_meeting_title VARCHAR(200),
   exam_gating_mode VARCHAR(24),
   required_checkpoint_order INTEGER,
-  required_checkpoint_title VARCHAR(200)
+  required_checkpoint_title VARCHAR(200),
+  passing_grade INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_materials_module_seq ON module_materials (module_id, sequence_order);

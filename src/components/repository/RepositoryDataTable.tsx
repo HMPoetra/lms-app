@@ -68,6 +68,13 @@ interface RepositoryDataTableProps<T> {
   emptyTitle?: string;
   emptyDescription?: string;
   onResetFilters?: () => void;
+  selectedKeys?: Array<string | number>;
+  isRowSelectable?: (row: T) => boolean;
+  onToggleRowSelect?: (key: string | number) => void;
+  onToggleSelectAllVisible?: (
+    visibleKeys: Array<string | number>,
+    allSelected: boolean
+  ) => void;
 }
 
 export function RepositoryDataTable<T>({
@@ -86,6 +93,10 @@ export function RepositoryDataTable<T>({
   emptyTitle = "Tidak ada data ditemukan",
   emptyDescription = "Sesuaikan kata kunci pencarian atau filter status untuk melihat record lain.",
   onResetFilters,
+  selectedKeys,
+  isRowSelectable,
+  onToggleRowSelect,
+  onToggleSelectAllVisible,
 }: RepositoryDataTableProps<T>) {
   if (isLoading) {
     return (
@@ -121,12 +132,38 @@ export function RepositoryDataTable<T>({
     );
   }
 
+  const hasSelection = Boolean(onToggleRowSelect);
+  const selectedSet = new Set((selectedKeys || []).map((k) => String(k)));
+  const selectableVisibleKeys = hasSelection
+    ? rows
+        .filter((row) => (isRowSelectable ? isRowSelectable(row) : true))
+        .map((row) => keyExtractor(row))
+    : [];
+  const allVisibleSelected =
+    hasSelection &&
+    selectableVisibleKeys.length > 0 &&
+    selectableVisibleKeys.every((k) => selectedSet.has(String(k)));
+
   return (
     <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead className="bg-slate-50/90 border-b border-slate-200 text-slate-600 font-semibold">
             <tr>
+              {hasSelection && (
+                <th className="w-10 px-3 py-3 text-center">
+                  <input
+                    type="checkbox"
+                    aria-label="Pilih semua baris yang dapat dipilih"
+                    disabled={selectableVisibleKeys.length === 0 || !onToggleSelectAllVisible}
+                    checked={allVisibleSelected}
+                    onChange={() =>
+                      onToggleSelectAllVisible?.(selectableVisibleKeys, allVisibleSelected)
+                    }
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:opacity-40"
+                  />
+                </th>
+              )}
               {columns.map((col) => (
                 <th
                   key={col.key}
@@ -147,14 +184,37 @@ export function RepositoryDataTable<T>({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {rows.map((row) => (
+            {rows.map((row) => {
+              const rowKey = keyExtractor(row);
+              const rowSelectable = hasSelection && (isRowSelectable ? isRowSelectable(row) : true);
+              const isRowSelected = hasSelection && selectedSet.has(String(rowKey));
+              return (
               <tr
-                key={keyExtractor(row)}
+                key={rowKey}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 className={`transition-colors ${
-                  onRowClick ? "cursor-pointer hover:bg-blue-50/40" : "hover:bg-slate-50/70"
+                  isRowSelected
+                    ? "bg-blue-50/70"
+                    : onRowClick
+                      ? "cursor-pointer hover:bg-blue-50/40"
+                      : "hover:bg-slate-50/70"
                 }`}
               >
+                {hasSelection && (
+                  <td
+                    className="w-10 px-3 py-3 text-center align-middle"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label={`Pilih baris ${String(rowKey)}`}
+                      disabled={!rowSelectable}
+                      checked={isRowSelected}
+                      onChange={() => onToggleRowSelect?.(rowKey)}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:opacity-35 disabled:cursor-not-allowed"
+                    />
+                  </td>
+                )}
                 {columns.map((col) => (
                   <td
                     key={col.key}
@@ -180,7 +240,8 @@ export function RepositoryDataTable<T>({
                   </td>
                 )}
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

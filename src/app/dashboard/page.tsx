@@ -78,15 +78,20 @@ export default function DashboardPage() {
     enrollments,
     modules,
     schedules,
-    reports,
     assessmentSubmissions,
     companies,
     placements,
     verifyModule,
-    verifyReport,
     getPlacementName,
   } = useLMS();
-  const { notify, confirm } = useFeedback();
+  const { notify } = useFeedback();
+
+  const [rejectDialog, setRejectDialog] = useState<{
+    kind: "module";
+    id: number;
+    label: string;
+  } | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
 
   const [selectedYear, setSelectedYear] = useState<string>("2026");
   const [selectedCompany, setSelectedCompany] = useState<string>("ALL");
@@ -233,44 +238,45 @@ export default function DashboardPage() {
   const pendingModules = modules.filter(
     (m) => m.verificationStatus === "Pending Verification"
   );
-  const pendingReports = reports.filter(
-    (r) => r.verificationStatus === "Pending Verification"
-  );
-  const totalPending = pendingModules.length + pendingReports.length;
+  const totalPending = pendingModules.length;
   const canApprove = currentUser.role === "kepala_admin";
 
-  const handleRejectModule = async (id: number, code: string) => {
-    const ok = await confirm({
-      title: `Tolak Modul ${code}?`,
-      message: "Modul yang ditolak tidak dapat digunakan untuk penjadwalan batch baru hingga direvisi Trainer.",
-      confirmLabel: "Ya, Tolak Modul",
-      variant: "danger",
-    });
-    if (!ok) return;
-    verifyModule(id, "Rejected");
+  const handleRejectModule = (id: number, code: string) => {
+    setRejectReason("");
+    setRejectDialog({ kind: "module", id, label: `Modul ${code}` });
+  };
+
+  const submitRejectDialog = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectDialog) return;
+    const reason = rejectReason.trim();
+    if (reason.length < 5) {
+      notify({
+        type: "error",
+        title: "Alasan Penolakan Diperlukan",
+        message: "Masukkan alasan penolakan minimal 5 karakter agar pemilik data dapat melakukan revisi.",
+        category: "Approval",
+      });
+      return;
+    }
+    const res = verifyModule(rejectDialog.id, "Rejected", reason);
+    if (!res.ok) {
+      notify({
+        type: "error",
+        title: "Penolakan Gagal",
+        message: res.error || "Gagal memproses penolakan.",
+        category: "Approval",
+      });
+      return;
+    }
     notify({
       type: "warning",
       title: "Modul Ditolak",
-      message: `Modul ${code} dikembalikan ke status Rejected.`,
+      message: `${rejectDialog.label} ditolak dengan catatan: "${reason}".`,
       category: "Approval",
     });
-  };
-
-  const handleRejectReport = async (id: number, title: string) => {
-    const ok = await confirm({
-      title: "Tolak Weekly Report TC?",
-      message: `Laporan "${title}" akan ditandai Rejected agar Admin TC merevisi angka realisasi.`,
-      confirmLabel: "Ya, Tolak Laporan",
-      variant: "danger",
-    });
-    if (!ok) return;
-    verifyReport(id, "Rejected");
-    notify({
-      type: "warning",
-      title: "Laporan Ditolak",
-      message: "Weekly Report TC dikembalikan ke Admin.",
-      category: "Approval",
-    });
+    setRejectDialog(null);
+    setRejectReason("");
   };
 
   return (
@@ -595,8 +601,8 @@ export default function DashboardPage() {
               <h2 className="text-lg font-bold text-slate-900">
                 Antrean Verifikasi &amp; Approval Kepala Admin
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Validasi modul baru dan Weekly Report TC sebelum diaktifkan operasional.
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                Validasi modul baru sebelum diaktifkan operasional.
               </p>
             </div>
           </div>
@@ -618,7 +624,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 gap-6">
           {/* Pending Modules */}
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 space-y-3 flex flex-col justify-between">
             <div className="space-y-3">
@@ -662,7 +668,16 @@ export default function DashboardPage() {
                         <button
                           disabled={!canApprove}
                           onClick={() => {
-                            verifyModule(mod.id, "Approved");
+                            const res = verifyModule(mod.id, "Approved");
+                            if (!res.ok) {
+                              notify({
+                                type: "error",
+                                title: "Verifikasi Gagal",
+                                message: res.error || "Gagal menyetujui modul.",
+                                category: "Approval",
+                              });
+                              return;
+                            }
                             notify({
                               type: "success",
                               title: "Modul Disetujui",
@@ -677,7 +692,7 @@ export default function DashboardPage() {
                         </button>
                         <button
                           disabled={!canApprove}
-                          onClick={() => void handleRejectModule(mod.id, mod.moduleCode)}
+                          onClick={() => handleRejectModule(mod.id, mod.moduleCode)}
                           className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-40 text-xs font-semibold py-2 transition"
                         >
                           <XCircle className="w-3.5 h-3.5" />
@@ -698,88 +713,54 @@ export default function DashboardPage() {
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
-
-          {/* Pending Reports */}
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 space-y-3 flex flex-col justify-between">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-200/70">
-                <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
-                  <FileText className="w-4 h-4 text-amber-500" />
-                  Weekly Report TC
-                </span>
-                <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-amber-600">
-                  {pendingReports.length}
-                </span>
-              </div>
-
-              {pendingReports.length === 0 ? (
-                <div className="text-center py-8 text-xs text-slate-500 rounded-xl bg-white border border-slate-200/70">
-                  <CheckCircle2 className="w-6 h-6 text-emerald-500 mx-auto mb-1.5" />
-                  Tidak ada antrean laporan TC.
-                </div>
-              ) : (
-                <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
-                  {pendingReports.map((rep) => (
-                    <div
-                      key={rep.id}
-                      className="bg-white rounded-xl p-4 border border-slate-200 space-y-2 shadow-xs"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700">
-                          {getPlacementName(rep.placementId)}
-                        </span>
-                        <span className="text-[11px] text-slate-400">
-                          {rep.reportDate}
-                        </span>
-                      </div>
-                      <div className="text-xs font-bold text-slate-900 leading-snug">
-                        {rep.reportTitle}
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        {rep.totalParticipants} Peserta • {rep.totalHours} Jam
-                      </div>
-                      <div className="flex items-center gap-2 pt-2">
-                        <button
-                          disabled={!canApprove}
-                          onClick={() => {
-                            verifyReport(rep.id, "Approved");
-                            notify({
-                              type: "success",
-                              title: "Laporan Disetujui",
-                              message: "Weekly Report TC telah diverifikasi.",
-                              category: "Approval",
-                            });
-                          }}
-                          className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-40 text-xs font-semibold py-2 transition"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          Approve
-                        </button>
-                        <button
-                          disabled={!canApprove}
-                          onClick={() => void handleRejectReport(rep.id, rep.reportTitle)}
-                          className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-40 text-xs font-semibold py-2 transition"
-                        >
-                          <XCircle className="w-3.5 h-3.5" />
-                          Reject
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <Link
-              href="/reports"
-              className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline flex items-center justify-center gap-1.5 pt-2 border-t border-slate-200/70"
-            >
-              Buka Laporan &amp; Weekly TC
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-          </div>
         </div>
       </RevealSection>
+
+      {rejectDialog && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={submitRejectDialog}
+            className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 sm:p-6 space-y-4"
+          >
+            <div className="space-y-1">
+              <h3 className="text-base font-bold text-slate-900">
+                Tolak {rejectDialog.label}
+              </h3>
+              <p className="text-xs text-slate-500">
+                Tuliskan catatan alasan penolakan (minimal 5 karakter) untuk diteruskan ke{" "}
+                {rejectDialog.kind === "module" ? "Trainer pembuat modul" : "Admin TC"}.
+              </p>
+            </div>
+            <textarea
+              rows={3}
+              required
+              minLength={5}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Contoh: Silabus praktikum belum mencantumkan standar keselamatan APD..."
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-400"
+            />
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setRejectDialog(null);
+                  setRejectReason("");
+                }}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+              >
+                Konfirmasi Tolak
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

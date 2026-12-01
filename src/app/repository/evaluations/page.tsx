@@ -814,15 +814,31 @@ export default function RepositoryEvaluationsPage() {
           onPageChange={setPage}
           isLoading={!isStoreHydrated}
           onResetFilters={resetFilters}
-          renderRowActions={(g) => (
-            <Link
-              href={`/quiz/${g.quizPackageId || g.moduleId}`}
-              onClick={() => dispatchNavigationStart(`/quiz/${g.quizPackageId || g.moduleId}`)}
-              className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-blue-600 text-white text-[11px] font-semibold"
-            >
-              Kelola di Builder
-            </Link>
-          )}
+          renderRowActions={(g) => {
+            const targetPkgId =
+              g.quizPackageId ||
+              quizPackages.find(
+                (p) =>
+                  p.category === "Games" &&
+                  (p.moduleId === g.moduleId || p.linkedModuleIds?.includes(g.moduleId))
+              )?.id;
+            if (!canEdit || !targetPkgId) {
+              return (
+                <span className="text-[11px] font-semibold text-slate-400">
+                  {targetPkgId ? "Lihat Saja" : "Belum Ditautkan Paket"}
+                </span>
+              );
+            }
+            return (
+              <Link
+                href={`/quiz/${targetPkgId}`}
+                onClick={() => dispatchNavigationStart(`/quiz/${targetPkgId}`)}
+                className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-blue-600 text-white text-[11px] font-semibold"
+              >
+                Kelola di Builder
+              </Link>
+            );
+          }}
         />
       )}
 
@@ -868,13 +884,15 @@ export default function RepositoryEvaluationsPage() {
         footerActions={
           detailPkg && (
             <>
-              <Link
-                href={`/quiz/${detailPkg.id}`}
-                onClick={() => dispatchNavigationStart(`/quiz/${detailPkg.id}`)}
-                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-blue-600 text-white text-xs font-semibold"
-              >
-                Buka Builder Soal
-              </Link>
+              {canEdit && (
+                <Link
+                  href={`/quiz/${detailPkg.id}`}
+                  onClick={() => dispatchNavigationStart(`/quiz/${detailPkg.id}`)}
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-blue-600 text-white text-xs font-semibold"
+                >
+                  Buka Builder Soal
+                </Link>
+              )}
               {canEdit && (
                 <button
                   type="button"

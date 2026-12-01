@@ -29,14 +29,6 @@ export const QUIZ_CATEGORIES: QuizCategory[] = [
   "Games",
 ];
 
-export const DEFAULT_GRADING_WEIGHTS: GradingWeightsMap = {
-  "Pilihan Ganda": 25,
-  Esay: 20,
-  Tugas: 25,
-  "Teka Teki Silang": 15,
-  Games: 15,
-};
-
 export const DEFAULT_ZERO_WEIGHTS: GradingWeightsMap = {
   "Pilihan Ganda": 0,
   Esay: 0,
@@ -382,6 +374,12 @@ export function evaluateMaterialLockState(params: {
             `Selesaikan ${unfinishedCore.length} materi teori/praktik modul terlebih dahulu`
           );
         }
+      } else if (material.contentType === "Exam" || material.isExam) {
+        if (material.examGatingMode !== "none") {
+          missingRequirements.push(
+            `Selesaikan ${unfinishedCore.length} materi teori/praktik modul terlebih dahulu`
+          );
+        }
       }
     }
   }
@@ -484,9 +482,10 @@ export function evaluateMaterialLockState(params: {
 }
 
 export function resolveExamPassingGrade(
-  examMaterial: ModuleMaterial,
+  examMaterial: ModuleMaterial | undefined | null,
   modulePassingGrade?: number
 ): number {
+  if (!examMaterial) return modulePassingGrade ?? 75;
   const explicit = Number(examMaterial.passingGrade);
   if (Number.isFinite(explicit) && explicit >= 1 && explicit <= 100) {
     return explicit;
@@ -1051,10 +1050,10 @@ export function validateParticipantBatchAssignment(params: {
       error: `Peserta terdaftar pada modul #${enrollment.moduleId}, tidak sesuai dengan modul batch ${schedule.batchCode} (#${schedule.moduleId}).`,
     };
   }
-  if (enrollment.status === "Cancelled") {
+  if (enrollment.status === "Cancelled" || enrollment.status === "Suspended") {
     return {
       ok: false,
-      error: `Peserta ${enrollment.fullName} berstatus Cancelled dan tidak dapat dimasukkan ke batch.`,
+      error: `Peserta ${enrollment.fullName} berstatus ${enrollment.status} dan tidak dapat dimasukkan ke batch.`,
     };
   }
   const currentIds = schedule.participantEnrollmentIds || [];
@@ -1516,7 +1515,13 @@ export function buildTranscriptEvaluationRows(params: {
         : 0;
 
     const latestCatSub = [...submissions]
-      .filter((s) => s.category === cat && !s.isExam)
+      .filter(
+        (s) =>
+          s.moduleId === enrollment.moduleId &&
+          (!s.enrollmentId || s.enrollmentId === enrollment.id) &&
+          s.category === cat &&
+          !s.isExam
+      )
       .sort((a, b) => b.id - a.id)[0];
 
     return {
@@ -1867,15 +1872,21 @@ export function computeTieredProgramStats(
   };
 }
 
-export interface ExamBankQuestion {
+export interface ExamBankPrompt {
   id: number;
   question: string;
   options: string[];
-  correctIndex: number;
   weight?: number;
 }
 
-export const DEFAULT_EXAM_QUESTION_BANK: ExamBankQuestion[] = [
+export interface ExamBankQuestion extends ExamBankPrompt {
+  correctIndex: number;
+}
+
+/**
+ * Client-safe default exam prompts without answer keys (correctIndex stays server-only).
+ */
+export const PUBLIC_DEFAULT_EXAM_QUESTIONS: ExamBankPrompt[] = [
   {
     id: 9001,
     question:
@@ -1886,7 +1897,6 @@ export const DEFAULT_EXAM_QUESTION_BANK: ExamBankQuestion[] = [
       "-30 dBm hingga -35 dBm",
       "+5 dBm hingga +10 dBm",
     ],
-    correctIndex: 1,
     weight: 20,
   },
   {
@@ -1899,7 +1909,6 @@ export const DEFAULT_EXAM_QUESTION_BANK: ExamBankQuestion[] = [
       "Kacamata hitam & jaket parasut",
       "Hanya rompi reflektif tanpa sabuk pengaman",
     ],
-    correctIndex: 1,
     weight: 20,
   },
   {
@@ -1912,7 +1921,6 @@ export const DEFAULT_EXAM_QUESTION_BANK: ExamBankQuestion[] = [
       "Mereset konfigurasi server OLT pusat secara sepihak",
       "Memutus kabel dropcore tetangga untuk mengetes jalur",
     ],
-    correctIndex: 1,
     weight: 20,
   },
   {
@@ -1925,7 +1933,6 @@ export const DEFAULT_EXAM_QUESTION_BANK: ExamBankQuestion[] = [
       "Mengupas jaket luar kabel dropcore secara otomatis",
       "Mengunci konektor SC/APC ke port ODP",
     ],
-    correctIndex: 1,
     weight: 20,
   },
   {
@@ -1938,7 +1945,6 @@ export const DEFAULT_EXAM_QUESTION_BANK: ExamBankQuestion[] = [
       "Tangkapan layar saldo kuota ponsel teknisi",
       "Nomor seri baterai multimeter",
     ],
-    correctIndex: 1,
     weight: 20,
   },
 ];
@@ -2145,7 +2151,7 @@ export function recomputeModuleCategoryScoresFromSubmissions(params: {
         }
       }
       if (pkgBestScores.length > 0) {
-        const avg = pkgBestScores.reduce((a, b) => a + b, 0) / pkgBestScores.length;
+        const avg = pkgBestScores.reduce((a, b) => a + b, 0) / catPkgs.length;
         next[cat] = Number(avg.toFixed(2));
       } else {
         // Only pending_review submissions remain on this category

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -34,23 +35,78 @@ import {
   DEFAULT_ZERO_WEIGHTS,
   formatDateTimeNow,
 } from "./lms-engine";
-import { hashPasswordScrypt, serverCache } from "./server-security";
+import {
+  hashPasswordScrypt,
+  hashSessionTokenForRevocation,
+  serverCache,
+} from "./server-security";
 
 export type DbUserRow = UserAccount & { passwordHash: string };
 
 const DEFAULT_DEMO_PASSWORD = "Password123!";
 
-function resolveSqlitePath(): string {
-  const configured = process.env.LMS_SQLITE_PATH || "data/lms.sqlite";
-  return path.isAbsolute(configured)
-    ? configured
-    : path.join(process.cwd(), configured);
+interface SnapshotCacheEntry {
+  dbPath: string;
+  dataVersion: number;
+  snapshot: LMSStoreSnapshot;
 }
 
 const g = globalThis as typeof globalThis & {
   __megavisionSqliteDb?: DatabaseSync;
   __megavisionSqlitePath?: string;
+  __megavisionSnapshotCache?: SnapshotCacheEntry | null;
+  __megavisionRevokedTokens?: {
+    dbPath: string;
+    dataVersion: number;
+    entries: Map<string, number>;
+    lastPruneMs: number;
+  } | null;
 };
+
+function getSqliteDataVersion(db: DatabaseSync): number {
+  const row = db.prepare("PRAGMA data_version").get() as
+    | { data_version?: number }
+    | undefined;
+  return Number(row?.data_version || 0);
+}
+
+export function invalidateSnapshotCache(): void {
+  g.__megavisionSnapshotCache = null;
+}
+
+export function commitSnapshotCache(db: DatabaseSync, snapshot: LMSStoreSnapshot): void {
+  const dbPath = g.__megavisionSqlitePath || resolveSqlitePath();
+  const hasRawPasswords = snapshot.users.some((u) => u.password !== undefined);
+  const cachedSnapshot = hasRawPasswords
+    ? {
+        ...snapshot,
+        users: snapshot.users.map((u) =>
+          u.password !== undefined ? { ...u, password: undefined } : u
+        ),
+      }
+    : snapshot;
+  g.__megavisionSnapshotCache = {
+    dbPath,
+    dataVersion: getSqliteDataVersion(db),
+    snapshot: cachedSnapshot,
+  };
+}
+
+function resolveSqlitePath(): string {
+  const configured = (process.env.LMS_SQLITE_PATH || "").trim();
+  if (configured) {
+    return path.isAbsolute(configured)
+      ? configured
+      : path.join(process.cwd(), configured);
+  }
+  const isServerless = Boolean(
+    process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME
+  );
+  if (isServerless) {
+    return path.join(os.tmpdir(), "lms.sqlite");
+  }
+  return path.join(process.cwd(), "data/lms.sqlite");
+}
 
 function initializeSchema(db: DatabaseSync): void {
   db.exec(`
@@ -419,6 +475,22 @@ function initializeSchema(db: DatabaseSync): void {
       created_at TEXT NOT NULL
     );
   `);
+
+  // Backward-compatible schema migration for existing SQLite databases & indexes
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users (LOWER(email));
+    CREATE TABLE IF NOT EXISTS revoked_tokens (
+      token_hash TEXT PRIMARY KEY,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_revoked_tokens_exp ON revoked_tokens (expires_at);
+  `);
+  const matCols = db.prepare("PRAGMA table_info(module_materials)").all() as Array<{
+    name?: string;
+  }>;
+  if (!matCols.some((c) => c.name === "passing_grade")) {
+    db.exec("ALTER TABLE module_materials ADD COLUMN passing_grade INTEGER;");
+  }
 }
 
 function clearOperationalTables(db: DatabaseSync): void {
@@ -449,479 +521,982 @@ function clearOperationalTables(db: DatabaseSync): void {
   `);
 }
 
+interface DiffResult<T, K> {
+  upserts: T[];
+  deletedIds: K[];
+}
+
+function diffById<T extends { id: K }, K extends string | number>(
+  prevList: readonly T[] | undefined,
+  nextList: readonly T[]
+): DiffResult<T, K> {
+  if (!prevList) {
+    return { upserts: [...nextList], deletedIds: [] };
+  }
+  if (prevList === nextList) {
+    return { upserts: [], deletedIds: [] };
+  }
+  const prevMap = new Map<K, T>();
+  for (const item of prevList) {
+    prevMap.set(item.id, item);
+  }
+  const nextIds = new Set<K>();
+  const upserts: T[] = [];
+  for (const item of nextList) {
+    nextIds.add(item.id);
+    if (prevMap.get(item.id) !== item) {
+      upserts.push(item);
+    }
+  }
+  const deletedIds: K[] = [];
+  for (const prevItem of prevList) {
+    if (!nextIds.has(prevItem.id)) {
+      deletedIds.push(prevItem.id);
+    }
+  }
+  return { upserts, deletedIds };
+}
+
+function runDeletes(
+  db: DatabaseSync,
+  table: string,
+  column: string,
+  ids: readonly (string | number)[]
+): void {
+  if (ids.length === 0) return;
+  const stmt = db.prepare(`DELETE FROM ${table} WHERE ${column} = ?`);
+  for (const id of ids) {
+    stmt.run(id);
+  }
+}
+
 export function writeSnapshotIntoDb(
   db: DatabaseSync,
   snapshot: LMSStoreSnapshot,
-  preservedPasswordHashes?: Map<string, string>
+  preservedPasswordHashes?: Map<string, string>,
+  prevSnapshot?: LMSStoreSnapshot
 ): void {
-  clearOperationalTables(db);
-
-  const insComp = db.prepare(
-    "INSERT INTO companies (id, company_code, company_name, is_active) VALUES (?, ?, ?, ?)"
-  );
-  for (const c of snapshot.companies) {
-    insComp.run(c.id, c.companyCode, c.companyName, c.isActive ? 1 : 0);
+  const isFullReset = !prevSnapshot;
+  if (isFullReset) {
+    clearOperationalTables(db);
   }
 
-  const insPlace = db.prepare(
-    "INSERT INTO placements (id, placement_name, region, is_active) VALUES (?, ?, ?, ?)"
-  );
-  for (const p of snapshot.placements) {
-    insPlace.run(p.id, p.placementName, p.region, p.isActive ? 1 : 0);
-  }
+  const compDiff = diffById(prevSnapshot?.companies, snapshot.companies);
+  const placeDiff = diffById(prevSnapshot?.placements, snapshot.placements);
+  const posDiff = diffById(prevSnapshot?.jobPositions, snapshot.jobPositions);
+  const lvlDiff = diffById(prevSnapshot?.jobLevels, snapshot.jobLevels);
+  const trnDiff = diffById(prevSnapshot?.trainingNames, snapshot.trainingNames);
 
-  const insPos = db.prepare(
-    "INSERT INTO job_positions (id, position_name, department, is_active) VALUES (?, ?, ?, ?)"
-  );
-  for (const p of snapshot.jobPositions) {
-    insPos.run(p.id, p.positionName, p.department, p.isActive ? 1 : 0);
-  }
-
-  const insLvl = db.prepare(
-    "INSERT INTO job_levels (id, level_name, level_rank, is_active) VALUES (?, ?, ?, ?)"
-  );
-  for (const l of snapshot.jobLevels) {
-    insLvl.run(l.id, l.levelName, l.levelRank, l.isActive ? 1 : 0);
-  }
-
-  const insTrn = db.prepare(
-    "INSERT INTO training_names (id, training_code, training_title, default_method, is_active) VALUES (?, ?, ?, ?, ?)"
-  );
-  for (const t of snapshot.trainingNames) {
-    insTrn.run(t.id, t.trainingCode, t.trainingTitle, t.defaultMethod, t.isActive ? 1 : 0);
-  }
-
-  const defaultHash = hashPasswordScrypt(DEFAULT_DEMO_PASSWORD);
-  const insUser = db.prepare(`
-    INSERT INTO users (id, full_name, email, phone_number, role, gender, company_id, placement_id, job_position_id, job_level_id, is_active, password_hash, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const u of snapshot.users) {
-    const rawPw = u.password?.trim();
-    const pwHash =
-      rawPw && rawPw.includes(":")
-        ? rawPw
-        : rawPw
-          ? hashPasswordScrypt(rawPw)
-          : preservedPasswordHashes?.get(u.id) || defaultHash;
-    insUser.run(
-      u.id,
-      u.fullName,
-      u.email.toLowerCase(),
-      u.phoneNumber || "",
-      u.role,
-      u.gender || "Male",
-      u.companyId,
-      u.placementId,
-      u.jobPositionId,
-      u.jobLevelId,
-      u.isActive ? 1 : 0,
-      pwHash,
-      u.createdAt
-    );
-  }
-
-  const insMod = db.prepare(`
-    INSERT INTO modules (id, module_code, training_name_id, module_title, syllabus_summary, learning_objectives, category, level, version, owner_trainer_id, prerequisite_module_ids_json, total_materials, standard_hours, passing_grade, created_by, verification_status, verified_by, verified_at, rejection_reason, created_at, lock_task_until_materials_completed, transcript_category_labels_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const m of snapshot.modules) {
-    insMod.run(
-      m.id,
-      m.moduleCode,
-      m.trainingNameId,
-      m.moduleTitle,
-      m.syllabusSummary || "",
-      m.learningObjectives ?? null,
-      m.category ?? null,
-      m.level ?? null,
-      m.version ?? 1,
-      m.ownerTrainerId ?? null,
-      JSON.stringify(m.prerequisiteModuleIds || []),
-      m.totalMaterials ?? 0,
-      m.standardHours,
-      m.passingGrade,
-      m.createdBy,
-      m.verificationStatus,
-      m.verifiedBy ?? null,
-      m.verifiedAt ?? null,
-      m.rejectionReason ?? null,
-      m.createdAt,
-      m.lockTaskUntilMaterialsCompleted ? 1 : 0,
-      m.transcriptCategoryLabels ? JSON.stringify(m.transcriptCategoryLabels) : null
-    );
-  }
-
-  const insWeightCfg = db.prepare(`
-    INSERT INTO module_weight_configs (module_id, enabled_categories_json, weights_json, weight_modes_json)
-    VALUES (?, ?, ?, ?)
-  `);
-  for (const m of snapshot.modules) {
-    insWeightCfg.run(
-      m.id,
-      JSON.stringify(snapshot.moduleEnabledCategories[m.id] || []),
-      JSON.stringify(snapshot.moduleWeights[m.id] || DEFAULT_ZERO_WEIGHTS),
-      JSON.stringify(snapshot.moduleWeightModes[m.id] || DEFAULT_MODULE_WEIGHT_CONFIG)
-    );
-  }
-
-  const insMat = db.prepare(`
-    INSERT INTO module_materials (id, module_id, material_title, content_type, content_url, description, content_body, sequence_order, estimated_minutes, is_mandatory, quiz_id, is_exam, requires_all_prior_completed, quiz_lock_type, quiz_is_manually_unlocked, required_material_title, zoom_meeting_title, exam_gating_mode, required_checkpoint_order, required_checkpoint_title, passing_grade)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const mat of snapshot.materials) {
-    insMat.run(
-      mat.id,
-      mat.moduleId,
-      mat.materialTitle,
-      mat.contentType,
-      mat.contentUrl || "",
-      mat.description ?? null,
-      mat.contentBody ?? null,
-      mat.sequenceOrder,
-      mat.estimatedMinutes,
-      mat.isMandatory === false ? 0 : 1,
-      mat.quizId !== undefined ? String(mat.quizId) : null,
-      mat.isExam ? 1 : 0,
-      mat.requiresAllPriorCompleted ? 1 : 0,
-      mat.quizLockType || "none",
-      mat.quizIsManuallyUnlocked ? 1 : 0,
-      mat.requiredMaterialTitle ?? null,
-      mat.zoomMeetingTitle ?? null,
-      mat.examGatingMode ?? null,
-      mat.requiredCheckpointOrder ?? null,
-      mat.requiredCheckpointTitle ?? null,
-      mat.passingGrade ?? null
-    );
-  }
-
-  const insPkg = db.prepare(`
-    INSERT INTO quiz_packages (id, module_id, linked_module_ids_json, category, title, description, instructions, estimated_minutes, passing_grade, attempt_limit, created_by, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const pkg of snapshot.quizPackages) {
-    insPkg.run(
-      pkg.id,
-      pkg.moduleId,
-      JSON.stringify(pkg.linkedModuleIds || [pkg.moduleId]),
-      pkg.category,
-      pkg.title,
-      pkg.description ?? null,
-      pkg.instructions ?? null,
-      pkg.estimatedMinutes,
-      pkg.passingGrade,
-      pkg.attemptLimit ?? 0,
-      pkg.createdBy,
-      pkg.createdAt
-    );
-  }
-
-  const insMc = db.prepare(`
-    INSERT INTO mc_questions (id, module_id, quiz_package_id, question, options_json, correct_index, weight)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const q of snapshot.mcQuestions) {
-    insMc.run(
-      q.id,
-      q.moduleId,
-      q.quizPackageId ?? null,
-      q.question,
-      JSON.stringify(q.options),
-      q.correctIndex,
-      q.weight ?? null
-    );
-  }
-
-  const insEssay = db.prepare(`
-    INSERT INTO essay_prompts (id, module_id, quiz_package_id, title, prompt, rubric_keywords_json)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `);
-  for (const e of snapshot.essayPrompts) {
-    insEssay.run(
-      e.id,
-      e.moduleId,
-      e.quizPackageId ?? null,
-      e.title,
-      e.prompt,
-      JSON.stringify(e.rubricKeywords || [])
-    );
-  }
-
-  const insTask = db.prepare(`
-    INSERT INTO case_tasks (id, module_id, quiz_package_id, title, scenario, deliverables_json)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `);
-  for (const t of snapshot.caseTasks) {
-    insTask.run(
-      t.id,
-      t.moduleId,
-      t.quizPackageId ?? null,
-      t.title,
-      t.scenario,
-      JSON.stringify(t.deliverables || [])
-    );
-  }
-
-  const insClue = db.prepare(`
-    INSERT INTO crossword_clues (id, module_id, quiz_package_id, clue_number, direction, word, clue, row_idx, col_idx, weight)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const c of snapshot.crosswordClues) {
-    insClue.run(
-      c.id,
-      c.moduleId,
-      c.quizPackageId ?? null,
-      c.number,
-      c.direction,
-      c.word,
-      c.clue,
-      c.row,
-      c.col,
-      c.weight ?? null
-    );
-  }
-
-  const insGame = db.prepare(`
-    INSERT INTO sop_games (id, module_id, quiz_package_id, title, description, ordered_steps_json, step_weights_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const gItem of snapshot.sopGames) {
-    insGame.run(
-      gItem.id,
-      gItem.moduleId,
-      gItem.quizPackageId ?? null,
-      gItem.title,
-      gItem.description,
-      JSON.stringify(gItem.orderedSteps || []),
-      gItem.stepWeights ? JSON.stringify(gItem.stepWeights) : null
-    );
-  }
-
-  const insTiered = db.prepare(`
-    INSERT INTO tiered_programs (id, program_code, title, description, target_level, category, owner_trainer_id, status, allow_periodic_session_add, sessions_json, created_by, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const tp of snapshot.tieredPrograms || []) {
-    insTiered.run(
-      tp.id,
-      tp.programCode,
-      tp.title,
-      tp.description,
-      tp.targetLevel ?? null,
-      tp.category ?? null,
-      tp.ownerTrainerId,
-      tp.status,
-      tp.allowPeriodicSessionAdd ? 1 : 0,
-      JSON.stringify(tp.sessions || []),
-      tp.createdBy,
-      tp.createdAt,
-      tp.updatedAt
-    );
-  }
-
-  const insSched = db.prepare(`
-    INSERT INTO schedules (id, batch_code, training_name_id, module_id, trainer_id, placement_id, method, start_date, end_date, start_time, end_time, duration_value, duration_unit, total_hours, room_or_link, max_quota, schedule_status, participant_enrollment_ids_json, attendance_map_json, attendance_by_date_json, attendance_history_json, override_unapproved_reason, override_approved_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const s of snapshot.schedules) {
-    insSched.run(
-      s.id,
-      s.batchCode,
-      s.trainingNameId,
-      s.moduleId,
-      s.trainerId,
-      s.placementId,
-      s.method,
-      s.startDate,
-      s.endDate,
-      s.startTime,
-      s.endTime,
-      s.durationValue,
-      s.durationUnit,
-      s.totalHours,
-      s.roomOrLink,
-      s.maxQuota,
-      s.scheduleStatus,
-      JSON.stringify(s.participantEnrollmentIds || []),
-      JSON.stringify(s.attendanceMap || {}),
-      JSON.stringify(s.attendanceByDate || {}),
-      JSON.stringify(s.attendanceHistory || []),
-      s.overrideUnapprovedReason ?? null,
-      s.overrideApprovedBy ?? null
-    );
-  }
-
-  const insEnr = db.prepare(`
-    INSERT INTO enrollments (id, trainee_id, schedule_id, full_name, phone_number, job_position_id, job_level_id, placement_id, gender, company_id, training_name_id, method, status, trainer_id, duration_value, duration_unit, hours, module_id, final_grade, quiz_scores_json, custom_category_titles_json, manual_transcript_entries_json, essay_answer_text, task_submission_url, trainer_feedback, completed_material_ids_json, material_notes_json, proctoring_violations_json, final_exam_score, final_exam_passed, final_exam_title, is_passed, certificate_number, certificate_status, certificate_issued_at, certificate_revoked_at, certificate_revoked_reason, certificate_history_json, enrolled_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const e of snapshot.enrollments) {
-    insEnr.run(
-      e.id,
-      e.traineeId,
-      e.scheduleId ?? null,
-      e.fullName,
-      e.phoneNumber || "",
-      e.jobPositionId,
-      e.jobLevelId,
-      e.placementId,
-      e.gender,
-      e.companyId,
-      e.trainingNameId,
-      e.method,
-      e.status,
-      e.trainerId,
-      e.durationValue,
-      e.durationUnit,
-      e.hours,
-      e.moduleId,
-      e.finalGrade,
-      JSON.stringify(e.quizScores || {}),
-      e.customCategoryTitles ? JSON.stringify(e.customCategoryTitles) : null,
-      JSON.stringify(e.manualTranscriptEntries || []),
-      e.essayAnswerText ?? null,
-      e.taskSubmissionUrl ?? null,
-      e.trainerFeedback ?? null,
-      JSON.stringify(e.completedMaterialIds || []),
-      JSON.stringify(e.materialNotes || {}),
-      JSON.stringify(e.proctoringViolations || []),
-      e.finalExamScore ?? null,
-      e.finalExamPassed ? 1 : 0,
-      e.finalExamTitle ?? null,
-      e.isPassed ? 1 : 0,
-      e.certificateNumber ?? null,
-      e.certificateStatus ?? null,
-      e.certificateIssuedAt ?? null,
-      e.certificateRevokedAt ?? null,
-      e.certificateRevokedReason ?? null,
-      JSON.stringify(e.certificateHistory || []),
-      e.enrolledAt
-    );
-  }
-
-  const insSub = db.prepare(`
-    INSERT INTO assessment_submissions (id, module_id, quiz_package_id, category, enrollment_id, participant_name, participant_unit, score, raw_score, weighting_mode, detail_summary, duration_seconds, submitted_at, answers_json, entry_source, review_status, suggested_score, graded_by, graded_by_name, graded_at, is_exam, exam_material_id, is_remedial, remedial_number, attempt_number, score_before, score_after, previous_submission_id, trainer_note)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const s of snapshot.assessmentSubmissions) {
-    insSub.run(
-      s.id,
-      s.moduleId,
-      s.quizPackageId ?? null,
-      s.category,
-      s.enrollmentId ?? null,
-      s.participantName,
-      s.participantUnit || "",
-      s.score,
-      s.rawScore ?? null,
-      s.weightingMode,
-      s.detailSummary || "",
-      s.durationSeconds ?? null,
-      s.submittedAt,
-      s.answers ? JSON.stringify(s.answers) : null,
-      s.entrySource || "form",
-      s.reviewStatus || "auto",
-      s.suggestedScore ?? null,
-      s.gradedBy ?? null,
-      s.gradedByName ?? null,
-      s.gradedAt ?? null,
-      s.isExam ? 1 : 0,
-      s.examMaterialId ?? null,
-      s.isRemedial ? 1 : 0,
-      s.remedialNumber ?? null,
-      s.attemptNumber ?? null,
-      s.scoreBefore ?? null,
-      s.scoreAfter ?? null,
-      s.previousSubmissionId ?? null,
-      s.trainerNote ?? null
-    );
-  }
-
-  const insAttempt = db.prepare(`
-    INSERT INTO quiz_attempt_sessions (id, enrollment_id, trainee_id, module_id, quiz_package_id, exam_material_id, is_exam, started_at, expires_at, submitted_at, status)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const a of snapshot.quizAttemptSessions || []) {
-    insAttempt.run(
-      a.id,
-      a.enrollmentId,
-      a.traineeId,
-      a.moduleId,
-      a.quizPackageId ?? null,
-      a.examMaterialId ?? null,
-      a.isExam ? 1 : 0,
-      a.startedAt,
-      a.expiresAt,
-      a.submittedAt ?? null,
-      a.status
-    );
-  }
-
-  const insNote = db.prepare(`
-    INSERT INTO personal_notes (user_id, material_id, note_text, updated_at)
-    VALUES (?, ?, ?, ?)
-  `);
-  const nowStr = formatDateTimeNow();
-  for (const [uid, matNotes] of Object.entries(snapshot.personalNotesByUserMaterial || {})) {
-    for (const [midStr, noteText] of Object.entries(matNotes || {})) {
-      if (!noteText) continue;
-      insNote.run(uid, Number(midStr), noteText, nowStr);
+  const rawUserDiff = diffById(prevSnapshot?.users, snapshot.users);
+  // Ensure explicit password updates from preservedPasswordHashes still upsert changed hash users
+  if (prevSnapshot && preservedPasswordHashes && preservedPasswordHashes.size > 0) {
+    const queued = new Set(rawUserDiff.upserts.map((u) => u.id));
+    for (const u of snapshot.users) {
+      if (!queued.has(u.id) && (u.password || preservedPasswordHashes.has(u.id))) {
+        rawUserDiff.upserts.push(u);
+      }
     }
   }
 
-  const insRep = db.prepare(`
-    INSERT INTO training_reports (id, report_title, report_date, method, placement_id, job_position_id, total_participants, total_hours, total_materials, remarks, is_weekly_tc_report, documentation_urls_json, verification_status, created_by, verified_by, verified_at, revision_note, created_at, module_id, module_code, module_title, schedule_id, batch_code, attendance_rate, pass_rate, accessed_participants_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const r of snapshot.reports) {
-    insRep.run(
-      r.id,
-      r.reportTitle,
-      r.reportDate,
-      r.method,
-      r.placementId,
-      r.jobPositionId,
-      r.totalParticipants,
-      r.totalHours,
-      r.totalMaterials,
-      r.remarks || "",
-      r.isWeeklyTcReport ? 1 : 0,
-      JSON.stringify(r.documentationUrls || []),
-      r.verificationStatus,
-      r.createdBy,
-      r.verifiedBy ?? null,
-      r.verifiedAt ?? null,
-      r.revisionNote ?? null,
-      r.createdAt,
-      r.moduleId ?? null,
-      r.moduleCode ?? null,
-      r.moduleTitle ?? null,
-      r.scheduleId ?? null,
-      r.batchCode ?? null,
-      r.attendanceRate ?? null,
-      r.passRate ?? null,
-      r.accessedParticipants ? JSON.stringify(r.accessedParticipants) : null
-    );
+  const modDiff = diffById(prevSnapshot?.modules, snapshot.modules);
+  const matDiff = diffById(prevSnapshot?.materials, snapshot.materials);
+  const pkgDiff = diffById(prevSnapshot?.quizPackages, snapshot.quizPackages);
+  const mcDiff = diffById(prevSnapshot?.mcQuestions, snapshot.mcQuestions);
+  const essayDiff = diffById(prevSnapshot?.essayPrompts, snapshot.essayPrompts);
+  const taskDiff = diffById(prevSnapshot?.caseTasks, snapshot.caseTasks);
+  const clueDiff = diffById(prevSnapshot?.crosswordClues, snapshot.crosswordClues);
+  const gameDiff = diffById(prevSnapshot?.sopGames, snapshot.sopGames);
+  const tieredDiff = diffById(prevSnapshot?.tieredPrograms, snapshot.tieredPrograms || []);
+  const schedDiff = diffById(prevSnapshot?.schedules, snapshot.schedules);
+  const enrDiff = diffById(prevSnapshot?.enrollments, snapshot.enrollments);
+  const subDiff = diffById(prevSnapshot?.assessmentSubmissions, snapshot.assessmentSubmissions);
+  const attemptDiff = diffById(prevSnapshot?.quizAttemptSessions, snapshot.quizAttemptSessions || []);
+  const repDiff = diffById(prevSnapshot?.reports, snapshot.reports);
+
+  // 1. Delete removed child rows in strict child-before-parent FK order (only during incremental mode)
+  if (!isFullReset) {
+    runDeletes(db, "quiz_attempt_sessions", "id", attemptDiff.deletedIds);
+    runDeletes(db, "personal_notes", "user_id", rawUserDiff.deletedIds);
+    runDeletes(db, "assessment_submissions", "id", subDiff.deletedIds);
+    runDeletes(db, "enrollments", "id", enrDiff.deletedIds);
+    runDeletes(db, "schedules", "id", schedDiff.deletedIds);
+    runDeletes(db, "tiered_programs", "id", tieredDiff.deletedIds);
+    runDeletes(db, "sop_games", "id", gameDiff.deletedIds);
+    runDeletes(db, "crossword_clues", "id", clueDiff.deletedIds);
+    runDeletes(db, "case_tasks", "id", taskDiff.deletedIds);
+    runDeletes(db, "essay_prompts", "id", essayDiff.deletedIds);
+    runDeletes(db, "mc_questions", "id", mcDiff.deletedIds);
+    runDeletes(db, "quiz_packages", "id", pkgDiff.deletedIds);
+    runDeletes(db, "module_materials", "id", matDiff.deletedIds);
+    runDeletes(db, "module_weight_configs", "module_id", modDiff.deletedIds);
+    runDeletes(db, "modules", "id", modDiff.deletedIds);
+    runDeletes(db, "training_reports", "id", repDiff.deletedIds);
   }
 
-  const insAudit = db.prepare(`
-    INSERT INTO audit_logs (id, user_id, user_name, user_role, action_type, target_table, entity_id, old_values, new_values, reason, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const l of snapshot.auditLogs) {
-    insAudit.run(
-      l.id,
-      l.userId,
-      l.userName,
-      l.userRole,
-      l.actionType,
-      l.targetTable,
-      l.entityId ?? null,
-      l.oldValues || "{}",
-      l.newValues || "{}",
-      l.reason ?? null,
-      l.createdAt
+  // 2. Upsert changed/new rows in strict parent-before-child FK order using ON CONFLICT DO UPDATE
+  // (never INSERT OR REPLACE on parent tables, preventing SQLite ON DELETE CASCADE child wipes)
+  if (compDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO companies (id, company_code, company_name, is_active) VALUES (?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        company_code = excluded.company_code,
+        company_name = excluded.company_name,
+        is_active = excluded.is_active
+    `);
+    for (const c of compDiff.upserts) {
+      stmt.run(c.id, c.companyCode, c.companyName, c.isActive ? 1 : 0);
+    }
+  }
+
+  if (placeDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO placements (id, placement_name, region, is_active) VALUES (?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        placement_name = excluded.placement_name,
+        region = excluded.region,
+        is_active = excluded.is_active
+    `);
+    for (const p of placeDiff.upserts) {
+      stmt.run(p.id, p.placementName, p.region, p.isActive ? 1 : 0);
+    }
+  }
+
+  if (posDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO job_positions (id, position_name, department, is_active) VALUES (?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        position_name = excluded.position_name,
+        department = excluded.department,
+        is_active = excluded.is_active
+    `);
+    for (const p of posDiff.upserts) {
+      stmt.run(p.id, p.positionName, p.department, p.isActive ? 1 : 0);
+    }
+  }
+
+  if (lvlDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO job_levels (id, level_name, level_rank, is_active) VALUES (?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        level_name = excluded.level_name,
+        level_rank = excluded.level_rank,
+        is_active = excluded.is_active
+    `);
+    for (const l of lvlDiff.upserts) {
+      stmt.run(l.id, l.levelName, l.levelRank, l.isActive ? 1 : 0);
+    }
+  }
+
+  if (trnDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO training_names (id, training_code, training_title, default_method, is_active) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        training_code = excluded.training_code,
+        training_title = excluded.training_title,
+        default_method = excluded.default_method,
+        is_active = excluded.is_active
+    `);
+    for (const t of trnDiff.upserts) {
+      stmt.run(t.id, t.trainingCode, t.trainingTitle, t.defaultMethod, t.isActive ? 1 : 0);
+    }
+  }
+
+  if (rawUserDiff.upserts.length > 0) {
+    const upsertUserKeepHash = db.prepare(`
+      INSERT INTO users (id, full_name, email, phone_number, role, gender, company_id, placement_id, job_position_id, job_level_id, is_active, password_hash, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        full_name = excluded.full_name,
+        email = excluded.email,
+        phone_number = excluded.phone_number,
+        role = excluded.role,
+        gender = excluded.gender,
+        company_id = excluded.company_id,
+        placement_id = excluded.placement_id,
+        job_position_id = excluded.job_position_id,
+        job_level_id = excluded.job_level_id,
+        is_active = excluded.is_active
+    `);
+    const upsertUserNewHash = db.prepare(`
+      INSERT INTO users (id, full_name, email, phone_number, role, gender, company_id, placement_id, job_position_id, job_level_id, is_active, password_hash, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        full_name = excluded.full_name,
+        email = excluded.email,
+        phone_number = excluded.phone_number,
+        role = excluded.role,
+        gender = excluded.gender,
+        company_id = excluded.company_id,
+        placement_id = excluded.placement_id,
+        job_position_id = excluded.job_position_id,
+        job_level_id = excluded.job_level_id,
+        is_active = excluded.is_active,
+        password_hash = excluded.password_hash
+    `);
+    for (const u of rawUserDiff.upserts) {
+      const rawPw = u.password?.trim();
+      const explicitFromMap = preservedPasswordHashes?.get(u.id);
+      if (rawPw || explicitFromMap) {
+        const pwHash =
+          rawPw && rawPw.includes(":")
+            ? rawPw
+            : rawPw
+              ? hashPasswordScrypt(rawPw)
+              : explicitFromMap!;
+        upsertUserNewHash.run(
+          u.id,
+          u.fullName,
+          u.email.toLowerCase(),
+          u.phoneNumber || "",
+          u.role,
+          u.gender || "Male",
+          u.companyId,
+          u.placementId,
+          u.jobPositionId,
+          u.jobLevelId,
+          u.isActive ? 1 : 0,
+          pwHash,
+          u.createdAt
+        );
+      } else {
+        // Fallback hash only used if inserting a brand-new user without preset password; existing row keeps password_hash
+        const existingRow = prevSnapshot?.users.some((x) => x.id === u.id)
+          ? undefined
+          : (db.prepare("SELECT password_hash FROM users WHERE id = ?").get(u.id) as
+              | { password_hash?: string }
+              | undefined);
+        const fallbackHash =
+          existingRow?.password_hash || hashPasswordScrypt(DEFAULT_DEMO_PASSWORD);
+        upsertUserKeepHash.run(
+          u.id,
+          u.fullName,
+          u.email.toLowerCase(),
+          u.phoneNumber || "",
+          u.role,
+          u.gender || "Male",
+          u.companyId,
+          u.placementId,
+          u.jobPositionId,
+          u.jobLevelId,
+          u.isActive ? 1 : 0,
+          fallbackHash,
+          u.createdAt
+        );
+      }
+    }
+  }
+
+  if (modDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO modules (id, module_code, training_name_id, module_title, syllabus_summary, learning_objectives, category, level, version, owner_trainer_id, prerequisite_module_ids_json, total_materials, standard_hours, passing_grade, created_by, verification_status, verified_by, verified_at, rejection_reason, created_at, lock_task_until_materials_completed, transcript_category_labels_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        module_code = excluded.module_code,
+        training_name_id = excluded.training_name_id,
+        module_title = excluded.module_title,
+        syllabus_summary = excluded.syllabus_summary,
+        learning_objectives = excluded.learning_objectives,
+        category = excluded.category,
+        level = excluded.level,
+        version = excluded.version,
+        owner_trainer_id = excluded.owner_trainer_id,
+        prerequisite_module_ids_json = excluded.prerequisite_module_ids_json,
+        total_materials = excluded.total_materials,
+        standard_hours = excluded.standard_hours,
+        passing_grade = excluded.passing_grade,
+        created_by = excluded.created_by,
+        verification_status = excluded.verification_status,
+        verified_by = excluded.verified_by,
+        verified_at = excluded.verified_at,
+        rejection_reason = excluded.rejection_reason,
+        created_at = excluded.created_at,
+        lock_task_until_materials_completed = excluded.lock_task_until_materials_completed,
+        transcript_category_labels_json = excluded.transcript_category_labels_json
+    `);
+    for (const m of modDiff.upserts) {
+      stmt.run(
+        m.id,
+        m.moduleCode,
+        m.trainingNameId,
+        m.moduleTitle,
+        m.syllabusSummary || "",
+        m.learningObjectives ?? null,
+        m.category ?? null,
+        m.level ?? null,
+        m.version ?? 1,
+        m.ownerTrainerId ?? null,
+        JSON.stringify(m.prerequisiteModuleIds || []),
+        m.totalMaterials ?? 0,
+        m.standardHours,
+        m.passingGrade,
+        m.createdBy,
+        m.verificationStatus,
+        m.verifiedBy ?? null,
+        m.verifiedAt ?? null,
+        m.rejectionReason ?? null,
+        m.createdAt,
+        m.lockTaskUntilMaterialsCompleted ? 1 : 0,
+        m.transcriptCategoryLabels ? JSON.stringify(m.transcriptCategoryLabels) : null
+      );
+    }
+  }
+
+  const weightMapsChanged =
+    isFullReset ||
+    modDiff.upserts.length > 0 ||
+    prevSnapshot?.moduleEnabledCategories !== snapshot.moduleEnabledCategories ||
+    prevSnapshot?.moduleWeights !== snapshot.moduleWeights ||
+    prevSnapshot?.moduleWeightModes !== snapshot.moduleWeightModes;
+  if (weightMapsChanged && snapshot.modules.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO module_weight_configs (module_id, enabled_categories_json, weights_json, weight_modes_json)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(module_id) DO UPDATE SET
+        enabled_categories_json = excluded.enabled_categories_json,
+        weights_json = excluded.weights_json,
+        weight_modes_json = excluded.weight_modes_json
+    `);
+    for (const m of snapshot.modules) {
+      const modChanged =
+        isFullReset ||
+        modDiff.upserts.some((x) => x.id === m.id) ||
+        prevSnapshot?.moduleEnabledCategories[m.id] !== snapshot.moduleEnabledCategories[m.id] ||
+        prevSnapshot?.moduleWeights[m.id] !== snapshot.moduleWeights[m.id] ||
+        prevSnapshot?.moduleWeightModes[m.id] !== snapshot.moduleWeightModes[m.id];
+      if (!modChanged) continue;
+      stmt.run(
+        m.id,
+        JSON.stringify(snapshot.moduleEnabledCategories[m.id] || []),
+        JSON.stringify(snapshot.moduleWeights[m.id] || DEFAULT_ZERO_WEIGHTS),
+        JSON.stringify(snapshot.moduleWeightModes[m.id] || DEFAULT_MODULE_WEIGHT_CONFIG)
+      );
+    }
+  }
+
+  if (matDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO module_materials (id, module_id, material_title, content_type, content_url, description, content_body, sequence_order, estimated_minutes, is_mandatory, quiz_id, is_exam, requires_all_prior_completed, quiz_lock_type, quiz_is_manually_unlocked, required_material_title, zoom_meeting_title, exam_gating_mode, required_checkpoint_order, required_checkpoint_title, passing_grade)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        module_id = excluded.module_id,
+        material_title = excluded.material_title,
+        content_type = excluded.content_type,
+        content_url = excluded.content_url,
+        description = excluded.description,
+        content_body = excluded.content_body,
+        sequence_order = excluded.sequence_order,
+        estimated_minutes = excluded.estimated_minutes,
+        is_mandatory = excluded.is_mandatory,
+        quiz_id = excluded.quiz_id,
+        is_exam = excluded.is_exam,
+        requires_all_prior_completed = excluded.requires_all_prior_completed,
+        quiz_lock_type = excluded.quiz_lock_type,
+        quiz_is_manually_unlocked = excluded.quiz_is_manually_unlocked,
+        required_material_title = excluded.required_material_title,
+        zoom_meeting_title = excluded.zoom_meeting_title,
+        exam_gating_mode = excluded.exam_gating_mode,
+        required_checkpoint_order = excluded.required_checkpoint_order,
+        required_checkpoint_title = excluded.required_checkpoint_title,
+        passing_grade = excluded.passing_grade
+    `);
+    for (const mat of matDiff.upserts) {
+      stmt.run(
+        mat.id,
+        mat.moduleId,
+        mat.materialTitle,
+        mat.contentType,
+        mat.contentUrl || "",
+        mat.description ?? null,
+        mat.contentBody ?? null,
+        mat.sequenceOrder,
+        mat.estimatedMinutes,
+        mat.isMandatory === false ? 0 : 1,
+        mat.quizId !== undefined ? String(mat.quizId) : null,
+        mat.isExam ? 1 : 0,
+        mat.requiresAllPriorCompleted ? 1 : 0,
+        mat.quizLockType || "none",
+        mat.quizIsManuallyUnlocked ? 1 : 0,
+        mat.requiredMaterialTitle ?? null,
+        mat.zoomMeetingTitle ?? null,
+        mat.examGatingMode ?? null,
+        mat.requiredCheckpointOrder ?? null,
+        mat.requiredCheckpointTitle ?? null,
+        mat.passingGrade ?? null
+      );
+    }
+  }
+
+  if (pkgDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO quiz_packages (id, module_id, linked_module_ids_json, category, title, description, instructions, estimated_minutes, passing_grade, attempt_limit, created_by, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        module_id = excluded.module_id,
+        linked_module_ids_json = excluded.linked_module_ids_json,
+        category = excluded.category,
+        title = excluded.title,
+        description = excluded.description,
+        instructions = excluded.instructions,
+        estimated_minutes = excluded.estimated_minutes,
+        passing_grade = excluded.passing_grade,
+        attempt_limit = excluded.attempt_limit,
+        created_by = excluded.created_by,
+        created_at = excluded.created_at
+    `);
+    for (const pkg of pkgDiff.upserts) {
+      stmt.run(
+        pkg.id,
+        pkg.moduleId,
+        JSON.stringify(pkg.linkedModuleIds || [pkg.moduleId]),
+        pkg.category,
+        pkg.title,
+        pkg.description ?? null,
+        pkg.instructions ?? null,
+        pkg.estimatedMinutes,
+        pkg.passingGrade,
+        pkg.attemptLimit ?? 0,
+        pkg.createdBy,
+        pkg.createdAt
+      );
+    }
+  }
+
+  if (mcDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO mc_questions (id, module_id, quiz_package_id, question, options_json, correct_index, weight)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        module_id = excluded.module_id,
+        quiz_package_id = excluded.quiz_package_id,
+        question = excluded.question,
+        options_json = excluded.options_json,
+        correct_index = excluded.correct_index,
+        weight = excluded.weight
+    `);
+    for (const q of mcDiff.upserts) {
+      stmt.run(
+        q.id,
+        q.moduleId,
+        q.quizPackageId ?? null,
+        q.question,
+        JSON.stringify(q.options),
+        q.correctIndex,
+        q.weight ?? null
+      );
+    }
+  }
+
+  if (essayDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO essay_prompts (id, module_id, quiz_package_id, title, prompt, rubric_keywords_json)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        module_id = excluded.module_id,
+        quiz_package_id = excluded.quiz_package_id,
+        title = excluded.title,
+        prompt = excluded.prompt,
+        rubric_keywords_json = excluded.rubric_keywords_json
+    `);
+    for (const e of essayDiff.upserts) {
+      stmt.run(
+        e.id,
+        e.moduleId,
+        e.quizPackageId ?? null,
+        e.title,
+        e.prompt,
+        JSON.stringify(e.rubricKeywords || [])
+      );
+    }
+  }
+
+  if (taskDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO case_tasks (id, module_id, quiz_package_id, title, scenario, deliverables_json)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        module_id = excluded.module_id,
+        quiz_package_id = excluded.quiz_package_id,
+        title = excluded.title,
+        scenario = excluded.scenario,
+        deliverables_json = excluded.deliverables_json
+    `);
+    for (const t of taskDiff.upserts) {
+      stmt.run(
+        t.id,
+        t.moduleId,
+        t.quizPackageId ?? null,
+        t.title,
+        t.scenario,
+        JSON.stringify(t.deliverables || [])
+      );
+    }
+  }
+
+  if (clueDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO crossword_clues (id, module_id, quiz_package_id, clue_number, direction, word, clue, row_idx, col_idx, weight)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        module_id = excluded.module_id,
+        quiz_package_id = excluded.quiz_package_id,
+        clue_number = excluded.clue_number,
+        direction = excluded.direction,
+        word = excluded.word,
+        clue = excluded.clue,
+        row_idx = excluded.row_idx,
+        col_idx = excluded.col_idx,
+        weight = excluded.weight
+    `);
+    for (const c of clueDiff.upserts) {
+      stmt.run(
+        c.id,
+        c.moduleId,
+        c.quizPackageId ?? null,
+        c.number,
+        c.direction,
+        c.word,
+        c.clue,
+        c.row,
+        c.col,
+        c.weight ?? null
+      );
+    }
+  }
+
+  if (gameDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO sop_games (id, module_id, quiz_package_id, title, description, ordered_steps_json, step_weights_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        module_id = excluded.module_id,
+        quiz_package_id = excluded.quiz_package_id,
+        title = excluded.title,
+        description = excluded.description,
+        ordered_steps_json = excluded.ordered_steps_json,
+        step_weights_json = excluded.step_weights_json
+    `);
+    for (const gItem of gameDiff.upserts) {
+      stmt.run(
+        gItem.id,
+        gItem.moduleId,
+        gItem.quizPackageId ?? null,
+        gItem.title,
+        gItem.description,
+        JSON.stringify(gItem.orderedSteps || []),
+        gItem.stepWeights ? JSON.stringify(gItem.stepWeights) : null
+      );
+    }
+  }
+
+  if (tieredDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO tiered_programs (id, program_code, title, description, target_level, category, owner_trainer_id, status, allow_periodic_session_add, sessions_json, created_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        program_code = excluded.program_code,
+        title = excluded.title,
+        description = excluded.description,
+        target_level = excluded.target_level,
+        category = excluded.category,
+        owner_trainer_id = excluded.owner_trainer_id,
+        status = excluded.status,
+        allow_periodic_session_add = excluded.allow_periodic_session_add,
+        sessions_json = excluded.sessions_json,
+        created_by = excluded.created_by,
+        created_at = excluded.created_at,
+        updated_at = excluded.updated_at
+    `);
+    for (const tp of tieredDiff.upserts) {
+      stmt.run(
+        tp.id,
+        tp.programCode,
+        tp.title,
+        tp.description,
+        tp.targetLevel ?? null,
+        tp.category ?? null,
+        tp.ownerTrainerId,
+        tp.status,
+        tp.allowPeriodicSessionAdd ? 1 : 0,
+        JSON.stringify(tp.sessions || []),
+        tp.createdBy,
+        tp.createdAt,
+        tp.updatedAt
+      );
+    }
+  }
+
+  if (schedDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO schedules (id, batch_code, training_name_id, module_id, trainer_id, placement_id, method, start_date, end_date, start_time, end_time, duration_value, duration_unit, total_hours, room_or_link, max_quota, schedule_status, participant_enrollment_ids_json, attendance_map_json, attendance_by_date_json, attendance_history_json, override_unapproved_reason, override_approved_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        batch_code = excluded.batch_code,
+        training_name_id = excluded.training_name_id,
+        module_id = excluded.module_id,
+        trainer_id = excluded.trainer_id,
+        placement_id = excluded.placement_id,
+        method = excluded.method,
+        start_date = excluded.start_date,
+        end_date = excluded.end_date,
+        start_time = excluded.start_time,
+        end_time = excluded.end_time,
+        duration_value = excluded.duration_value,
+        duration_unit = excluded.duration_unit,
+        total_hours = excluded.total_hours,
+        room_or_link = excluded.room_or_link,
+        max_quota = excluded.max_quota,
+        schedule_status = excluded.schedule_status,
+        participant_enrollment_ids_json = excluded.participant_enrollment_ids_json,
+        attendance_map_json = excluded.attendance_map_json,
+        attendance_by_date_json = excluded.attendance_by_date_json,
+        attendance_history_json = excluded.attendance_history_json,
+        override_unapproved_reason = excluded.override_unapproved_reason,
+        override_approved_by = excluded.override_approved_by
+    `);
+    for (const s of schedDiff.upserts) {
+      stmt.run(
+        s.id,
+        s.batchCode,
+        s.trainingNameId,
+        s.moduleId,
+        s.trainerId,
+        s.placementId,
+        s.method,
+        s.startDate,
+        s.endDate,
+        s.startTime,
+        s.endTime,
+        s.durationValue,
+        s.durationUnit,
+        s.totalHours,
+        s.roomOrLink,
+        s.maxQuota,
+        s.scheduleStatus,
+        JSON.stringify(s.participantEnrollmentIds || []),
+        JSON.stringify(s.attendanceMap || {}),
+        JSON.stringify(s.attendanceByDate || {}),
+        JSON.stringify(s.attendanceHistory || []),
+        s.overrideUnapprovedReason ?? null,
+        s.overrideApprovedBy ?? null
+      );
+    }
+  }
+
+  if (enrDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO enrollments (id, trainee_id, schedule_id, full_name, phone_number, job_position_id, job_level_id, placement_id, gender, company_id, training_name_id, method, status, trainer_id, duration_value, duration_unit, hours, module_id, final_grade, quiz_scores_json, custom_category_titles_json, manual_transcript_entries_json, essay_answer_text, task_submission_url, trainer_feedback, completed_material_ids_json, material_notes_json, proctoring_violations_json, final_exam_score, final_exam_passed, final_exam_title, is_passed, certificate_number, certificate_status, certificate_issued_at, certificate_revoked_at, certificate_revoked_reason, certificate_history_json, enrolled_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        trainee_id = excluded.trainee_id,
+        schedule_id = excluded.schedule_id,
+        full_name = excluded.full_name,
+        phone_number = excluded.phone_number,
+        job_position_id = excluded.job_position_id,
+        job_level_id = excluded.job_level_id,
+        placement_id = excluded.placement_id,
+        gender = excluded.gender,
+        company_id = excluded.company_id,
+        training_name_id = excluded.training_name_id,
+        method = excluded.method,
+        status = excluded.status,
+        trainer_id = excluded.trainer_id,
+        duration_value = excluded.duration_value,
+        duration_unit = excluded.duration_unit,
+        hours = excluded.hours,
+        module_id = excluded.module_id,
+        final_grade = excluded.final_grade,
+        quiz_scores_json = excluded.quiz_scores_json,
+        custom_category_titles_json = excluded.custom_category_titles_json,
+        manual_transcript_entries_json = excluded.manual_transcript_entries_json,
+        essay_answer_text = excluded.essay_answer_text,
+        task_submission_url = excluded.task_submission_url,
+        trainer_feedback = excluded.trainer_feedback,
+        completed_material_ids_json = excluded.completed_material_ids_json,
+        material_notes_json = excluded.material_notes_json,
+        proctoring_violations_json = excluded.proctoring_violations_json,
+        final_exam_score = excluded.final_exam_score,
+        final_exam_passed = excluded.final_exam_passed,
+        final_exam_title = excluded.final_exam_title,
+        is_passed = excluded.is_passed,
+        certificate_number = excluded.certificate_number,
+        certificate_status = excluded.certificate_status,
+        certificate_issued_at = excluded.certificate_issued_at,
+        certificate_revoked_at = excluded.certificate_revoked_at,
+        certificate_revoked_reason = excluded.certificate_revoked_reason,
+        certificate_history_json = excluded.certificate_history_json,
+        enrolled_at = excluded.enrolled_at
+    `);
+    for (const e of enrDiff.upserts) {
+      stmt.run(
+        e.id,
+        e.traineeId,
+        e.scheduleId ?? null,
+        e.fullName,
+        e.phoneNumber || "",
+        e.jobPositionId,
+        e.jobLevelId,
+        e.placementId,
+        e.gender,
+        e.companyId,
+        e.trainingNameId,
+        e.method,
+        e.status,
+        e.trainerId,
+        e.durationValue,
+        e.durationUnit,
+        e.hours,
+        e.moduleId,
+        e.finalGrade,
+        JSON.stringify(e.quizScores || {}),
+        e.customCategoryTitles ? JSON.stringify(e.customCategoryTitles) : null,
+        JSON.stringify(e.manualTranscriptEntries || []),
+        e.essayAnswerText ?? null,
+        e.taskSubmissionUrl ?? null,
+        e.trainerFeedback ?? null,
+        JSON.stringify(e.completedMaterialIds || []),
+        JSON.stringify(e.materialNotes || {}),
+        JSON.stringify(e.proctoringViolations || []),
+        e.finalExamScore ?? null,
+        e.finalExamPassed ? 1 : 0,
+        e.finalExamTitle ?? null,
+        e.isPassed ? 1 : 0,
+        e.certificateNumber ?? null,
+        e.certificateStatus ?? null,
+        e.certificateIssuedAt ?? null,
+        e.certificateRevokedAt ?? null,
+        e.certificateRevokedReason ?? null,
+        JSON.stringify(e.certificateHistory || []),
+        e.enrolledAt
+      );
+    }
+  }
+
+  if (subDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO assessment_submissions (id, module_id, quiz_package_id, category, enrollment_id, participant_name, participant_unit, score, raw_score, weighting_mode, detail_summary, duration_seconds, submitted_at, answers_json, entry_source, review_status, suggested_score, graded_by, graded_by_name, graded_at, is_exam, exam_material_id, is_remedial, remedial_number, attempt_number, score_before, score_after, previous_submission_id, trainer_note)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        module_id = excluded.module_id,
+        quiz_package_id = excluded.quiz_package_id,
+        category = excluded.category,
+        enrollment_id = excluded.enrollment_id,
+        participant_name = excluded.participant_name,
+        participant_unit = excluded.participant_unit,
+        score = excluded.score,
+        raw_score = excluded.raw_score,
+        weighting_mode = excluded.weighting_mode,
+        detail_summary = excluded.detail_summary,
+        duration_seconds = excluded.duration_seconds,
+        submitted_at = excluded.submitted_at,
+        answers_json = excluded.answers_json,
+        entry_source = excluded.entry_source,
+        review_status = excluded.review_status,
+        suggested_score = excluded.suggested_score,
+        graded_by = excluded.graded_by,
+        graded_by_name = excluded.graded_by_name,
+        graded_at = excluded.graded_at,
+        is_exam = excluded.is_exam,
+        exam_material_id = excluded.exam_material_id,
+        is_remedial = excluded.is_remedial,
+        remedial_number = excluded.remedial_number,
+        attempt_number = excluded.attempt_number,
+        score_before = excluded.score_before,
+        score_after = excluded.score_after,
+        previous_submission_id = excluded.previous_submission_id,
+        trainer_note = excluded.trainer_note
+    `);
+    for (const s of subDiff.upserts) {
+      stmt.run(
+        s.id,
+        s.moduleId,
+        s.quizPackageId ?? null,
+        s.category,
+        s.enrollmentId ?? null,
+        s.participantName,
+        s.participantUnit || "",
+        s.score,
+        s.rawScore ?? null,
+        s.weightingMode,
+        s.detailSummary || "",
+        s.durationSeconds ?? null,
+        s.submittedAt,
+        s.answers ? JSON.stringify(s.answers) : null,
+        s.entrySource || "form",
+        s.reviewStatus || "auto",
+        s.suggestedScore ?? null,
+        s.gradedBy ?? null,
+        s.gradedByName ?? null,
+        s.gradedAt ?? null,
+        s.isExam ? 1 : 0,
+        s.examMaterialId ?? null,
+        s.isRemedial ? 1 : 0,
+        s.remedialNumber ?? null,
+        s.attemptNumber ?? null,
+        s.scoreBefore ?? null,
+        s.scoreAfter ?? null,
+        s.previousSubmissionId ?? null,
+        s.trainerNote ?? null
+      );
+    }
+  }
+
+  if (attemptDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO quiz_attempt_sessions (id, enrollment_id, trainee_id, module_id, quiz_package_id, exam_material_id, is_exam, started_at, expires_at, submitted_at, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        enrollment_id = excluded.enrollment_id,
+        trainee_id = excluded.trainee_id,
+        module_id = excluded.module_id,
+        quiz_package_id = excluded.quiz_package_id,
+        exam_material_id = excluded.exam_material_id,
+        is_exam = excluded.is_exam,
+        started_at = excluded.started_at,
+        expires_at = excluded.expires_at,
+        submitted_at = excluded.submitted_at,
+        status = excluded.status
+    `);
+    for (const a of attemptDiff.upserts) {
+      stmt.run(
+        a.id,
+        a.enrollmentId,
+        a.traineeId,
+        a.moduleId,
+        a.quizPackageId ?? null,
+        a.examMaterialId ?? null,
+        a.isExam ? 1 : 0,
+        a.startedAt,
+        a.expiresAt,
+        a.submittedAt ?? null,
+        a.status
+      );
+    }
+  }
+
+  if (
+    isFullReset ||
+    prevSnapshot?.personalNotesByUserMaterial !== snapshot.personalNotesByUserMaterial
+  ) {
+    const prevNotes = prevSnapshot?.personalNotesByUserMaterial || {};
+    const nextNotes = snapshot.personalNotesByUserMaterial || {};
+    const allUids = new Set([...Object.keys(prevNotes), ...Object.keys(nextNotes)]);
+    const delUserNotes = db.prepare("DELETE FROM personal_notes WHERE user_id = ?");
+    const insNote = db.prepare(
+      "INSERT INTO personal_notes (user_id, material_id, note_text, updated_at) VALUES (?, ?, ?, ?)"
     );
+    const nowStr = formatDateTimeNow();
+    for (const uid of allUids) {
+      if (!isFullReset && prevNotes[uid] === nextNotes[uid]) continue;
+      if (!isFullReset) {
+        delUserNotes.run(uid);
+      }
+      for (const [midStr, noteText] of Object.entries(nextNotes[uid] || {})) {
+        if (!noteText) continue;
+        insNote.run(uid, Number(midStr), noteText, nowStr);
+      }
+    }
+  }
+
+  if (repDiff.upserts.length > 0) {
+    const stmt = db.prepare(`
+      INSERT INTO training_reports (id, report_title, report_date, method, placement_id, job_position_id, total_participants, total_hours, total_materials, remarks, is_weekly_tc_report, documentation_urls_json, verification_status, created_by, verified_by, verified_at, revision_note, created_at, module_id, module_code, module_title, schedule_id, batch_code, attendance_rate, pass_rate, accessed_participants_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        report_title = excluded.report_title,
+        report_date = excluded.report_date,
+        method = excluded.method,
+        placement_id = excluded.placement_id,
+        job_position_id = excluded.job_position_id,
+        total_participants = excluded.total_participants,
+        total_hours = excluded.total_hours,
+        total_materials = excluded.total_materials,
+        remarks = excluded.remarks,
+        is_weekly_tc_report = excluded.is_weekly_tc_report,
+        documentation_urls_json = excluded.documentation_urls_json,
+        verification_status = excluded.verification_status,
+        created_by = excluded.created_by,
+        verified_by = excluded.verified_by,
+        verified_at = excluded.verified_at,
+        revision_note = excluded.revision_note,
+        created_at = excluded.created_at,
+        module_id = excluded.module_id,
+        module_code = excluded.module_code,
+        module_title = excluded.module_title,
+        schedule_id = excluded.schedule_id,
+        batch_code = excluded.batch_code,
+        attendance_rate = excluded.attendance_rate,
+        pass_rate = excluded.pass_rate,
+        accessed_participants_json = excluded.accessed_participants_json
+    `);
+    for (const r of repDiff.upserts) {
+      stmt.run(
+        r.id,
+        r.reportTitle,
+        r.reportDate,
+        r.method,
+        r.placementId,
+        r.jobPositionId,
+        r.totalParticipants,
+        r.totalHours,
+        r.totalMaterials,
+        r.remarks || "",
+        r.isWeeklyTcReport ? 1 : 0,
+        JSON.stringify(r.documentationUrls || []),
+        r.verificationStatus,
+        r.createdBy,
+        r.verifiedBy ?? null,
+        r.verifiedAt ?? null,
+        r.revisionNote ?? null,
+        r.createdAt,
+        r.moduleId ?? null,
+        r.moduleCode ?? null,
+        r.moduleTitle ?? null,
+        r.scheduleId ?? null,
+        r.batchCode ?? null,
+        r.attendanceRate ?? null,
+        r.passRate ?? null,
+        r.accessedParticipants ? JSON.stringify(r.accessedParticipants) : null
+      );
+    }
+  }
+
+  // 3. Delete removed parent rows AFTER all child upserts/reassignments complete cleanly
+  if (!isFullReset) {
+    runDeletes(db, "users", "id", rawUserDiff.deletedIds);
+    runDeletes(db, "training_names", "id", trnDiff.deletedIds);
+    runDeletes(db, "job_levels", "id", lvlDiff.deletedIds);
+    runDeletes(db, "job_positions", "id", posDiff.deletedIds);
+    runDeletes(db, "placements", "id", placeDiff.deletedIds);
+    runDeletes(db, "companies", "id", compDiff.deletedIds);
+  }
+
+  // Append-only audit log inserts: NEVER truncate historical SQLite rows beyond UI limit!
+  if (isFullReset || prevSnapshot?.auditLogs !== snapshot.auditLogs) {
+    const prevAuditIds = new Set((prevSnapshot?.auditLogs || []).map((a) => a.id));
+    const newAudits = isFullReset
+      ? snapshot.auditLogs
+      : snapshot.auditLogs.filter((l) => !prevAuditIds.has(l.id));
+    if (newAudits.length > 0) {
+      const insAudit = db.prepare(`
+        INSERT OR IGNORE INTO audit_logs (id, user_id, user_name, user_role, action_type, target_table, entity_id, old_values, new_values, reason, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const l of newAudits) {
+        insAudit.run(
+          l.id,
+          l.userId,
+          l.userName,
+          l.userRole,
+          l.actionType,
+          l.targetTable,
+          l.entityId ?? null,
+          l.oldValues || "{}",
+          l.newValues || "{}",
+          l.reason ?? null,
+          l.createdAt
+        );
+      }
+    }
   }
 }
 
@@ -961,11 +1536,17 @@ export function getServerDb(): DatabaseSync {
       }
       db.exec("COMMIT");
     } catch (err) {
-      db.exec("ROLLBACK");
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        // ignore rollback failure if already aborted
+      }
       throw err;
     }
   }
 
+  invalidateSnapshotCache();
+  g.__megavisionRevokedTokens = null;
   g.__megavisionSqliteDb = db;
   g.__megavisionSqlitePath = dbPath;
   return db;
@@ -979,7 +1560,6 @@ export function withDbTransaction<T>(fn: (db: DatabaseSync) => T): T {
     db.exec("COMMIT");
     serverCache.invalidatePrefix("analytics:");
     serverCache.invalidatePrefix("cert:");
-    serverCache.invalidatePrefix("repo:");
     return out;
   } catch (err) {
     try {
@@ -987,6 +1567,7 @@ export function withDbTransaction<T>(fn: (db: DatabaseSync) => T): T {
     } catch {
       // ignore rollback failure if already aborted
     }
+    invalidateSnapshotCache();
     throw err;
   }
 }
@@ -1062,6 +1643,15 @@ export function getPasswordHashMapFromDb(db: DatabaseSync): Map<string, string> 
 
 export function readFullSnapshotFromDb(dbParam?: DatabaseSync): LMSStoreSnapshot {
   const db = dbParam || getServerDb();
+  const dbPath = g.__megavisionSqlitePath || resolveSqlitePath();
+  const dataVersion = getSqliteDataVersion(db);
+  if (
+    g.__megavisionSnapshotCache &&
+    g.__megavisionSnapshotCache.dbPath === dbPath &&
+    g.__megavisionSnapshotCache.dataVersion === dataVersion
+  ) {
+    return g.__megavisionSnapshotCache.snapshot;
+  }
   const parseJson = <T,>(raw: unknown, fallback: T): T => {
     if (typeof raw !== "string" || !raw) return fallback;
     try {
@@ -1503,7 +2093,7 @@ export function readFullSnapshotFromDb(dbParam?: DatabaseSync): LMSStoreSnapshot
     createdAt: String(r.created_at),
   }));
 
-  return {
+  const snapshot: LMSStoreSnapshot = {
     schemaVersion: 2,
     users,
     companies,
@@ -1531,4 +2121,126 @@ export function readFullSnapshotFromDb(dbParam?: DatabaseSync): LMSStoreSnapshot
     tieredPrograms,
     personalNotesByUserMaterial,
   };
+  commitSnapshotCache(db, snapshot);
+  return snapshot;
+}
+
+function loadRevokedTokensCache(db: DatabaseSync, dbPath: string): void {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const rows = db
+    .prepare("SELECT token_hash, expires_at FROM revoked_tokens WHERE expires_at >= ?")
+    .all(nowSec) as Array<{ token_hash: string; expires_at: number }>;
+  const entries = new Map<string, number>();
+  for (const r of rows) {
+    entries.set(String(r.token_hash), Number(r.expires_at));
+  }
+  g.__megavisionRevokedTokens = {
+    dbPath,
+    dataVersion: getSqliteDataVersion(db),
+    entries,
+    lastPruneMs: Date.now(),
+  };
+}
+
+export function revokeTokenInDb(token: string, expUnixSec: number): void {
+  const tokenHash = hashSessionTokenForRevocation(token);
+  const db = getServerDb();
+  const dbPath = g.__megavisionSqlitePath || resolveSqlitePath();
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expiresAt = Math.max(expUnixSec, nowSec + 60);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare(
+      "INSERT OR REPLACE INTO revoked_tokens (token_hash, expires_at) VALUES (?, ?)"
+    ).run(tokenHash, expiresAt);
+    db.prepare("DELETE FROM revoked_tokens WHERE expires_at < ?").run(nowSec);
+    db.exec("COMMIT");
+  } catch (err) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // ignore rollback failure if already aborted
+    }
+    throw err;
+  }
+
+  if (!g.__megavisionRevokedTokens || g.__megavisionRevokedTokens.dbPath !== dbPath) {
+    loadRevokedTokensCache(db, dbPath);
+  }
+  g.__megavisionRevokedTokens!.entries.set(tokenHash, expiresAt);
+  g.__megavisionRevokedTokens!.dataVersion = getSqliteDataVersion(db);
+}
+
+export function isTokenRevokedInDb(token: string): boolean {
+  const db = getServerDb();
+  const dbPath = g.__megavisionSqlitePath || resolveSqlitePath();
+  const dv = getSqliteDataVersion(db);
+  const cache = g.__megavisionRevokedTokens;
+  if (!cache || cache.dbPath !== dbPath || cache.dataVersion !== dv) {
+    loadRevokedTokensCache(db, dbPath);
+  }
+  const active = g.__megavisionRevokedTokens!;
+  const nowMs = Date.now();
+  if (nowMs - active.lastPruneMs > 60_000) {
+    const nowSec = Math.floor(nowMs / 1000);
+    for (const [k, exp] of active.entries.entries()) {
+      if (exp < nowSec) active.entries.delete(k);
+    }
+    active.lastPruneMs = nowMs;
+  }
+  const tokenHash = hashSessionTokenForRevocation(token);
+  const exp = active.entries.get(tokenHash);
+  if (exp === undefined) return false;
+  if (exp < Math.floor(nowMs / 1000)) {
+    active.entries.delete(tokenHash);
+    return false;
+  }
+  return true;
+}
+
+export function appendSingleAuditEntryInDb(entry: AuditLogItem): void {
+  const db = getServerDb();
+  let insertedEntry: AuditLogItem;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const maxRow = db
+      .prepare("SELECT COALESCE(MAX(id), 0) AS max_id FROM audit_logs")
+      .get() as { max_id: number } | undefined;
+    const nextId = Math.max(Number(maxRow?.max_id || 0) + 1, Number(entry.id || 0));
+    insertedEntry = { ...entry, id: nextId };
+    db.prepare(`
+      INSERT INTO audit_logs (id, user_id, user_name, user_role, action_type, target_table, entity_id, old_values, new_values, reason, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      insertedEntry.id,
+      insertedEntry.userId,
+      insertedEntry.userName,
+      insertedEntry.userRole,
+      insertedEntry.actionType,
+      insertedEntry.targetTable,
+      insertedEntry.entityId ?? null,
+      insertedEntry.oldValues,
+      insertedEntry.newValues,
+      insertedEntry.reason ?? null,
+      insertedEntry.createdAt
+    );
+    db.exec("COMMIT");
+    serverCache.invalidatePrefix("analytics:");
+  } catch (err) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // ignore rollback failure if already aborted
+    }
+    throw err;
+  }
+
+  const dbPath = g.__megavisionSqlitePath || resolveSqlitePath();
+  const cache = g.__megavisionSnapshotCache;
+  if (cache && cache.dbPath === dbPath) {
+    cache.snapshot = {
+      ...cache.snapshot,
+      auditLogs: [insertedEntry, ...cache.snapshot.auditLogs].slice(0, 1000),
+    };
+  }
 }

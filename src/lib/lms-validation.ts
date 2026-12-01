@@ -40,6 +40,58 @@ export function sanitizePlainText(input: unknown, maxLength = 500): string {
 }
 
 /**
+ * Escapes CSV cells safely and neutralizes Excel/Sheets formula injection (=, +, -, @, tab, CR).
+ */
+export function sanitizeCsvCell(val: unknown): string {
+  const raw = val === null || val === undefined ? "" : String(val);
+  const formulaSafe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${formulaSafe.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Parses CSV or TSV text into a matrix of trimmed cells supporting quoted values.
+ */
+export function parseDelimitedText(rawText: string): string[][] {
+  const text = rawText.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const lines = text.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim().length > 0);
+  if (lines.length === 0) return [];
+
+  const sample = lines[0];
+  const tabCount = (sample.match(/\t/g) || []).length;
+  const semiCount = (sample.match(/;/g) || []).length;
+  const commaCount = (sample.match(/,/g) || []).length;
+  const delimiter = tabCount >= semiCount && tabCount >= commaCount && tabCount > 0
+    ? "\t"
+    : semiCount > commaCount
+      ? ";"
+      : ",";
+
+  return lines.map((line) => {
+    const cells: string[] = [];
+    let current = "";
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          current += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === delimiter && !inQuotes) {
+        cells.push(current.trim());
+        current = "";
+      } else {
+        current += ch;
+      }
+    }
+    cells.push(current.trim());
+    return cells;
+  });
+}
+
+/**
  * Validates HTTP(S) or safe relative workspace URLs and blocks javascript:/data:/vbscript: vectors.
  */
 export function validateSafeUrl(rawUrl: string): ValidationResult<string> {
@@ -51,6 +103,9 @@ export function validateSafeUrl(rawUrl: string): ValidationResult<string> {
     return { ok: false, error: "Skema URL tidak diizinkan demi keamanan." };
   }
   if (cleaned.startsWith("/")) {
+    if (cleaned.startsWith("//")) {
+      return { ok: false, error: "URL protocol-relative (//) tidak diizinkan." };
+    }
     return { ok: true, data: cleaned };
   }
   try {

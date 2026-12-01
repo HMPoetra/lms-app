@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import {
   Award,
@@ -131,11 +131,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
   const [draftEditTitle, setDraftEditTitle] = useState("");
   const [draftEditMinutes, setDraftEditMinutes] = useState<number>(25);
   const [draftEditKkm, setDraftEditKkm] = useState<number>(75);
-
-  const [confirmDeletePkgId, setConfirmDeletePkgId] = useState<string | null>(
-    null
-  );
-  const [pageNotice, setPageNotice] = useState<string | null>(null);
+  const hasAppliedUrlParamsRef = useRef(false);
 
   // Sync initial module if modules load late
   useEffect(() => {
@@ -146,9 +142,11 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
     }
   }, [initialModuleId, modules, selectedModuleId]);
 
-  // Read URL search params if any
+  // Read URL search params once when catalog hydrates so user tab/module changes aren't reset
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (hasAppliedUrlParamsRef.current || typeof window === "undefined") return;
+    if (modules.length === 0) return;
+    hasAppliedUrlParamsRef.current = true;
     const params = new URLSearchParams(window.location.search);
     const modParam = Number(params.get("moduleId"));
     const quizParam = params.get("quizId");
@@ -678,21 +676,33 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
     e.preventDefault();
     if (selectedExistingIdsToLink.length === 0) return;
 
+    let linkedCount = 0;
+    let firstError: string | undefined;
     for (const pkgId of selectedExistingIdsToLink) {
       const target = quizPackages.find((p) => p.id === pkgId);
       if (target && !target.linkedModuleIds.includes(selectedModuleId)) {
-        updateQuizPackageModules(pkgId, [
+        const res = await updateQuizPackageModules(pkgId, [
           ...target.linkedModuleIds,
           selectedModuleId,
         ]);
+        if (res.ok) {
+          linkedCount += 1;
+        } else if (!firstError) {
+          firstError = res.error;
+        }
       }
     }
 
+    if (firstError && linkedCount === 0) {
+      notify({ type: "error", message: firstError });
+      return;
+    }
+
     notify({
-      type: "success",
-      message: `${selectedExistingIdsToLink.length} Quiz berhasil dikaitkan ke modul ${
+      type: firstError ? "warning" : "success",
+      message: `${linkedCount} Quiz berhasil dikaitkan ke modul ${
         selectedModule?.moduleCode || "terpilih"
-      }.`,
+      }.${firstError ? ` Sebagian dilewati: ${firstError}` : ""}`,
     });
     setIsLinkExistingModalOpen(false);
   };

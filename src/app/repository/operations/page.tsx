@@ -857,7 +857,7 @@ export default function RepositoryOperationsPage() {
                 type="button"
                 onClick={() => {
                   const nextScore = s.suggestedScore ?? 85;
-                  updateAssessmentSubmissionScore(
+                  const updated = updateAssessmentSubmissionScore(
                     s.id,
                     nextScore,
                     {
@@ -865,6 +865,15 @@ export default function RepositoryOperationsPage() {
                       markAsManualTrainer: true,
                     }
                   );
+                  if (!updated) {
+                    notify({
+                      type: "error",
+                      title: "Gagal Menetapkan Nilai",
+                      message: "Pastikan akun Anda memiliki izin koreksi untuk submission ini.",
+                      category: "Penilaian",
+                    });
+                    return;
+                  }
                   notify({
                     type: "success",
                     title: "Nilai Ditetapkan",
@@ -877,7 +886,7 @@ export default function RepositoryOperationsPage() {
                 <CheckCircle2 className="w-3 h-3" />
                 <span>Setujui Skor ({s.suggestedScore ?? 85})</span>
               </button>
-            ) : (
+            ) : canGradeManual || store.can("manage_quiz") ? (
               <Link
                 href={`/quiz?tab=grading`}
                 onClick={() => dispatchNavigationStart(`/quiz?tab=grading`)}
@@ -885,6 +894,10 @@ export default function RepositoryOperationsPage() {
               >
                 Buka Koreksi
               </Link>
+            ) : (
+              <span className="text-[11px] font-semibold text-slate-400">
+                {s.reviewStatus === "pending_review" ? "Menunggu Trainer" : "Terkunci"}
+              </span>
             )
           }
         />

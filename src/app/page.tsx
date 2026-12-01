@@ -353,6 +353,7 @@ export default function PublicInformationDashboard() {
                 <div className="flex flex-wrap items-center gap-3 pt-2">
                   <Link
                     href="/trainee-portal"
+                    prefetch={false}
                     className="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs sm:text-sm shadow-sm transition flex items-center gap-2"
                   >
                     <GraduationCap className="w-4 h-4" />
@@ -846,7 +847,7 @@ export default function PublicInformationDashboard() {
                 <li><a href="#cek-sertifikat" className="hover:text-white transition">Cek E-Sertifikat</a></li>
                 <li><a href="#cakupan-tc" className="hover:text-white transition">Jaringan TC</a></li>
                 <li><a href="#faq" className="hover:text-white transition">FAQ</a></li>
-                <li><Link href="/trainee-portal" className="hover:text-white transition">Portal Trainee</Link></li>
+                <li><Link href="/trainee-portal" prefetch={false} className="hover:text-white transition">Portal Trainee</Link></li>
               </ul>
             </div>
 
@@ -869,9 +870,9 @@ export default function PublicInformationDashboard() {
               </h4>
               <ul className="space-y-2 text-xs text-slate-400">
                 <li><Link href="/login" className="hover:text-white transition">Login RBAC</Link></li>
-                <li><Link href="/dashboard" className="hover:text-white transition">Dashboard Analitik</Link></li>
-                <li><Link href="/schedule" className="hover:text-white transition">Kalender Batch 2026</Link></li>
-                <li><Link href="/settings" className="hover:text-white transition">Master Data &amp; Audit</Link></li>
+                <li><Link href="/dashboard" prefetch={false} className="hover:text-white transition">Dashboard Analitik</Link></li>
+                <li><Link href="/schedule" prefetch={false} className="hover:text-white transition">Kalender Batch 2026</Link></li>
+                <li><Link href="/settings" prefetch={false} className="hover:text-white transition">Master Data &amp; Audit</Link></li>
               </ul>
             </div>
           </div>

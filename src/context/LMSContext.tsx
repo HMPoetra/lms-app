@@ -27,26 +27,26 @@ export const USER_PRESETS: Record<
 > = {
   kepala_admin: {
     title: "Kepala Admin",
-    name: "Hendra Wijaya, M.T.",
-    email: "kepala.admin@lms-ops.id",
+    name: "Ir. Hendra Wijaya, M.T.",
+    email: "hendra.wijaya@lms-ops.id",
     desc: "Otoritas penuh: Dashboard Eksekutif, Verifikasi Modul & Laporan TC, Preview Portal Peserta, dan Reset Database.",
   },
   admin: {
     title: "Admin Operasional",
-    name: "Siti Nurhaliza",
-    email: "admin@lms-ops.id",
+    name: "Siti Nurhaliza Putri",
+    email: "siti.admin@lms-ops.id",
     desc: "Pengelolaan Data User & Enrollment 15 Kolom, Penjadwalan Batch, Master Data, Sertifikasi, dan Audit Log.",
   },
   trainer: {
     title: "Trainer / Instruktur",
     name: "Budi Santoso, S.T.",
-    email: "trainer@lms-ops.id",
+    email: "budi.trainer@lms-ops.id",
     desc: "Penyusunan Modul, Silabus Materi, Bank Soal & Games, Penilaian Esai/Tugas, Presensi Batch, dan Laporan Pelatihan.",
   },
   trainee: {
     title: "Trainee / Peserta",
     name: "Rizky Ramadhan",
-    email: "trainee@lms-ops.id",
+    email: "rizky.trainee@lms-ops.id",
     desc: "Akses Ruang Belajar Sekuensial, Pengerjaan Quiz/Ujian, Transkrip Nilai, Raport, dan Unduh E-Sertifikat Resmi.",
   },
 };
@@ -168,6 +168,24 @@ const EMPTY_SNAPSHOT: LMSStoreSnapshot = {
   personalNotesByUserMaterial: {},
 };
 
+export interface BulkUserImportRowInput {
+  fullName: string;
+  email: string;
+  phoneNumber?: string;
+  role: UserRole | string;
+  gender?: GenderType | string;
+  companyId?: number;
+  company?: string;
+  placementId?: number;
+  placement?: string;
+  jobPositionId?: number;
+  jobPosition?: string;
+  jobLevelId?: number;
+  jobLevel?: string;
+  isActive?: boolean | string;
+  password?: string;
+}
+
 export interface LMSContextType {
   isStoreHydrated: boolean;
   storageError: string | null;
@@ -261,11 +279,24 @@ export interface LMSContextType {
   toggleMasterTrainingNameStatus: (id: number) => ActionResult;
 
   addUserAccount: (user: Omit<UserAccount, "id" | "createdAt">) => ActionResult;
+  importUsersBatch: (
+    rows: BulkUserImportRowInput[]
+  ) => Promise<ActionResult<{ importedCount: number; skippedCount: number; users: UserAccount[] }>>;
   updateUserAccount: (
     userId: string,
     patch: Partial<Omit<UserAccount, "id" | "createdAt">>
   ) => ActionResult;
   toggleUserStatus: (userId: string) => ActionResult;
+  bulkUpdateUserStatus: (
+    userIds: string[],
+    isActive: boolean
+  ) => Promise<ActionResult<{ updatedCount: number; skippedCount: number }>>;
+  deleteUserAccount: (
+    userId: string
+  ) => Promise<ActionResult<{ deletedCount: number; removedEnrollments?: number }>>;
+  bulkDeleteUsers: (
+    userIds: string[]
+  ) => Promise<ActionResult<{ deletedCount: number; removedEnrollments?: number }>>;
 
   addModule: (
     mod: Omit<ModuleItem, "id" | "totalMaterials" | "createdAt">
@@ -580,14 +611,6 @@ export interface LMSContextType {
     sessionDate?: string
   ) => ActionResult;
   hasVerifiedVirtualAttendance: (enrollmentId: number, moduleId?: number) => boolean;
-  recordExamResult: (
-    enrollmentId: number,
-    examMaterial: ModuleMaterial,
-    score: number,
-    passingGrade: number,
-    answers: AssessmentSubmissionAnswerItem[],
-    durationSeconds?: number
-  ) => void;
 
   selfEnrollInModule: (
     moduleId: number,
@@ -705,7 +728,12 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setCurrentUser(GUEST_USER);
           storeRef.current = EMPTY_SNAPSHOT;
           setStore(EMPTY_SNAPSHOT);
+          return;
         }
+        const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+        setStorageError(
+          errJson.error || `Gagal menyinkronkan data LMS (HTTP ${res.status}).`
+        );
         return;
       }
       const data = (await res.json()) as {
@@ -714,6 +742,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         snapshot?: LMSStoreSnapshot;
       };
       if (data.ok && data.user && data.snapshot) {
+        setStorageError(null);
         currentUserRef.current = data.user;
         setCurrentUser(data.user);
         setIsAuthenticated(true);
@@ -929,12 +958,23 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             rememberMe: Boolean(rememberMe),
           }),
         });
-        const json = (await res.json().catch(() => ({}))) as {
-          ok?: boolean;
-          error?: string;
-          user?: UserAccount;
-        };
+        const contentType = res.headers.get("content-type") || "";
+        const json = contentType.includes("application/json")
+          ? ((await res.json().catch(() => ({}))) as {
+              ok?: boolean;
+              error?: string;
+              user?: UserAccount;
+            })
+          : {};
         if (!res.ok || !json.ok || !json.user) {
+          if (res.status >= 500 || !contentType.includes("application/json")) {
+            return {
+              ok: false,
+              error:
+                json.error ||
+                `Server error HTTP ${res.status}. Gagal menghubungi layanan autentikasi.`,
+            };
+          }
           return { ok: false, error: json.error || "Email atau kata sandi salah." };
         }
         clearLMSStoreFromStorage();
@@ -1297,6 +1337,75 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true };
   };
 
+  const importUsersBatch = useCallback(
+    async (
+      rows: BulkUserImportRowInput[]
+    ): Promise<ActionResult<{ importedCount: number; skippedCount: number; users: UserAccount[] }>> => {
+      const denied = requirePermission<{ importedCount: number; skippedCount: number; users: UserAccount[] }>(
+        "manage_users",
+        "Izin mengimpor akun pengguna ditolak."
+      );
+      if (denied) return denied;
+      return executeServerActionDirect<{ importedCount: number; skippedCount: number; users: UserAccount[] }>(
+        "IMPORT_USERS_BATCH",
+        { rows }
+      );
+    },
+    [executeServerActionDirect]
+  );
+
+  const bulkUpdateUserStatus = useCallback(
+    async (
+      userIds: string[],
+      isActive: boolean
+    ): Promise<ActionResult<{ updatedCount: number; skippedCount: number }>> => {
+      const denied = requirePermission<{ updatedCount: number; skippedCount: number }>(
+        "manage_users",
+        "Izin mengubah status akun pengguna ditolak."
+      );
+      if (denied) return denied;
+      return executeServerActionDirect<{ updatedCount: number; skippedCount: number }>(
+        "BULK_UPDATE_USER_STATUS",
+        { userIds, isActive }
+      );
+    },
+    [executeServerActionDirect]
+  );
+
+  const deleteUserAccount = useCallback(
+    async (
+      userId: string
+    ): Promise<ActionResult<{ deletedCount: number; removedEnrollments?: number }>> => {
+      const denied = requirePermission<{ deletedCount: number; removedEnrollments?: number }>(
+        "manage_users",
+        "Izin menghapus akun pengguna ditolak."
+      );
+      if (denied) return denied;
+      return executeServerActionDirect<{ deletedCount: number; removedEnrollments?: number }>(
+        "DELETE_USER",
+        { userId }
+      );
+    },
+    [executeServerActionDirect]
+  );
+
+  const bulkDeleteUsers = useCallback(
+    async (
+      userIds: string[]
+    ): Promise<ActionResult<{ deletedCount: number; removedEnrollments?: number }>> => {
+      const denied = requirePermission<{ deletedCount: number; removedEnrollments?: number }>(
+        "manage_users",
+        "Izin menghapus akun pengguna secara massal ditolak."
+      );
+      if (denied) return denied;
+      return executeServerActionDirect<{ deletedCount: number; removedEnrollments?: number }>(
+        "BULK_DELETE_USERS",
+        { userIds }
+      );
+    },
+    [executeServerActionDirect]
+  );
+
   // ==================== MODULES & MATERIALS ====================
 
   const addModule = (
@@ -1332,7 +1441,15 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         moduleWeightModes: { ...prev.moduleWeightModes, [id]: { ...DEFAULT_MODULE_WEIGHT_CONFIG } },
       };
     });
-    enqueueServerAction("ADD_MODULE", { module: mod });
+    enqueueServerAction("ADD_MODULE", {
+      module: {
+        ...mod,
+        moduleCode: cleanCode,
+        moduleTitle: cleanTitle,
+        ownerTrainerId: created.ownerTrainerId,
+        createdBy: created.createdBy,
+      },
+    });
     return { ok: true, data: created };
   };
 
@@ -2654,25 +2771,6 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const hasVerifiedVirtualAttendance = (enrollmentId: number, moduleId?: number) =>
     hasEnrollmentVerifiedVirtualAttendance(store.schedules, enrollmentId, moduleId);
 
-  const recordExamResult: LMSContextType["recordExamResult"] = (
-    enrollmentId,
-    examMaterial,
-    score,
-    passingGrade,
-    answers,
-    durationSeconds
-  ) => {
-    enqueueServerAction("SUBMIT_EXAM_ATTEMPT", {
-      enrollmentId,
-      moduleId: examMaterial.moduleId,
-      examMaterialId: examMaterial.id,
-      durationSeconds,
-      legacyFallbackScore: score,
-      legacyPassingGrade: passingGrade,
-      legacyAnswersCount: answers.length,
-    });
-  };
-
   // ==================== ENROLLMENTS, CERTIFICATES & LEARNING PROGRESS ====================
 
   const addEnrollment: LMSContextType["addEnrollment"] = (enr) => {
@@ -3093,8 +3191,12 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updateMasterTrainingName,
       toggleMasterTrainingNameStatus,
       addUserAccount,
+      importUsersBatch,
       updateUserAccount,
       toggleUserStatus,
+      bulkUpdateUserStatus,
+      deleteUserAccount,
+      bulkDeleteUsers,
       addModule,
       updateModule,
       deleteModule,
@@ -3165,7 +3267,6 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       markBatchAttendance,
       markBulkBatchAttendance,
       hasVerifiedVirtualAttendance,
-      recordExamResult,
       selfEnrollInModule,
       addEnrollment,
       importEnrollmentsBatch,

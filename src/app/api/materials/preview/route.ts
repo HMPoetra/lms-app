@@ -2,26 +2,46 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { extractOfficeDocumentPreview } from "@/lib/office-preview";
-import { resolveAuthenticatedUserFromRequest } from "@/lib/server-lms-service";
+import {
+  canActorAccessUploadedFile,
+  resolveAuthenticatedUserFromRequest,
+} from "@/lib/server-lms-service";
+import { resolveUploadFilePathForRead } from "@/lib/server-storage-paths";
 
 export const dynamic = "force-dynamic";
 
 const SAFE_FILENAME_RE = /^[a-zA-Z0-9._-]+$/;
 
 export async function GET(request: Request) {
-  const actor = resolveAuthenticatedUserFromRequest(request);
+  let actor: ReturnType<typeof resolveAuthenticatedUserFromRequest>;
+  try {
+    actor = resolveAuthenticatedUserFromRequest(request);
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Gagal memverifikasi sesi pratinjau dokumen." },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
   if (!actor) {
     return NextResponse.json(
       { ok: false, error: "Sesi login wajib aktif untuk pratinjau dokumen." },
-      { status: 401 }
+      { status: 401, headers: { "Cache-Control": "no-store" } }
     );
   }
 
   const { searchParams } = new URL(request.url);
   const rawParam = (searchParams.get("file") || "").trim();
-  const baseName = rawParam.startsWith("/api/materials/file/")
-    ? decodeURIComponent(rawParam.replace("/api/materials/file/", "").split("?")[0])
-    : decodeURIComponent(rawParam);
+  let baseName = "";
+  try {
+    baseName = rawParam.startsWith("/api/materials/file/")
+      ? decodeURIComponent(rawParam.replace("/api/materials/file/", "").split("?")[0])
+      : decodeURIComponent(rawParam);
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Encoding parameter nama file tidak valid." },
+      { status: 400 }
+    );
+  }
 
   if (
     !baseName ||
@@ -35,9 +55,8 @@ export async function GET(request: Request) {
     );
   }
 
-  const uploadsDir = path.resolve(process.cwd(), "data", "uploads");
-  const filePath = path.resolve(uploadsDir, baseName);
-  if (!filePath.startsWith(`${uploadsDir}${path.sep}`) || !fs.existsSync(filePath)) {
+  const filePath = resolveUploadFilePathForRead(baseName);
+  if (!filePath) {
     return NextResponse.json(
       { ok: false, error: "File dokumen tidak ditemukan di server." },
       { status: 404 }
@@ -54,27 +73,44 @@ export async function GET(request: Request) {
 
   let originalName = baseName;
   const metaPath = `${filePath}.meta.json`;
+  let uploadedBy: string | number | undefined;
   if (fs.existsSync(metaPath)) {
     try {
       const meta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as {
         originalName?: string;
+        uploadedBy?: string | number;
       };
       if (meta.originalName) originalName = meta.originalName;
+      uploadedBy = meta.uploadedBy;
     } catch {
       // Fallback safely
     }
   }
 
-  const buf = fs.readFileSync(filePath);
-  const preview = extractOfficeDocumentPreview(buf, ext);
+  try {
+    if (!canActorAccessUploadedFile(actor, baseName, uploadedBy)) {
+      return NextResponse.json(
+        { ok: false, error: "Anda tidak memiliki izin mempratinjau dokumen ini." },
+        { status: 403, headers: { "Cache-Control": "no-store" } }
+      );
+    }
 
-  return NextResponse.json(
-    {
-      ok: true,
-      fileName: originalName,
-      fileUrl: `/api/materials/file/${encodeURIComponent(baseName)}`,
-      ...preview,
-    },
-    { status: 200, headers: { "Cache-Control": "private, max-age=300" } }
-  );
+    const buf = fs.readFileSync(filePath);
+    const preview = extractOfficeDocumentPreview(buf, ext);
+
+    return NextResponse.json(
+      {
+        ok: true,
+        fileName: originalName,
+        fileUrl: `/api/materials/file/${encodeURIComponent(baseName)}`,
+        ...preview,
+      },
+      { status: 200, headers: { "Cache-Control": "private, max-age=300" } }
+    );
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Gagal mengekstrak pratinjau dokumen di server." },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 }

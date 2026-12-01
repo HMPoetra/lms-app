@@ -20,7 +20,7 @@ export function setup() {
     `${BASE_URL}/api/auth/verify`,
     JSON.stringify({
       role: "kepala_admin",
-      email: "kepala.admin@lms-ops.id",
+      email: "hendra.wijaya@lms-ops.id",
       password: "Password123!",
     }),
     { headers: { "Content-Type": "application/json" } }
@@ -38,7 +38,7 @@ export default function (data) {
     "/modules",
     "/schedule",
     "/users-data",
-    "/reports",
+    "/repository/governance",
     "/quiz",
     "/trainee-portal",
     "/api/health",

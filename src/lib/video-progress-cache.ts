@@ -315,8 +315,9 @@ export function normalizeLockedPlaybackRate(rate: number): {
   allowed: boolean;
   enforcedRate: 1;
 } {
+  const numericRate = Number(rate);
   return {
-    allowed: Math.abs((Number(rate) || 1) - 1) <= 0.01,
+    allowed: Number.isFinite(numericRate) && Math.abs(numericRate - 1) <= 0.01,
     enforcedRate: 1,
   };
 }

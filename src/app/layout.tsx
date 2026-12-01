@@ -12,9 +12,9 @@ import { AppShell } from "@/components/AppShell";
 import { NavigationProgressOverlay } from "@/components/LoadingIndicators";
 
 export const metadata: Metadata = {
-  title: "MEGAVISION Training Center 2026 | LMS & Pelatihan Operasional",
+  title: "MEGAVISION Training Center",
   description:
-    "MEGAVISION Training Center: Learning Management System (LMS) & Pelatihan Operasional Telekomunikasi 2026 dengan Dynamic Quiz Weighting Engine, TTS Interaktif, Games SOP, dan RBAC 5 Aktor.",
+    "MEGAVISION Training Center: Learning Management System (LMS) & Pelatihan Operasional Telekomunikasi 2026 dengan Dynamic Quiz Weighting Engine, TTS Interaktif, Games SOP, dan RBAC 4 Peran.",
   icons: {
     icon: "/logo.png",
     shortcut: "/logo.png",

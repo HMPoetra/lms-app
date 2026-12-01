@@ -508,7 +508,7 @@ export default function RepositoryDashboardPage() {
           </div>
           {actionQueue.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-500">
-              Seluruh data operasional, modul, laporan, dan koreksi telah tertangani.
+              Seluruh data operasional, modul, dan koreksi telah tertangani.
             </div>
           ) : (
             <div className="space-y-2">
@@ -542,7 +542,7 @@ export default function RepositoryDashboardPage() {
             </h3>
             {store.can("view_audit_logs") && (
               <Link
-                href="/repository/governance?tab=audit"
+                href="/repository/governance"
                 className="text-xs font-semibold text-blue-600 hover:underline"
               >
                 Lihat Semua

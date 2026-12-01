@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
-import { resolveAuthenticatedUserFromRequest } from "@/lib/server-lms-service";
+import {
+  canActorAccessUploadedFile,
+  resolveAuthenticatedUserFromRequest,
+} from "@/lib/server-lms-service";
+import { resolveUploadFilePathForRead } from "@/lib/server-storage-paths";
 
 export const dynamic = "force-dynamic";
 
@@ -23,16 +27,33 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ filename: string }> }
 ) {
-  const actor = resolveAuthenticatedUserFromRequest(request);
+  let actor: ReturnType<typeof resolveAuthenticatedUserFromRequest>;
+  try {
+    actor = resolveAuthenticatedUserFromRequest(request);
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Gagal memverifikasi sesi login di server." },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
   if (!actor) {
     return NextResponse.json(
       { ok: false, error: "Sesi login wajib aktif untuk mengakses berkas materi." },
-      { status: 401 }
+      { status: 401, headers: { "Cache-Control": "no-store" } }
     );
   }
 
-  const { filename } = await context.params;
-  const decoded = decodeURIComponent(filename || "").trim();
+  let decoded = "";
+  try {
+    const { filename } = await context.params;
+    decoded = decodeURIComponent(filename || "").trim();
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Encoding nama berkas tidak valid." },
+      { status: 400 }
+    );
+  }
+
   if (
     !decoded ||
     !SAFE_FILENAME_RE.test(decoded) ||
@@ -45,16 +66,8 @@ export async function GET(
     );
   }
 
-  const uploadsDir = path.resolve(process.cwd(), "data", "uploads");
-  const filePath = path.resolve(uploadsDir, decoded);
-  if (!filePath.startsWith(`${uploadsDir}${path.sep}`)) {
-    return NextResponse.json(
-      { ok: false, error: "Akses jalur file ditolak." },
-      { status: 403 }
-    );
-  }
-
-  if (!fs.existsSync(filePath)) {
+  const filePath = resolveUploadFilePathForRead(decoded);
+  if (!filePath) {
     return NextResponse.json(
       { ok: false, error: "Berkas materi tidak ditemukan di server." },
       { status: 404 }
@@ -65,33 +78,50 @@ export async function GET(
   let originalName = decoded;
   const metaPath = `${filePath}.meta.json`;
   let mimeType = MIME_BY_EXT[ext] || "application/octet-stream";
+  let uploadedBy: string | number | undefined;
 
   if (fs.existsSync(metaPath)) {
     try {
       const meta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as {
         originalName?: string;
         mimeType?: string;
+        uploadedBy?: string | number;
       };
       if (meta.originalName) originalName = meta.originalName;
       if (meta.mimeType) mimeType = meta.mimeType;
+      uploadedBy = meta.uploadedBy;
     } catch {
       // Fallback to extension mime
     }
   }
 
-  const { searchParams } = new URL(request.url);
-  const forceDownload = searchParams.get("download") === "1";
-  const data = fs.readFileSync(filePath);
-  const safeDispositionName = originalName.replace(/["\\\r\n]/g, "_");
+  try {
+    if (!canActorAccessUploadedFile(actor, decoded, uploadedBy)) {
+      return NextResponse.json(
+        { ok: false, error: "Anda tidak memiliki izin mengakses berkas ini." },
+        { status: 403, headers: { "Cache-Control": "no-store" } }
+      );
+    }
 
-  return new NextResponse(data, {
-    status: 200,
-    headers: {
-      "Content-Type": mimeType,
-      "Content-Length": String(data.length),
-      "Content-Disposition": `${forceDownload ? "attachment" : "inline"}; filename="${safeDispositionName}"`,
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "private, max-age=3600",
-    },
-  });
+    const { searchParams } = new URL(request.url);
+    const forceDownload = searchParams.get("download") === "1";
+    const data = fs.readFileSync(filePath);
+    const safeDispositionName = originalName.replace(/["\\\r\n]/g, "_");
+
+    return new NextResponse(data, {
+      status: 200,
+      headers: {
+        "Content-Type": mimeType,
+        "Content-Length": String(data.length),
+        "Content-Disposition": `${forceDownload ? "attachment" : "inline"}; filename="${safeDispositionName}"`,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=3600",
+      },
+    });
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Gagal membaca berkas materi dari penyimpanan server." },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 }

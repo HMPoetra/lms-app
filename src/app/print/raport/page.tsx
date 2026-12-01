@@ -31,6 +31,7 @@ function RaportPrintContent() {
     isStoreHydrated,
     isAuthenticated,
     currentUser,
+    users,
     enrollments,
     modules,
     moduleWeights,
@@ -135,6 +136,9 @@ function RaportPrintContent() {
   const kkm = mod?.passingGrade ?? 75;
   const summaryGrade = getGradeLetterAndPredicate(enrollment.finalGrade);
   const trainerName = getUserName(enrollment.trainerId);
+  const kepalaAdminSigner =
+    users.find((u) => u.role === "kepala_admin" && u.isActive)?.fullName ||
+    "Kepala Admin TC";
   const activeItems =
     moduleEnabledCategories[enrollment.moduleId] ||
     QUIZ_CATEGORIES.filter((cat) => (weights[cat] || 0) > 0);
@@ -438,10 +442,10 @@ function RaportPrintContent() {
             <div className="font-bold text-slate-800">Mengesahkan: Kepala Megavision TC</div>
             <div className="h-14 flex items-center justify-center my-1">
               <div className="font-serif italic text-base text-blue-900 font-bold border-b border-slate-400 px-6 pb-1">
-                Ir. Hendra Wijaya, M.T.
+                {kepalaAdminSigner}
               </div>
             </div>
-            <div className="font-black text-slate-900">Ir. Hendra Wijaya, M.T.</div>
+            <div className="font-black text-slate-900">{kepalaAdminSigner}</div>
           </div>
         </div>
       </div>

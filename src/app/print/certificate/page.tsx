@@ -31,12 +31,20 @@ function CertificatePrintContent() {
     isStoreHydrated,
     isAuthenticated,
     currentUser,
+    users,
     enrollments,
     modules,
     evaluateEnrollmentEligibility,
     getCompanyName,
     getUserName,
   } = useLMS();
+
+  const kepalaAdminSigner = useMemo(
+    () =>
+      users.find((u) => u.role === "kepala_admin" && u.isActive)?.fullName ||
+      "Kepala Admin TC",
+    [users]
+  );
 
   const enrollment = useMemo(() => {
     if (enrollmentIdParam > 0) {
@@ -304,10 +312,10 @@ function CertificatePrintContent() {
             <div>
               <div className="h-14 flex items-center justify-center">
                 <div className="font-serif italic text-base text-blue-900 font-bold border-b border-slate-400 px-4 pb-0.5">
-                  Ir. Hendra Wijaya, M.T.
+                  {kepalaAdminSigner}
                 </div>
               </div>
-              <div className="font-bold text-slate-900 mt-1">Ir. Hendra Wijaya, M.T.</div>
+              <div className="font-bold text-slate-900 mt-1">{kepalaAdminSigner}</div>
               <div className="text-[10px] text-slate-500">Kepala Admin LMS &amp; TC</div>
             </div>
 

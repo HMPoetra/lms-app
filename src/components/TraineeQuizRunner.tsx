@@ -23,13 +23,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useFeedback } from "@/context/FeedbackContext";
 import {
   computeTtsGridLayout,
-  DEFAULT_EXAM_QUESTION_BANK,
   ModuleMaterial,
   ModuleQuizPackage,
+  PUBLIC_DEFAULT_EXAM_QUESTIONS,
   resolveExamPassingGrade,
   useLMS,
   UserTrainingEnrollment,
 } from "@/context/LMSContext";
+import { createScrambledSteps } from "@/components/QuizCardHelpers";
 import { validateSafeUrl } from "@/lib/lms-validation";
 import { MaterialFileDropzone } from "@/components/MaterialFileDropzone";
 import { InAppResourceModal } from "@/components/InAppMaterialViewer";
@@ -57,6 +58,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
   onSubmitted,
 }) => {
   const {
+    currentUser,
     modules,
     mcQuestions,
     essayPrompts,
@@ -154,7 +156,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
       if (modQuestions.length > 0) return modQuestions;
       const anyModMc = mcQuestions.filter((q) => q.moduleId === moduleId);
       if (anyModMc.length > 0) return anyModMc;
-      return DEFAULT_EXAM_QUESTION_BANK;
+      return PUBLIC_DEFAULT_EXAM_QUESTIONS;
     }
     if (!pkg) return [];
     const byPkg = mcQuestions.filter((q) => q.quizPackageId === pkg.id);
@@ -207,9 +209,14 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
 
   useEffect(() => {
     if (!isExamMode && pkg?.category === "Games" && pkgGame) {
-      setShuffledSteps([...(pkgGame.orderedSteps || [])]);
+      const baseSteps = [...(pkgGame.orderedSteps || [])];
+      setShuffledSteps(
+        currentUser.role === "trainee"
+          ? baseSteps
+          : createScrambledSteps(baseSteps)
+      );
     }
-  }, [isExamMode, pkg?.category, pkgGame]);
+  }, [isExamMode, pkg?.category, pkgGame, currentUser.role]);
 
   const beginServerSession = useCallback(async () => {
     if (isAttemptLimitReached || startedServerSessionRef.current) return;

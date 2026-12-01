@@ -336,14 +336,39 @@ export function stripUserSecrets(user: UserAccount): UserAccount {
 /**
  * Produces a role-scoped, IDOR-safe, zero-answer-leak snapshot for client hydration.
  */
+const mcSanitizedCache = new WeakMap<
+  LMSStoreSnapshot["mcQuestions"],
+  LMSStoreSnapshot["mcQuestions"]
+>();
+const essaySanitizedCache = new WeakMap<
+  LMSStoreSnapshot["essayPrompts"],
+  LMSStoreSnapshot["essayPrompts"]
+>();
+const crosswordSanitizedCache = new WeakMap<
+  LMSStoreSnapshot["crosswordClues"],
+  LMSStoreSnapshot["crosswordClues"]
+>();
+const sopSanitizedCache = new WeakMap<
+  LMSStoreSnapshot["sopGames"],
+  LMSStoreSnapshot["sopGames"]
+>();
+
 export function buildScopedSnapshotForSession(
   fullSnap: LMSStoreSnapshot,
   sessionUser: UserAccount
 ): LMSStoreSnapshot {
   const role: UserRole = sessionUser.role;
-  const cleanUsers = fullSnap.users.map(stripUserSecrets);
 
   if (role !== "trainee") {
+    const cleanUsers = fullSnap.users.map(stripUserSecrets);
+    if (role === "trainer") {
+      return {
+        ...fullSnap,
+        users: cleanUsers,
+        reports: [],
+        auditLogs: [],
+      };
+    }
     return {
       ...fullSnap,
       users: cleanUsers,
@@ -355,18 +380,72 @@ export function buildScopedSnapshotForSession(
     (e) => e.traineeId === sessionUser.id
   );
   const ownEnrollmentIds = new Set(ownEnrollments.map((e) => e.id));
+  const ownEnrolledModuleIds = new Set(ownEnrollments.map((e) => e.moduleId));
+  const ownScheduleIds = new Set(
+    ownEnrollments
+      .map((e) => e.scheduleId)
+      .filter((id): id is number => typeof id === "number")
+  );
 
-  const minimalUsers: UserAccount[] = cleanUsers
-    .filter((u) => u.id === sessionUser.id || u.role !== "trainee")
-    .map((u) =>
-      u.id === sessionUser.id
-        ? u
-        : {
-          ...u,
-          email: "",
-          phoneNumber: "",
+  const scopedModules = fullSnap.modules.filter(
+    (m) => m.verificationStatus === "Approved" || ownEnrolledModuleIds.has(m.id)
+  );
+  const visibleModuleIds = new Set(scopedModules.map((m) => m.id));
+
+  const scopedMaterials = fullSnap.materials.filter((mat) =>
+    visibleModuleIds.has(mat.moduleId)
+  );
+
+  const scopedSchedules = fullSnap.schedules
+    .filter(
+      (s) =>
+        s.scheduleStatus !== "Cancelled" &&
+        (ownScheduleIds.has(s.id) ||
+          (s.participantEnrollmentIds || []).some((eid) =>
+            ownEnrollmentIds.has(eid)
+          ))
+    )
+    .map((s) => {
+      const ownParticipantIds = (s.participantEnrollmentIds || []).filter((eid) =>
+        ownEnrollmentIds.has(eid)
+      );
+      const scopedAttMap: typeof s.attendanceMap = {};
+      for (const eid of ownEnrollmentIds) {
+        if (s.attendanceMap?.[eid]) scopedAttMap[eid] = s.attendanceMap[eid];
+      }
+      const scopedAttByDate: NonNullable<typeof s.attendanceByDate> = {};
+      for (const [dt, byEnr] of Object.entries(s.attendanceByDate || {})) {
+        const ownDay: typeof byEnr = {};
+        for (const eid of ownEnrollmentIds) {
+          if (byEnr?.[eid]) ownDay[eid] = byEnr[eid];
         }
-    );
+        if (Object.keys(ownDay).length > 0) scopedAttByDate[dt] = ownDay;
+      }
+      const scopedHistory = (s.attendanceHistory || []).filter((h) =>
+        ownEnrollmentIds.has(h.enrollmentId)
+      );
+      return {
+        ...s,
+        participantEnrollmentIds: ownParticipantIds,
+        attendanceMap: scopedAttMap,
+        attendanceByDate: scopedAttByDate,
+        attendanceHistory: scopedHistory,
+      };
+    });
+
+  // Filter first so bulk external trainees never allocate unnecessary objects
+  const minimalUsers: UserAccount[] = fullSnap.users
+    .filter((u) => u.id === sessionUser.id || u.role !== "trainee")
+    .map((u) => {
+      const stripped = stripUserSecrets(u);
+      return u.id === sessionUser.id
+        ? stripped
+        : {
+            ...stripped,
+            email: "",
+            phoneNumber: "",
+          };
+    });
 
   const sanitizedSubmissions: AssessmentSubmissionRecord[] =
     fullSnap.assessmentSubmissions
@@ -376,32 +455,48 @@ export function buildScopedSnapshotForSession(
       )
       .map((s) => ({
         ...s,
-        // Do not leak internal trainer grading rubric hint on pending_review attempts
-        suggestedScore: s.reviewStatus === "pending_review" ? undefined : s.suggestedScore,
-        answers:
-          s.reviewStatus === "pending_review"
-            ? s.answers?.map((a) => ({ ...a, correctAnswer: undefined }))
-            : s.answers,
+        // Never leak internal rubric hints or correct answer keys to trainees
+        suggestedScore: undefined,
+        answers: s.answers?.map((a) => ({ ...a, correctAnswer: undefined })),
       }));
 
-  const sanitizedMc = fullSnap.mcQuestions.map((q) => ({
-    ...q,
-    correctIndex: -1,
-  }));
+  let sanitizedMc = mcSanitizedCache.get(fullSnap.mcQuestions);
+  if (!sanitizedMc) {
+    sanitizedMc = fullSnap.mcQuestions.map((q) => ({
+      ...q,
+      correctIndex: -1,
+    }));
+    mcSanitizedCache.set(fullSnap.mcQuestions, sanitizedMc);
+  }
 
-  const sanitizedCrossword: CrosswordClueItem[] = fullSnap.crosswordClues.map(
-    (c) => ({
+  let sanitizedEssays = essaySanitizedCache.get(fullSnap.essayPrompts);
+  if (!sanitizedEssays) {
+    sanitizedEssays = fullSnap.essayPrompts.map((e) => ({
+      ...e,
+      rubricKeywords: [],
+    }));
+    essaySanitizedCache.set(fullSnap.essayPrompts, sanitizedEssays);
+  }
+
+  let sanitizedCrossword = crosswordSanitizedCache.get(fullSnap.crosswordClues);
+  if (!sanitizedCrossword) {
+    sanitizedCrossword = fullSnap.crosswordClues.map((c) => ({
       ...c,
       wordLength: (c.word || "").replace(/\s+/g, "").length || c.wordLength || 0,
       word: "",
-    })
-  );
+    }));
+    crosswordSanitizedCache.set(fullSnap.crosswordClues, sanitizedCrossword);
+  }
 
-  const sanitizedSop: SopGameChallenge[] = fullSnap.sopGames.map((g) => ({
-    ...g,
-    orderedSteps: scrambleStepsDeterministically(g.orderedSteps || [], g.id),
-    stepWeights: undefined,
-  }));
+  let sanitizedSop = sopSanitizedCache.get(fullSnap.sopGames);
+  if (!sanitizedSop) {
+    sanitizedSop = fullSnap.sopGames.map((g) => ({
+      ...g,
+      orderedSteps: scrambleStepsDeterministically(g.orderedSteps || [], g.id),
+      stepWeights: undefined,
+    }));
+    sopSanitizedCache.set(fullSnap.sopGames, sanitizedSop);
+  }
 
   const ownNotes = fullSnap.personalNotesByUserMaterial?.[sessionUser.id]
     ? { [sessionUser.id]: fullSnap.personalNotesByUserMaterial[sessionUser.id] }
@@ -410,7 +505,11 @@ export function buildScopedSnapshotForSession(
   return {
     ...fullSnap,
     users: minimalUsers,
+    modules: scopedModules,
+    materials: scopedMaterials,
+    schedules: scopedSchedules,
     mcQuestions: sanitizedMc,
+    essayPrompts: sanitizedEssays,
     crosswordClues: sanitizedCrossword,
     sopGames: sanitizedSop,
     assessmentSubmissions: sanitizedSubmissions,

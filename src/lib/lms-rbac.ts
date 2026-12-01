@@ -94,6 +94,7 @@ export const ROLE_ROUTE_PERMISSIONS: Record<UserRole, string[]> = {
   kepala_admin: [
     "/dashboard",
     "/repository",
+    "/repository/users",
     "/schedule",
     "/modules",
     "/quiz",
@@ -101,7 +102,13 @@ export const ROLE_ROUTE_PERMISSIONS: Record<UserRole, string[]> = {
     "/settings",
     "/trainee-portal",
   ],
-  admin: ["/repository", "/users-data", "/schedule", "/settings"],
+  admin: [
+    "/repository",
+    "/repository/users",
+    "/users-data",
+    "/schedule",
+    "/settings",
+  ],
   trainer: ["/modules", "/quiz", "/schedule", "/users-data"],
   trainee: ["/trainee-portal"],
 };
