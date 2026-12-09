@@ -15,10 +15,16 @@
 }
 
 @layer base {
+  html {
+    font-size: 16px;
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
     background-color: var(--lms-canvas);
     color: var(--lms-ink);
     font-family: var(--font-sans);
+    line-height: 1.55;
     @apply antialiased selection:bg-blue-600 selection:text-white;
   }
 
@@ -28,8 +34,12 @@
     @apply tracking-tight;
   }
 
+  button, a, select, input, textarea {
+    touch-action: manipulation;
+  }
+
   :focus-visible {
-    outline: 2px solid var(--lms-cobalt);
+    outline: 3px solid var(--lms-cobalt);
     outline-offset: 2px;
   }
 }
@@ -107,15 +117,106 @@
   animation: lmsFadeSlideUp 0.2s ease-out both;
 }
 
+@keyframes lmsQuizCardEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(18px, 8px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes lmsQuizOptionEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes lmsQuizCheckPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.14);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes lmsQuizResultPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.94);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.015);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.lms-quiz-card-enter {
+  animation: lmsQuizCardEnter 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lms-quiz-option-enter {
+  animation: lmsQuizOptionEnter 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lms-quiz-check-pop {
+  animation: lmsQuizCheckPop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lms-quiz-result-pop {
+  animation: lmsQuizResultPop 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .lms-indeterminate-bar {
   animation: lmsIndeterminateBar 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 .lms-skeleton {
-  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
-  background-size: 200% 100%;
+  background: #e2e8f0;
   border-radius: 0.5rem;
-  animation: lmsSkeletonWave 1.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.lms-lite) .lms-skeleton {
+    background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+    background-size: 200% 100%;
+    animation: lmsSkeletonWave 1.5s ease-in-out infinite;
+  }
+}
+
+/* Lite Mode (Mode Ringan) for minimum-spec laptops & budget mobile devices:
+   disables animations, expensive backdrop-filters, and scroll smooth lag. */
+html.lms-lite *,
+html.lms-lite *::before,
+html.lms-lite *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  scroll-behavior: auto !important;
+}
+
+html.lms-lite .lms-scroll-rule {
+  display: none !important;
 }
 
 @media print {

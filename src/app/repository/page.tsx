@@ -206,10 +206,10 @@ export default function RepositoryDashboardPage() {
       <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center space-y-3">
         <ShieldAlert className="w-8 h-8 text-rose-500 mx-auto" />
         <h2 className="text-base font-bold text-slate-900">
-          Akses Repository Dibatasi
+          Akses Pusat Data Dibatasi
         </h2>
         <p className="text-xs text-slate-500 max-w-md mx-auto">
-          Menu Repository Data hanya dapat diakses oleh peran Admin Operasional dan Kepala Admin.
+          Menu Pusat Data hanya dapat diakses oleh peran Admin Operasional dan Kepala Admin.
         </p>
         <Link
           href={backHref}
@@ -225,8 +225,8 @@ export default function RepositoryDashboardPage() {
   return (
     <div className="space-y-6">
       <RepositoryShellHeader
-        breadcrumbs={[{ label: "Dashboard Pusat Kendali" }]}
-        title="Dashboard Repository LMS"
+        breadcrumbs={[{ label: "Ringkasan Pusat Data" }]}
+        title="Pusat Data LMS"
         description="Pusat kendali seluruh data LMS Megavision: pantau total record, kelola referensi terstruktur, telusuri relasi antardata, dan cari record lintas kategori secara instan."
         totalCount={metrics.totalRecords}
         countLabel="total data"
@@ -329,7 +329,7 @@ export default function RepositoryDashboardPage() {
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-slate-900">
-            Distribusi Data Berdasarkan Kelompok Repository
+            Distribusi Data Berdasarkan Kategori Pusat Data
           </h2>
           <span className="text-xs text-slate-500">
             Klik kelompok atau sub-kategori untuk membuka halaman pengelolaan khusus
@@ -401,7 +401,7 @@ export default function RepositoryDashboardPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-bold text-slate-900">
-              Pencarian Global Lintas Repository
+              Pencarian Global Pusat Data
             </h2>
             <p className="text-xs text-slate-500">
               Cari record berdasarkan nama, ID/kode, kategori, status, maupun relasi data tanpa berpindah halaman.

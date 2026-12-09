@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     );
   }
   try {
-    revokeSessionTokenFromRequest(request);
+    await revokeSessionTokenFromRequest(request);
   } catch {
     // Do not block cookie clearing if DB unavailable
   }

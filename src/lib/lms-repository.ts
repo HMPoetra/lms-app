@@ -36,7 +36,7 @@ export const REPOSITORY_GROUPS: RepositoryGroupMeta[] = [
   {
     id: "overview",
     href: "/repository",
-    label: "Dashboard Repository",
+    label: "Ringkasan Pusat Data",
     shortLabel: "Ringkasan",
     description:
       "Pusat kendali seluruh data LMS, distribusi kategori, pencarian global, dan item prioritas tindakan.",
@@ -70,7 +70,7 @@ export const REPOSITORY_GROUPS: RepositoryGroupMeta[] = [
     shortLabel: "Kurikulum",
     description:
       "Modul pelatihan, materi pembelajaran, sekolah berjenjang, bobot kategori penilaian, dan lifecycle verifikasi.",
-    requiredPermissions: ["manage_module", "view_dashboard"],
+    requiredPermissions: ["manage_module", "approve_module"],
     accentClass: "text-sky-700 bg-sky-50 border-sky-200",
   },
   {
@@ -80,7 +80,7 @@ export const REPOSITORY_GROUPS: RepositoryGroupMeta[] = [
     shortLabel: "Bank Soal",
     description:
       "Paket quiz, Pilihan Ganda, Esai, Tugas/Studi Kasus, Teka-Teki Silang, Games SOP, dan pemakaian per modul.",
-    requiredPermissions: ["manage_quiz", "view_dashboard"],
+    requiredPermissions: ["manage_quiz", "approve_module"],
     accentClass: "text-orange-700 bg-orange-50 border-orange-200",
   },
   {

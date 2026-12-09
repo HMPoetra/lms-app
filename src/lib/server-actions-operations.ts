@@ -11,9 +11,7 @@ import {
   ManualTranscriptEntry,
   QuizAttemptSession,
   QuizCategory,
-  ReportModuleAccessor,
   TrainingMethod,
-  TrainingReport,
   TrainingSchedule,
   UserAccount,
   UserTrainingEnrollment,
@@ -21,7 +19,6 @@ import {
 import { hasPermission } from "./lms-rbac";
 import {
   checkModulePrerequisites,
-  computeAnalyticsMetrics,
   convertDurationToHours,
   DEFAULT_ZERO_WEIGHTS,
   evaluateCompletionAndCertificate,
@@ -37,10 +34,8 @@ import {
   validateParticipantBatchAssignment,
   validateScheduleProposal,
 } from "./lms-engine";
-import { DEFAULT_EXAM_QUESTION_BANK } from "./server-exam-bank";
 import {
   sanitizePlainText,
-  validateApprovalStatus,
   validateEnrollmentStatusPatch,
   validateSafeUrl,
   validateScheduleInput,
@@ -66,13 +61,15 @@ function toBoundedScore(raw: unknown): number | null {
 function canGradeModuleOrEnrollment(
   actor: UserAccount,
   mod?: { ownerTrainerId?: string; createdBy?: string },
-  enr?: UserTrainingEnrollment
+  enr?: UserTrainingEnrollment,
+  pkg?: { createdBy?: string }
 ): boolean {
   if (actor.role !== "trainer") return true;
   if (enr && enr.trainerId === actor.id) return true;
   if (mod && (mod.ownerTrainerId === actor.id || mod.createdBy === actor.id)) {
     return true;
   }
+  if (pkg && pkg.createdBy === actor.id) return true;
   return false;
 }
 
@@ -851,14 +848,10 @@ export function handleOperationsAction(params: {
       );
       if (questions.length === 0) {
         const anyModMc = snap.mcQuestions.filter((q) => q.moduleId === moduleId);
-        questions = anyModMc.length > 0 ? anyModMc : DEFAULT_EXAM_QUESTION_BANK.map((q) => ({
-          id: q.id,
-          moduleId,
-          question: q.question,
-          options: [q.options[0] || "", q.options[1] || "", q.options[2] || "", q.options[3] || "", q.options[4] || "-"] as [string, string, string, string, string],
-          correctIndex: q.correctIndex,
-          weight: q.weight,
-        }));
+        questions = anyModMc;
+      }
+      if (questions.length === 0) {
+        return fail("Belum ada soal ujian di database Supabase untuk modul/paket ini.");
       }
 
       const rawAnswers = (p.mcAnswers || {}) as Record<string, unknown>;
@@ -985,14 +978,18 @@ export function handleOperationsAction(params: {
         return fail("Anda tidak memiliki izin mencatat nilai evaluasi manual.");
       }
       const sub = (p.submission || p) as Partial<AssessmentSubmissionRecord>;
-      const moduleId = Number(sub.moduleId);
+      const rawModuleId = Number(sub.moduleId ?? 0);
+      const moduleId = Number.isInteger(rawModuleId) && rawModuleId > 0 ? rawModuleId : 0;
+      const quizPkg = sub.quizPackageId
+        ? snap.quizPackages.find((x) => x.id === String(sub.quizPackageId))
+        : undefined;
       const enrollmentId = sub.enrollmentId !== undefined ? Number(sub.enrollmentId) : undefined;
       const category = sub.category as QuizCategory;
-      if (!Number.isInteger(moduleId) || !QUIZ_CATEGORIES.includes(category)) {
+      if (!Number.isInteger(rawModuleId) || rawModuleId < 0 || !QUIZ_CATEGORIES.includes(category)) {
         return fail("Data modul atau kategori penilaian tidak valid.");
       }
-      const mod = snap.modules.find((m) => m.id === moduleId);
-      if (!mod) return fail("Modul tidak ditemukan.");
+      const mod = moduleId > 0 ? snap.modules.find((m) => m.id === moduleId) : undefined;
+      if (moduleId > 0 && !mod) return fail("Modul tidak ditemukan.");
       const targetEnr =
         enrollmentId !== undefined
           ? snap.enrollments.find((e) => e.id === enrollmentId)
@@ -1000,11 +997,15 @@ export function handleOperationsAction(params: {
       if (enrollmentId !== undefined && !targetEnr) {
         return fail("Enrollment peserta tidak ditemukan.");
       }
+      if (targetEnr && moduleId === 0) {
+        return fail("Enrollment tidak dapat dikaitkan pada kuis mandiri tanpa modul.");
+      }
       if (targetEnr && targetEnr.moduleId !== moduleId) {
         return fail("Enrollment tidak sesuai dengan modul evaluasi.");
       }
-      if (!canGradeModuleOrEnrollment(actor, mod, targetEnr)) {
-        return fail("Trainer hanya dapat mencatat nilai untuk modul atau peserta binaan sendiri.");
+      const allowedStandalone = moduleId === 0 && !quizPkg && hasPermission(actor.role, "manage_quiz");
+      if (!allowedStandalone && !canGradeModuleOrEnrollment(actor, mod, targetEnr, quizPkg)) {
+        return fail("Trainer hanya dapat mencatat nilai untuk paket evaluasi, modul, atau peserta binaan sendiri.");
       }
       const parsedScore = toBoundedScore(sub.score ?? 0);
       if (parsedScore === null) {
@@ -1045,7 +1046,7 @@ export function handleOperationsAction(params: {
         assessmentSubmissions: [entry, ...snap.assessmentSubmissions],
       };
 
-      if (enrollmentId !== undefined && targetEnr) {
+      if (enrollmentId !== undefined && targetEnr && mod) {
         const examMat = entry.isExam
           ? snap.materials.find(
               (m) =>
@@ -1104,13 +1105,16 @@ export function handleOperationsAction(params: {
       const submissionId = Number(p.submissionId);
       const target = snap.assessmentSubmissions.find((s) => s.id === submissionId);
       if (!target) return fail("Riwayat pengumpulan tidak ditemukan.");
-      const mod = snap.modules.find((m) => m.id === target.moduleId);
+      const mod = target.moduleId > 0 ? snap.modules.find((m) => m.id === target.moduleId) : undefined;
+      const targetPkg = target.quizPackageId
+        ? snap.quizPackages.find((x) => x.id === target.quizPackageId)
+        : undefined;
       const linkedEnr =
         target.enrollmentId !== undefined
           ? snap.enrollments.find((e) => e.id === target.enrollmentId)
           : undefined;
-      if (!canGradeModuleOrEnrollment(actor, mod, linkedEnr)) {
-        return fail("Trainer hanya dapat mengoreksi submission modul atau peserta binaan sendiri.");
+      if (!canGradeModuleOrEnrollment(actor, mod, linkedEnr, targetPkg)) {
+        return fail("Trainer hanya dapat mengoreksi submission paket evaluasi, modul, atau peserta binaan sendiri.");
       }
       const parsedNewScore = toBoundedScore(p.newScore);
       if (parsedNewScore === null) {
@@ -1212,13 +1216,16 @@ export function handleOperationsAction(params: {
       const submissionId = Number(p.submissionId);
       const target = snap.assessmentSubmissions.find((s) => s.id === submissionId);
       if (!target) return fail("Riwayat pengumpulan tidak ditemukan.");
-      const mod = snap.modules.find((m) => m.id === target.moduleId);
+      const mod = target.moduleId > 0 ? snap.modules.find((m) => m.id === target.moduleId) : undefined;
+      const targetPkg = target.quizPackageId
+        ? snap.quizPackages.find((x) => x.id === target.quizPackageId)
+        : undefined;
       const linkedEnr =
         target.enrollmentId !== undefined
           ? snap.enrollments.find((e) => e.id === target.enrollmentId)
           : undefined;
-      if (!canGradeModuleOrEnrollment(actor, mod, linkedEnr)) {
-        return fail("Trainer hanya dapat menghapus submission modul atau peserta binaan sendiri.");
+      if (!canGradeModuleOrEnrollment(actor, mod, linkedEnr, targetPkg)) {
+        return fail("Trainer hanya dapat menghapus submission paket evaluasi, modul, atau peserta binaan sendiri.");
       }
 
       let nextSnap: LMSStoreSnapshot = {
@@ -1280,6 +1287,45 @@ export function handleOperationsAction(params: {
         auditLogs: audit(nextSnap, "DELETE_SUBMISSION", "assessment_submissions", { id: submissionId, category: target.category, score: target.score }, {}, String(submissionId)),
       };
       return { ok: true, nextSnap };
+    }
+
+    case "DELETE_SUBMISSIONS_BULK": {
+      if (
+        !hasPermission(actor.role, "grade_manual") &&
+        !hasPermission(actor.role, "manage_quiz")
+      ) {
+        return fail("Izin menghapus riwayat pengumpulan ditolak.");
+      }
+      const rawIds = Array.isArray(p.submissionIds) ? p.submissionIds : [];
+      const ids = Array.from(
+        new Set(
+          rawIds
+            .map((v) => Number(v))
+            .filter((n) => Number.isInteger(n) && n > 0)
+        )
+      ).slice(0, 2000);
+      if (ids.length === 0) return fail("Tidak ada data nilai yang dipilih untuk dihapus.");
+
+      let workingSnap = snap;
+      let deletedCount = 0;
+      for (const id of ids) {
+        const single = handleOperationsAction({
+          action: "DELETE_SUBMISSION",
+          payload: { submissionId: id },
+          snap: workingSnap,
+          actor,
+          allocateCertSeq,
+        });
+        if (!single || !single.ok) {
+          return fail(
+            single?.error ||
+              `Gagal menghapus data nilai #${id}. Tidak ada data yang dihapus.`
+          );
+        }
+        workingSnap = single.nextSnap || workingSnap;
+        deletedCount += 1;
+      }
+      return { ok: true, nextSnap: workingSnap, data: { deletedCount } };
     }
 
     case "UPDATE_ENROLLMENT_QUIZ_SCORE": {
@@ -2872,241 +2918,12 @@ export function handleOperationsAction(params: {
       return { ok: true, nextSnap };
     }
 
-    /* ------------------- TRAINING REPORTS & WEEKLY TC ------------------- */
-    case "ADD_REPORT": {
-      if (!hasPermission(actor.role, "manage_reports")) {
-        return fail("Izin membuat laporan pelatihan ditolak.");
-      }
-      const r = (p.report || {}) as Partial<TrainingReport>;
-      const title = sanitizePlainText(r.reportTitle, 200);
-      if (!title) return fail("Judul laporan wajib diisi.");
-      const safeUrls: string[] = [];
-      for (const rawUrl of r.documentationUrls || []) {
-        const res = validateSafeUrl(String(rawUrl || ""));
-        if (!res.ok) return fail(`URL dokumentasi tidak valid: ${res.error}`);
-        safeUrls.push(res.data!);
-      }
-      const nextId = snap.reports.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
-      const created: TrainingReport = {
-        id: nextId,
-        reportTitle: title,
-        reportDate: sanitizePlainText(r.reportDate || formatDateTimeNow().slice(0, 10), 20),
-        method: (["Online", "Offline", "Hybrid"].includes(String(r.method))
-          ? r.method
-          : "Offline") as TrainingMethod,
-        placementId: Number(r.placementId || 1),
-        jobPositionId: Number(r.jobPositionId || 1),
-        totalParticipants: Math.max(0, Number(r.totalParticipants || 0)),
-        totalHours: Math.max(0, Number(r.totalHours || 0)),
-        totalMaterials: Math.max(0, Number(r.totalMaterials || 0)),
-        remarks: sanitizePlainText(r.remarks || "", 1200),
-        isWeeklyTcReport: Boolean(r.isWeeklyTcReport),
-        documentationUrls: safeUrls,
-        verificationStatus: "Pending Verification",
-        createdBy: actor.id,
-        createdAt: formatDateTimeNow().slice(0, 10),
-        moduleId: r.moduleId ? Number(r.moduleId) : undefined,
-        moduleCode: r.moduleCode ? sanitizePlainText(r.moduleCode, 40) : undefined,
-        moduleTitle: r.moduleTitle ? sanitizePlainText(r.moduleTitle, 180) : undefined,
-        scheduleId: r.scheduleId ? Number(r.scheduleId) : undefined,
-        batchCode: r.batchCode ? sanitizePlainText(r.batchCode, 64) : undefined,
-        attendanceRate: r.attendanceRate !== undefined ? Number(r.attendanceRate) : undefined,
-        passRate: r.passRate !== undefined ? Number(r.passRate) : undefined,
-        accessedParticipants: r.accessedParticipants,
-      };
-      let nextSnap: LMSStoreSnapshot = {
-        ...snap,
-        reports: [created, ...snap.reports],
-      };
-      nextSnap = {
-        ...nextSnap,
-        auditLogs: audit(nextSnap, "ADD_REPORT", "training_reports", {}, { id: nextId, title }, String(nextId)),
-      };
-      return { ok: true, data: created, nextSnap };
-    }
-
-    case "VERIFY_REPORT": {
-      if (!hasPermission(actor.role, "approve_report")) {
-        return fail("Hanya Kepala Admin yang berwenang memverifikasi laporan.");
-      }
-      const reportId = Number(p.reportId);
-      const statusCheck = validateApprovalStatus(p.status);
-      if (!statusCheck.ok) return fail(statusCheck.error || "Status tidak valid.");
-      const target = snap.reports.find((r) => r.id === reportId);
-      if (!target) return fail("Laporan tidak ditemukan.");
-      const note = sanitizePlainText(p.note, 500);
-      if (statusCheck.data === "Rejected" && note.length < 5) {
-        return fail("Catatan alasan penolakan laporan minimal 5 karakter wajib diisi.");
-      }
-
-      let nextSnap: LMSStoreSnapshot = {
-        ...snap,
-        reports: snap.reports.map((r) =>
-          r.id === reportId
-            ? {
-              ...r,
-              verificationStatus: statusCheck.data!,
-              verifiedBy: actor.fullName,
-              verifiedAt: formatDateTimeNow().slice(0, 10),
-              revisionNote: note || undefined,
-            }
-            : r
-        ),
-      };
-      nextSnap = {
-        ...nextSnap,
-        auditLogs: audit(nextSnap, "VERIFY_REPORT", "training_reports", { status: target.verificationStatus }, { status: statusCheck.data, note }, String(reportId), note || undefined),
-      };
-      return { ok: true, nextSnap };
-    }
-
-    case "DELETE_REPORT": {
-      if (!hasPermission(actor.role, "manage_reports")) {
-        return fail("Izin menghapus laporan ditolak.");
-      }
-      const reportId = Number(p.reportId);
-      const target = snap.reports.find((r) => r.id === reportId);
-      if (!target) return fail("Laporan tidak ditemukan.");
-      if (
-        target.verificationStatus === "Approved" &&
-        !hasPermission(actor.role, "delete_approved_report")
-      ) {
-        return fail("Laporan berstatus Approved hanya dapat dihapus oleh Kepala Admin.");
-      }
-      let nextSnap: LMSStoreSnapshot = {
-        ...snap,
-        reports: snap.reports.filter((r) => r.id !== reportId),
-      };
-      nextSnap = {
-        ...nextSnap,
-        auditLogs: audit(nextSnap, "DELETE_REPORT", "training_reports", { id: reportId, reportTitle: target.reportTitle }, {}, String(reportId)),
-      };
-      return { ok: true, nextSnap };
-    }
-
+    /* ------------------- LEGACY TRAINING REPORTS (DISABLED) ------------------- */
+    case "ADD_REPORT":
+    case "VERIFY_REPORT":
+    case "DELETE_REPORT":
     case "GENERATE_REPORTS_FROM_USER_DATA": {
-      if (!hasPermission(actor.role, "manage_reports")) {
-        return fail("Izin men-generate laporan operasional ditolak.");
-      }
-      const activeEnrs = snap.enrollments.filter((e) => e.status !== "Cancelled");
-      const groups = new Map<string, UserTrainingEnrollment[]>();
-      for (const e of activeEnrs) {
-        const key = `${e.moduleId}::${e.scheduleId || 0}::${e.method}::${e.placementId}::${e.jobPositionId}`;
-        const list = groups.get(key) || [];
-        list.push(e);
-        groups.set(key, list);
-      }
-
-      let maxId = snap.reports.reduce((mx, r) => Math.max(mx, r.id), 0);
-      let nextReports = [...snap.reports];
-      let addedCount = 0;
-      let updatedCount = 0;
-
-      for (const list of groups.values()) {
-        const sample = list[0];
-        const mod = snap.modules.find((m) => m.id === sample.moduleId);
-        if (!mod) continue;
-        const sched = sample.scheduleId
-          ? snap.schedules.find((s) => s.id === sample.scheduleId)
-          : undefined;
-        const placement = snap.placements.find((pl) => pl.id === sample.placementId);
-        const pos = snap.jobPositions.find((jp) => jp.id === sample.jobPositionId);
-        const matCount = snap.materials.filter((m) => m.moduleId === mod.id).length;
-
-        const accessors: ReportModuleAccessor[] = list.map((enr) => {
-          const att = sched?.attendanceMap?.[enr.id]?.status;
-          const enrSubs = snap.assessmentSubmissions.filter(
-            (s) => s.enrollmentId === enr.id && s.moduleId === mod.id
-          );
-          const hasMats = (enr.completedMaterialIds || []).length > 0;
-          const hasQuiz = enrSubs.length > 0;
-          return {
-            key: `enr-${enr.id}`,
-            name: enr.fullName,
-            unit: placement?.placementName || "Operasional",
-            positionName: pos?.positionName || "-",
-            source:
-              hasMats && hasQuiz
-                ? "Terdaftar & Evaluasi"
-                : hasQuiz
-                  ? "Quiz / Evaluasi"
-                  : "Terdaftar & Materi",
-            status: enr.status,
-            hours: enr.hours,
-            score: enr.finalGrade,
-            attendanceStatus: att,
-            enrollmentId: enr.id,
-            accessedCategories: Array.from(new Set(enrSubs.map((s) => s.category))),
-          };
-        });
-
-        const metrics = computeAnalyticsMetrics({
-          enrollments: list,
-          schedules: sched ? [sched] : [],
-          modules: [mod],
-        });
-        const totalHours = list.reduce((s, e) => s + Number(e.hours || 0), 0);
-        const existingIdx = nextReports.findIndex(
-          (r) =>
-            !r.isWeeklyTcReport &&
-            r.moduleId === mod.id &&
-            (r.scheduleId || 0) === (sched?.id || 0) &&
-            r.method === sample.method &&
-            r.placementId === sample.placementId &&
-            r.jobPositionId === sample.jobPositionId
-        );
-
-        if (existingIdx >= 0) {
-          const prev = nextReports[existingIdx];
-          if (prev.verificationStatus === "Pending Verification") {
-            nextReports[existingIdx] = {
-              ...prev,
-              totalParticipants: list.length,
-              totalHours,
-              totalMaterials: matCount,
-              attendanceRate: metrics.attendanceRate,
-              passRate: metrics.passRate,
-              accessedParticipants: accessors,
-            };
-            updatedCount += 1;
-          }
-        } else {
-          maxId += 1;
-          addedCount += 1;
-          nextReports.unshift({
-            id: maxId,
-            reportTitle: `Laporan ${mod.moduleCode} (${placement?.placementName || "Wilayah"} - ${pos?.positionName || "Jabatan"})`,
-            reportDate: formatDateTimeNow().slice(0, 10),
-            method: sample.method,
-            placementId: sample.placementId,
-            jobPositionId: sample.jobPositionId,
-            totalParticipants: list.length,
-            totalHours,
-            totalMaterials: matCount,
-            remarks: `Laporan otomatis tersinkron dari ${list.length} enrollment aktif (${mod.moduleTitle}).`,
-            isWeeklyTcReport: false,
-            documentationUrls: [],
-            verificationStatus: "Pending Verification",
-            createdBy: actor.id,
-            createdAt: formatDateTimeNow().slice(0, 10),
-            moduleId: mod.id,
-            moduleCode: mod.moduleCode,
-            moduleTitle: mod.moduleTitle,
-            scheduleId: sched?.id,
-            batchCode: sched?.batchCode,
-            attendanceRate: metrics.attendanceRate,
-            passRate: metrics.passRate,
-            accessedParticipants: accessors,
-          });
-        }
-      }
-
-      let nextSnap: LMSStoreSnapshot = { ...snap, reports: nextReports };
-      nextSnap = {
-        ...nextSnap,
-        auditLogs: audit(nextSnap, "GENERATE_REPORTS", "training_reports", {}, { addedCount, updatedCount }),
-      };
-      return { ok: true, data: { addedCount, updatedCount }, nextSnap };
+      return fail("Fitur Laporan & Weekly TC telah dinonaktifkan dan dihapus dari database.");
     }
 
     default:

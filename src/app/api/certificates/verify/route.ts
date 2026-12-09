@@ -63,7 +63,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const snapshot = getFullServerSnapshot();
+    const snapshot = await getFullServerSnapshot();
     const matched = snapshot.enrollments.find(
       (e) =>
         e.certificateNumber &&
@@ -77,7 +77,7 @@ export async function GET(request: Request) {
         status: "not_found",
         serial,
         message: `Nomor seri sertifikat "${serial}" tidak ditemukan dalam registri resmi MEGAVISION LMS.`,
-        verificationSource: "server_sqlite",
+        verificationSource: "supabase",
       };
       const { etag } = serverCache.set(cacheKey, payload, 5000);
       return NextResponse.json(payload, { status: 404, headers: { ETag: etag } });
@@ -123,7 +123,7 @@ export async function GET(request: Request) {
         certificateRevokedAt: matched.certificateRevokedAt,
         certificateRevokedReason: matched.certificateRevokedReason,
       },
-      verificationSource: "server_sqlite",
+      verificationSource: "supabase",
     };
 
     const { etag } = serverCache.set(cacheKey, payload, 5000);

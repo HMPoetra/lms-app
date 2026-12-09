@@ -1,44 +1,67 @@
 "use client";
 
-import React from "react";
-import {
-  motion,
-  MotionConfig,
-  useScroll,
-  useSpring,
-  type HTMLMotionProps,
-} from "framer-motion";
-
-const EDITORIAL_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
+import React, { useEffect, useRef } from "react";
 
 export function MotionProvider({ children }: { children: React.ReactNode }) {
-  return <MotionConfig reducedMotion="user">{children}</MotionConfig>;
+  return <>{children}</>;
 }
 
 /**
- * Scroll-driven top hairline indicator for long editorial & learning views.
- * Uses GPU-composited scaleX only so layout/paint are untouched.
+ * Lightweight passive scroll progress bar using direct DOM transform (0 React re-renders, 0 kB animation runtime).
+ * Automatically pauses updates when Lite Mode (`html.lms-lite`) or `prefers-reduced-motion` is active.
  */
 export function ScrollProgressRule({ className = "" }: { className?: string }) {
-  const { scrollYProgress } = useScroll();
-  const scaleX = useSpring(scrollYProgress, {
-    stiffness: 240,
-    damping: 32,
-    restDelta: 0.001,
-  });
+  const barRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el || typeof window === "undefined") return;
+
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    if (reduced) {
+      el.style.transform = "scaleX(0)";
+      return;
+    }
+
+    let rafId: number | null = null;
+    const update = () => {
+      rafId = null;
+      if (document.documentElement.classList.contains("lms-lite")) {
+        el.style.transform = "scaleX(0)";
+        return;
+      }
+      const doc = document.documentElement;
+      const maxScroll = doc.scrollHeight - doc.clientHeight;
+      const ratio = maxScroll > 20 ? Math.min(1, Math.max(0, window.scrollY / maxScroll)) : 0;
+      el.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    };
+
+    const onScroll = () => {
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(update);
+      }
+    };
+
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, []);
 
   return (
-    <motion.div
+    <div
+      ref={barRef}
       aria-hidden="true"
-      style={{ scaleX, transformOrigin: "0% 50%" }}
-      className={`fixed top-0 left-0 right-0 h-[2px] bg-blue-600 z-[115] pointer-events-none ${className}`}
+      style={{ transform: "scaleX(0)", transformOrigin: "0% 50%" }}
+      className={`lms-scroll-rule fixed top-0 left-0 right-0 h-[2px] bg-blue-600 z-[115] pointer-events-none will-change-transform ${className}`}
     />
   );
 }
 
-/**
- * Subtle page-enter container: never leaves SSR HTML at opacity 0 so content is always visible.
- */
 export function PageTransitionFrame({
   children,
   routeKey,
@@ -49,67 +72,32 @@ export function PageTransitionFrame({
   className?: string;
 }) {
   return (
-    <motion.div
-      key={routeKey}
-      initial={false}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.22, ease: EDITORIAL_EASE }}
-      className={className}
-    >
+    <div key={routeKey} className={`lms-page-enter ${className}`.trim()}>
       {children}
-    </motion.div>
+    </div>
   );
 }
 
-/**
- * Editorial section wrapper: stays visible immediately without viewport-visibility stalls.
- */
 export function RevealSection({
   children,
-  delay = 0,
   className = "",
 }: {
   children: React.ReactNode;
   delay?: number;
   className?: string;
 }) {
-  return (
-    <motion.section
-      initial={false}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, delay, ease: EDITORIAL_EASE }}
-      className={className}
-    >
-      {children}
-    </motion.section>
-  );
+  return <section className={`lms-page-enter ${className}`.trim()}>{children}</section>;
 }
 
 export function StaggerContainer({
   children,
   className = "",
-  stagger = 0.04,
 }: {
   children: React.ReactNode;
   className?: string;
   stagger?: number;
 }) {
-  return (
-    <motion.div
-      initial={false}
-      animate="visible"
-      variants={{
-        visible: {
-          transition: {
-            staggerChildren: stagger,
-          },
-        },
-      }}
-      className={className}
-    >
-      {children}
-    </motion.div>
-  );
+  return <div className={className}>{children}</div>;
 }
 
 export function StaggerItem({
@@ -119,39 +107,24 @@ export function StaggerItem({
   children: React.ReactNode;
   className?: string;
 }) {
-  return (
-    <motion.div
-      initial={false}
-      variants={{
-        visible: {
-          opacity: 1,
-          y: 0,
-          transition: { duration: 0.22, ease: EDITORIAL_EASE },
-        },
-      }}
-      className={className}
-    >
-      {children}
-    </motion.div>
-  );
+  return <div className={className}>{children}</div>;
 }
 
 export function TactileButton({
   children,
   className = "",
   disabled,
+  type = "button",
   ...rest
-}: HTMLMotionProps<"button">) {
+}: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
-    <motion.button
-      whileHover={disabled ? undefined : { y: -1 }}
-      whileTap={disabled ? undefined : { y: 1, scale: 0.99 }}
-      transition={{ duration: 0.12, ease: "easeOut" }}
+    <button
+      type={type}
       disabled={disabled}
-      className={className}
+      className={`transition-transform duration-100 active:scale-[0.99] ${className}`.trim()}
       {...rest}
     >
       {children}
-    </motion.button>
+    </button>
   );
 }

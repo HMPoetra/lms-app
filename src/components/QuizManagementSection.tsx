@@ -20,6 +20,8 @@ import {
   Layers,
   Link2,
   Plus,
+  QrCode,
+  Radio,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -44,6 +46,9 @@ import {
   TrainerSubmissionInboxPanel,
 } from "@/components/QuizCardHelpers";
 import { InAppResourceModal } from "@/components/InAppMaterialViewer";
+import { QuizShareModal } from "@/components/QuizShareModal";
+import { QuizAttemptLimitField } from "@/components/QuizAttemptLimitField";
+import { deriveQuizShareCode } from "@/lib/lms-engine";
 
 export interface QuizManagementSectionProps {
   initialModuleId?: number;
@@ -84,9 +89,9 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
     initialTab
   );
 
-  // Module & Quiz filters
+  // Module & Quiz filters (-1 = Semua Paket Quiz, 0 = Quiz Mandiri Tanpa Modul, >0 = Modul spesifik)
   const [selectedModuleId, setSelectedModuleId] = useState<number>(
-    initialModuleId || modules[0]?.id || 1
+    initialModuleId && initialModuleId > 0 ? initialModuleId : -1
   );
   const [selectedQuizFilterId, setSelectedQuizFilterId] = useState<string>(
     initialQuizId || "ALL"
@@ -122,6 +127,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
 
   // Link Existing Quiz Modal & Edit Modules Modal
   const [isLinkExistingModalOpen, setIsLinkExistingModalOpen] = useState(false);
+  const [shareModalPkg, setShareModalPkg] = useState<ModuleQuizPackage | null>(null);
   const [selectedExistingIdsToLink, setSelectedExistingIdsToLink] = useState<
     string[]
   >([]);
@@ -131,28 +137,34 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
   const [draftEditTitle, setDraftEditTitle] = useState("");
   const [draftEditMinutes, setDraftEditMinutes] = useState<number>(25);
   const [draftEditKkm, setDraftEditKkm] = useState<number>(75);
+  const [draftEditAttemptLimit, setDraftEditAttemptLimit] = useState<number>(0);
   const hasAppliedUrlParamsRef = useRef(false);
 
-  // Sync initial module if modules load late
+  // Sync initial module if explicitly provided via prop
   useEffect(() => {
-    if (initialModuleId && modules.some((m) => m.id === initialModuleId)) {
+    if (initialModuleId && initialModuleId > 0 && modules.some((m) => m.id === initialModuleId)) {
       setSelectedModuleId(initialModuleId);
-    } else if (!selectedModuleId && modules.length > 0) {
-      setSelectedModuleId(modules[0].id);
+    } else if (selectedModuleId > 0 && modules.length > 0 && !modules.some((m) => m.id === selectedModuleId)) {
+      setSelectedModuleId(-1);
     }
   }, [initialModuleId, modules, selectedModuleId]);
 
-  // Read URL search params once when catalog hydrates so user tab/module changes aren't reset
+  // Read URL search params once so user tab/module changes aren't reset
   useEffect(() => {
     if (hasAppliedUrlParamsRef.current || typeof window === "undefined") return;
-    if (modules.length === 0) return;
+    if (modules.length === 0 && quizPackages.length === 0) return;
     hasAppliedUrlParamsRef.current = true;
     const params = new URLSearchParams(window.location.search);
-    const modParam = Number(params.get("moduleId"));
+    const rawModParam = params.get("moduleId");
+    const modParam = rawModParam !== null ? Number(rawModParam) : NaN;
     const quizParam = params.get("quizId");
     const tabParam = params.get("tab") || params.get("subtab");
 
-    if (modParam && modules.some((m) => m.id === modParam)) {
+    if (rawModParam === "0") {
+      setSelectedModuleId(0);
+    } else if (rawModParam === "-1") {
+      setSelectedModuleId(-1);
+    } else if (modParam > 0 && modules.some((m) => m.id === modParam)) {
       setSelectedModuleId(modParam);
     }
     if (quizParam && quizPackages.some((q) => q.id === quizParam)) {
@@ -168,23 +180,34 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
 
   // Current active module
   const selectedModule = useMemo(
-    () => modules.find((m) => m.id === selectedModuleId),
+    () => (selectedModuleId > 0 ? modules.find((m) => m.id === selectedModuleId) : undefined),
     [modules, selectedModuleId]
   );
 
-  // Packages linked to the active module
+  // Standalone quiz packages count (no linked module)
+  const standaloneQuizCount = useMemo(
+    () =>
+      quizPackages.filter(
+        (p) => (p.linkedModuleIds?.filter((id) => id > 0).length || 0) === 0 && p.moduleId <= 0
+      ).length,
+    [quizPackages]
+  );
+
+  // Packages linked to the active module (or all / standalone)
   const moduleQuizPackages = useMemo(
     () => getQuizPackagesForModule(selectedModuleId),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [quizPackages, selectedModuleId]
   );
 
-  // Unlinked packages (can be linked to this module)
+  // Unlinked packages (can be linked to this specific module)
   const unlinkedQuizPackages = useMemo(
     () =>
-      quizPackages.filter(
-        (pkg) => !pkg.linkedModuleIds.includes(selectedModuleId)
-      ),
+      selectedModuleId > 0
+        ? quizPackages.filter(
+            (pkg) => !pkg.linkedModuleIds.includes(selectedModuleId)
+          )
+        : [],
     [quizPackages, selectedModuleId]
   );
 
@@ -232,35 +255,35 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
       return mcQuestions.filter((q) =>
         q.quizPackageId
           ? q.quizPackageId === pkg.id
-          : q.moduleId === pkg.moduleId
+          : pkg.moduleId > 0 && q.moduleId === pkg.moduleId
       ).length;
     }
     if (pkg.category === "Esay") {
       return essayPrompts.filter((p) =>
         p.quizPackageId
           ? p.quizPackageId === pkg.id
-          : p.moduleId === pkg.moduleId
+          : pkg.moduleId > 0 && p.moduleId === pkg.moduleId
       ).length;
     }
     if (pkg.category === "Tugas") {
       return caseTasks.filter((t) =>
         t.quizPackageId
           ? t.quizPackageId === pkg.id
-          : t.moduleId === pkg.moduleId
+          : pkg.moduleId > 0 && t.moduleId === pkg.moduleId
       ).length;
     }
     if (pkg.category === "Teka Teki Silang") {
       return crosswordClues.filter((c) =>
         c.quizPackageId
           ? c.quizPackageId === pkg.id
-          : c.moduleId === pkg.moduleId
+          : pkg.moduleId > 0 && c.moduleId === pkg.moduleId
       ).length;
     }
     if (pkg.category === "Games") {
       const g = sopGames.find((game) =>
         game.quizPackageId
           ? game.quizPackageId === pkg.id
-          : game.moduleId === pkg.moduleId
+          : pkg.moduleId > 0 && game.moduleId === pkg.moduleId
       );
       return g ? g.orderedSteps.length : 0;
     }
@@ -274,7 +297,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
         s.category === pkg.category &&
         (s.quizPackageId
           ? s.quizPackageId === pkg.id
-          : s.moduleId === pkg.moduleId)
+          : pkg.moduleId > 0 && s.moduleId === pkg.moduleId)
     );
   };
 
@@ -645,26 +668,34 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
     setDraftEditTitle(pkg.title);
     setDraftEditMinutes(pkg.estimatedMinutes);
     setDraftEditKkm(pkg.passingGrade);
+    setDraftEditAttemptLimit(pkg.attemptLimit || 0);
   };
 
   const handleSaveEditedModules = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingModulesPkg || draftLinkedModIds.length === 0) return;
+    if (!editingModulesPkg) return;
+    const cleanLinked = draftLinkedModIds.filter(
+      (id) => id > 0 && modules.some((m) => m.id === id)
+    );
 
     const res = await updateQuizPackageModules(
       editingModulesPkg.id,
-      draftLinkedModIds,
+      cleanLinked,
       {
         title: draftEditTitle.trim() || editingModulesPkg.title,
         estimatedMinutes: Math.max(5, Number(draftEditMinutes) || 25),
         passingGrade: Math.min(100, Math.max(1, Number(draftEditKkm) || 75)),
+        attemptLimit: Math.max(0, Math.floor(Number(draftEditAttemptLimit) || 0)),
       }
     );
 
     if (res.ok) {
       notify({
         type: "success",
-        message: `Pengaturan modul terkait untuk "${draftEditTitle.trim() || editingModulesPkg.title}" berhasil diperbarui.`,
+        message:
+          cleanLinked.length === 0
+            ? `Quiz "${draftEditTitle.trim() || editingModulesPkg.title}" kini berstatus Mandiri (Tanpa Modul).`
+            : `Pengaturan modul terkait untuk "${draftEditTitle.trim() || editingModulesPkg.title}" berhasil diperbarui.`,
       });
       setEditingModulesPkg(null);
     } else if (res.error) {
@@ -674,7 +705,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
 
   const handleConfirmLinkExisting = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (selectedExistingIdsToLink.length === 0) return;
+    if (selectedModuleId <= 0 || selectedExistingIdsToLink.length === 0) return;
 
     let linkedCount = 0;
     let firstError: string | undefined;
@@ -708,7 +739,10 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
   };
 
   const handleDeletePackage = async (pkg: ModuleQuizPackage) => {
-    const isLinkedToMultiple = pkg.linkedModuleIds.length > 1;
+    const isLinkedToMultiple =
+      selectedModuleId > 0 &&
+      pkg.linkedModuleIds.length > 1 &&
+      pkg.linkedModuleIds.includes(selectedModuleId);
     const ok = await confirm({
       title: isLinkedToMultiple
         ? `Lepas Quiz "${pkg.title}" dari modul ini?`
@@ -825,7 +859,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
             </button>
 
             <Link
-              href={`/quiz/create?moduleId=${selectedModuleId}`}
+              href={selectedModuleId > 0 ? `/quiz/create?moduleId=${selectedModuleId}` : "/quiz/create"}
               className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition"
             >
               <Plus className="w-3.5 h-3.5 text-emerald-400" />
@@ -854,6 +888,12 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
               }}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-600"
             >
+              <option value={-1}>
+                Semua Paket Quiz ({quizPackages.length} Paket)
+              </option>
+              <option value={0}>
+                Quiz Mandiri — Tanpa Modul ({standaloneQuizCount} Paket)
+              </option>
               {modules.map((m) => (
                 <option key={m.id} value={m.id}>
                   [{m.moduleCode}] {m.moduleTitle} (KKM: {m.passingGrade}%)
@@ -864,30 +904,34 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
 
           <div className="md:col-span-6 lg:col-span-5 flex flex-wrap items-center justify-between md:justify-end gap-2.5">
             <span className="text-xs text-slate-500">
-              Terhubung:{" "}
+              {selectedModuleId > 0 ? "Terhubung:" : "Ditampilkan:"}{" "}
               <strong className="text-purple-700 font-bold">
                 {moduleQuizPackages.length} Quiz
               </strong>
             </span>
-            <button
-              type="button"
-              disabled={unlinkedQuizPackages.length === 0}
-              onClick={() => {
-                setSelectedExistingIdsToLink([]);
-                setIsLinkExistingModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-purple-50 border border-slate-200 hover:border-purple-300 disabled:opacity-40 text-slate-700 text-xs font-bold transition"
-            >
-              <Link2 className="w-3 h-3 text-purple-600" />
-              <span>Kaitkan Quiz Lain ({unlinkedQuizPackages.length})</span>
-            </button>
-            <Link
-              href={`/modules/${selectedModuleId}`}
-              className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline"
-              title="Buka silabus lengkap modul ini"
-            >
-              <span>Silabus Modul →</span>
-            </Link>
+            {selectedModuleId > 0 && selectedModule && (
+              <>
+                <button
+                  type="button"
+                  disabled={unlinkedQuizPackages.length === 0}
+                  onClick={() => {
+                    setSelectedExistingIdsToLink([]);
+                    setIsLinkExistingModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-purple-50 border border-slate-200 hover:border-purple-300 disabled:opacity-40 text-slate-700 text-xs font-bold transition"
+                >
+                  <Link2 className="w-3 h-3 text-purple-600" />
+                  <span>Kaitkan Quiz Lain ({unlinkedQuizPackages.length})</span>
+                </button>
+                <Link
+                  href={`/modules/${selectedModuleId}`}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline"
+                  title="Buka silabus lengkap modul ini"
+                >
+                  <span>Silabus Modul →</span>
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -961,18 +1005,40 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                   Tidak Ada Quiz yang Cocok
                 </h3>
                 <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  Belum ada paket evaluasi untuk modul{" "}
-                  <strong>{selectedModule?.moduleCode}</strong> dengan filter
-                  ini. Anda dapat membuat kuis baru atau mengaitkan dari modul
-                  lain.
+                  {selectedModuleId > 0 && selectedModule ? (
+                    <>
+                      Belum ada paket evaluasi untuk modul{" "}
+                      <strong>{selectedModule.moduleCode}</strong> dengan filter
+                      ini. Anda dapat membuat kuis baru atau mengaitkan dari modul
+                      lain.
+                    </>
+                  ) : selectedModuleId === 0 ? (
+                    <>
+                      Belum ada <strong>Quiz Mandiri (Tanpa Modul)</strong> dengan
+                      filter ini. Anda dapat langsung membuat soal tanpa harus
+                      membuat modul terlebih dahulu.
+                    </>
+                  ) : (
+                    <>
+                      Belum ada paket quiz yang cocok dengan filter ini. Klik
+                      tombol di bawah untuk membuat quiz baru — bisa langsung
+                      mandiri tanpa modul.
+                    </>
+                  )}
                 </p>
               </div>
               <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
                 <Link
-                  href={`/quiz/create?moduleId=${selectedModuleId}`}
+                  href={
+                    selectedModuleId > 0
+                      ? `/quiz/create?moduleId=${selectedModuleId}`
+                      : selectedModuleId === 0
+                        ? "/quiz/create?moduleId=0"
+                        : "/quiz/create"
+                  }
                   className="px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold shadow-sm transition"
                 >
-                  + Buat Quiz Modul Ini
+                  {selectedModuleId > 0 ? "+ Buat Quiz Modul Ini" : "+ Buat Quiz Baru (Mandiri)"}
                 </Link>
                 {unlinkedQuizPackages.length > 0 && (
                   <button
@@ -1054,22 +1120,28 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                           </button>
                         </div>
                         <div className="flex flex-wrap gap-1">
-                          {pkg.linkedModuleIds.map((mid) => {
-                            const modItem = modules.find((m) => m.id === mid);
-                            const isCurrent = mid === selectedModuleId;
-                            return (
-                              <span
-                                key={mid}
-                                className={`font-mono text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                                  isCurrent
-                                    ? "bg-purple-700 text-white"
-                                    : "bg-white text-slate-700 border border-slate-200"
-                                }`}
-                              >
-                                {modItem?.moduleCode || `MOD-${mid}`}
-                              </span>
-                            );
-                          })}
+                          {pkg.linkedModuleIds.length === 0 ? (
+                            <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              MANDIRI (Tanpa Modul)
+                            </span>
+                          ) : (
+                            pkg.linkedModuleIds.map((mid) => {
+                              const modItem = modules.find((m) => m.id === mid);
+                              const isCurrent = mid === selectedModuleId;
+                              return (
+                                <span
+                                  key={mid}
+                                  className={`font-mono text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                                    isCurrent
+                                      ? "bg-purple-700 text-white"
+                                      : "bg-white text-slate-700 border border-slate-200"
+                                  }`}
+                                >
+                                  {modItem?.moduleCode || `MOD-${mid}`}
+                                </span>
+                              );
+                            })
+                          )}
                         </div>
                       </div>
 
@@ -1118,7 +1190,11 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                         </button>
 
                         <Link
-                          href={`/quiz/${encodeURIComponent(pkg.id)}?moduleId=${selectedModuleId}`}
+                          href={
+                            selectedModuleId > 0
+                              ? `/quiz/${encodeURIComponent(pkg.id)}?moduleId=${selectedModuleId}`
+                              : `/quiz/${encodeURIComponent(pkg.id)}`
+                          }
                           className="w-full py-2 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition shadow-xs flex items-center justify-center gap-1.5"
                         >
                           <Edit3 className="w-3 h-3 text-emerald-400" />
@@ -1126,17 +1202,42 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                         </Link>
                       </div>
 
-                      <Link
-                        href={`/quiz/${encodeURIComponent(pkg.id)}/detail-soal?moduleId=${selectedModuleId}`}
-                        className="w-full py-1.5 px-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold transition flex items-center justify-center gap-1.5"
-                      >
-                        <BarChart3 className="w-3.5 h-3.5 text-indigo-600" />
-                        <span>Detail Soal &amp; Statistik Pilihan</span>
-                      </Link>
+                        <Link
+                          href={
+                            selectedModuleId > 0
+                              ? `/quiz/${encodeURIComponent(pkg.id)}/detail-soal?moduleId=${selectedModuleId}`
+                              : `/quiz/${encodeURIComponent(pkg.id)}/detail-soal`
+                          }
+                          className="w-full py-1.5 px-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold transition flex items-center justify-center gap-1.5"
+                        >
+                          <BarChart3 className="w-3.5 h-3.5 text-indigo-600" />
+                          <span>Detail Soal &amp; Statistik Pilihan</span>
+                        </Link>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setShareModalPkg(pkg)}
+                            className="w-full py-1.5 px-2.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-[11px] font-bold transition flex items-center justify-center gap-1.5"
+                            title={`Kode Unik: ${deriveQuizShareCode(pkg.id, pkg.shareCode)}`}
+                          >
+                            <QrCode className="w-3.5 h-3.5 text-purple-700" />
+                            <span>Kode ({deriveQuizShareCode(pkg.id, pkg.shareCode)}) &amp; QR</span>
+                          </button>
+
+                          <Link
+                            href={`/quiz/${encodeURIComponent(pkg.id)}/live`}
+                            className="w-full py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition flex items-center justify-center gap-1.5 shadow-2xs"
+                            title="Buka halaman Live Score, Pengawasan Alt-Tab, dan Review Ranking"
+                          >
+                            <Radio className="w-3.5 h-3.5" />
+                            <span>Mulai Live Score</span>
+                          </Link>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
             </div>
           )}
         </div>
@@ -1224,14 +1325,22 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                     </strong>
                   </div>
                   <Link
-                    href={`/quiz/${encodeURIComponent(activeScoreQuizPackage.id)}/detail-soal?moduleId=${selectedModuleId}`}
+                    href={
+                      selectedModuleId > 0
+                        ? `/quiz/${encodeURIComponent(activeScoreQuizPackage.id)}/detail-soal?moduleId=${selectedModuleId}`
+                        : `/quiz/${encodeURIComponent(activeScoreQuizPackage.id)}/detail-soal`
+                    }
                     className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition inline-flex items-center gap-1.5 shadow-2xs"
                   >
                     <BarChart3 className="w-3.5 h-3.5" />
                     <span>Detail Soal &amp; Pilihan</span>
                   </Link>
                   <Link
-                    href={`/quiz/${encodeURIComponent(activeScoreQuizPackage.id)}?moduleId=${selectedModuleId}`}
+                    href={
+                      selectedModuleId > 0
+                        ? `/quiz/${encodeURIComponent(activeScoreQuizPackage.id)}?moduleId=${selectedModuleId}`
+                        : `/quiz/${encodeURIComponent(activeScoreQuizPackage.id)}`
+                    }
                     className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition inline-flex items-center gap-1.5"
                   >
                     <Edit3 className="w-3 h-3 text-emerald-400" />
@@ -1623,9 +1732,13 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
           }
           detailSoalHref={
             inspectSubmission.quizPackageId || activeScoreQuizPackage?.id
-              ? `/quiz/${encodeURIComponent(
-                  inspectSubmission.quizPackageId || activeScoreQuizPackage!.id
-                )}/detail-soal?moduleId=${selectedModuleId}`
+              ? selectedModuleId > 0
+                ? `/quiz/${encodeURIComponent(
+                    inspectSubmission.quizPackageId || activeScoreQuizPackage!.id
+                  )}/detail-soal?moduleId=${selectedModuleId}`
+                : `/quiz/${encodeURIComponent(
+                    inspectSubmission.quizPackageId || activeScoreQuizPackage!.id
+                  )}/detail-soal`
               : undefined
           }
           onClose={() => setInspectSubmission(null)}
@@ -1816,40 +1929,65 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1.5">
-                  Modul yang Terhubung:
-                </label>
+                <QuizAttemptLimitField
+                  compact
+                  value={draftEditAttemptLimit}
+                  onChange={setDraftEditAttemptLimit}
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-bold text-slate-700 uppercase">
+                    Modul yang Terhubung (Opsional):
+                  </label>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      draftLinkedModIds.length === 0 ? "text-emerald-700" : "text-purple-700"
+                    }`}
+                  >
+                    {draftLinkedModIds.length === 0
+                      ? "Mandiri (Tanpa Modul)"
+                      : `${draftLinkedModIds.length} Modul`}
+                  </span>
+                </div>
                 <div className="space-y-2 max-h-48 overflow-y-auto p-3 rounded-xl border border-slate-200 bg-slate-50">
-                  {modules.map((m) => {
-                    const isChecked = draftLinkedModIds.includes(m.id);
-                    return (
-                      <label
-                        key={m.id}
-                        className="flex items-center gap-2.5 text-xs text-slate-800 cursor-pointer hover:text-purple-700"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => {
-                            if (isChecked) {
-                              if (draftLinkedModIds.length <= 1) return;
-                              setDraftLinkedModIds(
-                                draftLinkedModIds.filter((id) => id !== m.id)
-                              );
-                            } else {
-                              setDraftLinkedModIds([...draftLinkedModIds, m.id]);
-                            }
-                          }}
-                          className="rounded border-slate-300 text-purple-600 focus:ring-purple-500"
-                        />
-                        <span className="font-mono font-bold">[{m.moduleCode}]</span>
-                        <span className="truncate">{m.moduleTitle}</span>
-                      </label>
-                    );
-                  })}
+                  {modules.length === 0 ? (
+                    <div className="text-xs text-slate-500 text-center py-3">
+                      Belum ada modul pembelajaran. Quiz akan disimpan sebagai{" "}
+                      <strong>Mandiri (Tanpa Modul)</strong>.
+                    </div>
+                  ) : (
+                    modules.map((m) => {
+                      const isChecked = draftLinkedModIds.includes(m.id);
+                      return (
+                        <label
+                          key={m.id}
+                          className="flex items-center gap-2.5 text-xs text-slate-800 cursor-pointer hover:text-purple-700"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => {
+                              if (isChecked) {
+                                setDraftLinkedModIds(
+                                  draftLinkedModIds.filter((id) => id !== m.id)
+                                );
+                              } else {
+                                setDraftLinkedModIds([...draftLinkedModIds, m.id]);
+                              }
+                            }}
+                            className="rounded border-slate-300 text-purple-600 focus:ring-purple-500"
+                          />
+                          <span className="font-mono font-bold">[{m.moduleCode}]</span>
+                          <span className="truncate">{m.moduleTitle}</span>
+                        </label>
+                      );
+                    })
+                  )}
                 </div>
                 <p className="text-[10px] text-slate-500 mt-1">
-                  Minimal 1 modul harus tetap terhubung.
+                  Opsional: kosongkan semua pilihan jika ingin menjadikan quiz ini Mandiri (Tanpa Modul).
                 </p>
               </div>
 
@@ -1972,6 +2110,11 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
         resource={previewAttachment}
         userId={currentUser?.id}
         onClose={() => setPreviewAttachment(null)}
+      />
+
+      <QuizShareModal
+        pkg={shareModalPkg}
+        onClose={() => setShareModalPkg(null)}
       />
     </div>
   );

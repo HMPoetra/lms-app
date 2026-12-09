@@ -17,6 +17,7 @@ import {
   Play,
   Presentation,
   RotateCcw,
+  RotateCw,
   ShieldAlert,
   Video,
   Volume2,
@@ -34,6 +35,10 @@ import {
   VideoWatchProgressEntry,
 } from "@/lib/video-progress-cache";
 import type { ExtractedSlide } from "@/lib/office-preview";
+import {
+  detectInternalMeetingCode,
+  EmbeddedMeetingCard,
+} from "@/components/meetings/EmbeddedMeetingCard";
 
 interface OfficePreviewApiResponse {
   ok: boolean;
@@ -66,6 +71,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
 }) => {
   const [viewerVisible, setViewerVisible] = useState(true);
   const [expandedModal, setExpandedModal] = useState(false);
+  const [isLandscapeModal, setIsLandscapeModal] = useState(false);
 
   // Cached video watch position (loaded post-mount to prevent SSR hydration mismatch)
   const [videoProgress, setVideoProgress] = useState<VideoWatchProgressEntry | null>(null);
@@ -131,6 +137,38 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
     };
   }, [url, userId, materialId]);
 
+  const lockLandscapeOrientation = async () => {
+    if (typeof window === "undefined") return;
+    try {
+      const ori = (
+        window.screen as Screen & {
+          orientation?: { lock?: (mode: string) => Promise<void> };
+        }
+      )?.orientation;
+      if (ori && typeof ori.lock === "function") {
+        await ori.lock("landscape");
+      }
+    } catch {
+      // Ignore when browser or OS restricts programmatic screen orientation locking
+    }
+  };
+
+  const unlockScreenOrientation = () => {
+    if (typeof window === "undefined") return;
+    try {
+      const ori = (
+        window.screen as Screen & {
+          orientation?: { unlock?: () => void };
+        }
+      )?.orientation;
+      if (ori && typeof ori.unlock === "function") {
+        ori.unlock();
+      }
+    } catch {
+      // Ignore
+    }
+  };
+
   useEffect(() => {
     if (typeof document === "undefined") return;
     const handleFsChange = () => {
@@ -139,13 +177,18 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
         (document as Document & { webkitFullscreenElement?: Element | null })
           .webkitFullscreenElement ||
         null;
-      setIsVideoFullscreen(Boolean(fsEl && fsEl === playerContainerRef.current));
+      const inFs = Boolean(fsEl && fsEl === playerContainerRef.current);
+      setIsVideoFullscreen(inFs);
+      if (!fsEl) {
+        unlockScreenOrientation();
+      }
     };
     document.addEventListener("fullscreenchange", handleFsChange);
     document.addEventListener("webkitfullscreenchange", handleFsChange);
     return () => {
       document.removeEventListener("fullscreenchange", handleFsChange);
       document.removeEventListener("webkitfullscreenchange", handleFsChange);
+      unlockScreenOrientation();
     };
   }, []);
 
@@ -508,6 +551,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
     try {
       const currentFs = document.fullscreenElement || docAny.webkitFullscreenElement;
       if (currentFs) {
+        unlockScreenOrientation();
         if (document.exitFullscreen) {
           await document.exitFullscreen();
         } else if (docAny.webkitExitFullscreen) {
@@ -519,16 +563,20 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
       if (container) {
         if (container.requestFullscreen) {
           await container.requestFullscreen();
+          await lockLandscapeOrientation();
           return;
         }
         if (container.webkitRequestFullscreen) {
           await container.webkitRequestFullscreen();
+          await lockLandscapeOrientation();
           return;
         }
       }
       setExpandedModal(true);
+      await lockLandscapeOrientation();
     } catch {
       setExpandedModal(true);
+      await lockLandscapeOrientation();
     }
   };
 
@@ -583,7 +631,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
         videoDuration > 0 ? Math.min(100, (maxReachedDisplay / videoDuration) * 100) : 0;
 
       return (
-        <div className="bg-slate-900 text-white px-3.5 py-2.5 space-y-2 border-t border-slate-800">
+        <div className="bg-slate-900 text-white px-2.5 sm:px-3.5 py-2 space-y-2 border-t border-slate-800">
           {/* Interactive Timeline: clickable backward up to maxReached, blocks forward skip */}
           <div
             role="slider"
@@ -644,8 +692,9 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-200 text-[10px] font-semibold"
                 title="Kecepatan putar & skip maju dikunci agar materi ditonton utuh"
               >
-                <Lock className="w-2.5 h-2.5" />
-                <span>1.0x Normal • Anti-Skip</span>
+                <Lock className="w-2.5 h-2.5 shrink-0" />
+                <span className="hidden sm:inline">1.0x Normal • Anti-Skip</span>
+                <span className="sm:hidden">1.0x</span>
               </span>
               <button
                 type="button"
@@ -669,7 +718,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
     if (resolved.kind === "video_native") {
       return (
         <div
-          className="space-y-2.5"
+          className={isLandscapeModal ? "h-full w-full flex flex-col min-h-0" : "space-y-2.5"}
           onKeyDown={(e) => {
             if (e.key === "ArrowRight" || e.key === "l" || e.key === "L" || e.key === ">") {
               e.preventDefault();
@@ -682,16 +731,18 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
             className={`bg-slate-950 overflow-hidden flex flex-col justify-between ${
               isVideoFullscreen
                 ? "w-screen h-screen rounded-none border-0"
-                : "rounded-xl border border-slate-800 shadow-inner"
+                : isLandscapeModal
+                  ? "w-full h-full flex-1 min-h-0 rounded-none border-0"
+                  : "rounded-xl border border-slate-800 shadow-inner"
             }`}
             onContextMenu={(e) => e.preventDefault()}
           >
             <div
-              className={`relative ${
-                isVideoFullscreen
-                  ? "flex-1 min-h-0 flex items-center justify-center bg-black"
-                  : ""
-              }`}
+              className={
+                isVideoFullscreen || isLandscapeModal
+                  ? "relative flex-1 min-h-0 flex items-center justify-center bg-black"
+                  : "relative w-full aspect-video bg-black"
+              }
             >
               <video
                 ref={videoRef}
@@ -722,15 +773,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
                   persistNativeVideoState(true);
                   onVideoCompleted?.();
                 }}
-                className={`w-full cursor-pointer mx-auto bg-black object-contain ${
-                  isVideoFullscreen
-                    ? "h-full max-h-full"
-                    : expandedModal
-                      ? "max-h-[68vh]"
-                      : compact
-                        ? "max-h-[300px]"
-                        : "max-h-[420px]"
-                }`}
+                className="w-full h-full cursor-pointer mx-auto bg-black object-contain"
               >
                 Browser Anda tidak mendukung pemutar video HTML5.
               </video>
@@ -743,7 +786,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
               <span>{lockNotice}</span>
             </div>
           )}
-          {renderVideoCacheBar()}
+          {!isLandscapeModal && renderVideoCacheBar()}
         </div>
       );
     }
@@ -751,7 +794,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
     if (resolved.kind === "video_youtube") {
       return (
         <div
-          className="space-y-2.5"
+          className={isLandscapeModal ? "h-full w-full flex flex-col min-h-0" : "space-y-2.5"}
           onKeyDown={(e) => {
             if (e.key === "ArrowRight" || e.key === "l" || e.key === "L" || e.key === ">") {
               e.preventDefault();
@@ -764,13 +807,15 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
             className={`bg-black overflow-hidden flex flex-col justify-between ${
               isVideoFullscreen
                 ? "w-screen h-screen rounded-none border-0"
-                : "rounded-xl border border-slate-800"
+                : isLandscapeModal
+                  ? "w-full h-full flex-1 min-h-0 rounded-none border-0"
+                  : "rounded-xl border border-slate-800"
             }`}
             onContextMenu={(e) => e.preventDefault()}
           >
             <div
               className={`relative w-full ${
-                isVideoFullscreen ? "flex-1 min-h-0" : "aspect-video"
+                isVideoFullscreen || isLandscapeModal ? "flex-1 min-h-0" : "aspect-video"
               }`}
             >
               <iframe
@@ -778,7 +823,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
                 key={`${resolved.embedUrl}-${videoProgress === null ? "reset" : "active"}`}
                 src={resolved.embedUrl}
                 title={title}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
                 allowFullScreen
                 onLoad={() => {
                   youtubeIframeRef.current?.contentWindow?.postMessage(
@@ -811,7 +856,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
               <span>{lockNotice}</span>
             </div>
           )}
-          {renderVideoCacheBar()}
+          {!isLandscapeModal && renderVideoCacheBar()}
         </div>
       );
     }
@@ -956,6 +1001,54 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
       );
     }
 
+    if (isExternalVideoEmbed) {
+      return (
+        <div
+          ref={playerContainerRef}
+          className={`bg-black overflow-hidden flex flex-col justify-between ${
+            isVideoFullscreen
+              ? "w-screen h-screen rounded-none border-0"
+              : isLandscapeModal
+                ? "w-full h-full flex-1 min-h-0 rounded-none border-0"
+                : "rounded-xl border border-slate-800"
+          }`}
+        >
+          <div
+            className={`relative w-full bg-black ${
+              isVideoFullscreen || isLandscapeModal ? "flex-1 min-h-0" : "aspect-video"
+            }`}
+          >
+            <iframe
+              src={resolved.embedUrl}
+              title={title}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share"
+              allowFullScreen
+              className="w-full h-full border-0 bg-black"
+            />
+          </div>
+          <div className="bg-slate-900 text-white px-3 py-2 flex items-center justify-between gap-2 text-[11px] border-t border-slate-800">
+            <span className="text-slate-300 truncate">
+              {isVideoFullscreen
+                ? "Mode layar penuh aktif — putar perangkat untuk tampilan lanskap."
+                : "Ketuk Layar Penuh untuk menonton lebih lebar."}
+            </span>
+            <button
+              type="button"
+              onClick={() => void toggleVideoFullscreen()}
+              className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold inline-flex items-center gap-1 shrink-0 transition"
+            >
+              {isVideoFullscreen ? (
+                <Minimize2 className="w-3.5 h-3.5" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" />
+              )}
+              <span>{isVideoFullscreen ? "Keluar" : "Fullscreen"}</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     // External Office / Google Drive / Google Docs / General Web Embed rendered inside the app
     return (
       <div className="space-y-2">
@@ -964,7 +1057,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
             src={resolved.embedUrl}
             title={title}
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
             allowFullScreen
             className={`w-full ${frameHeightClass} border-0 bg-slate-50`}
           />
@@ -1033,18 +1126,37 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
     );
   }
 
+  const isExternalVideoEmbed =
+    resolved.kind === "embed" &&
+    (contentType === "Video" ||
+      /vimeo\.com|dailymotion\.com|loom\.com|streamable\.com/i.test(
+        resolved.embedUrl
+      ));
+  const isVideoContent =
+    resolved.kind === "video_native" ||
+    resolved.kind === "video_youtube" ||
+    isExternalVideoEmbed;
+
+  const isVirtualMeetingResource =
+    contentType === "Virtual Meeting" || Boolean(detectInternalMeetingCode(url));
+  if (isVirtualMeetingResource) {
+    return <EmbeddedMeetingCard url={url} title={title} />;
+  }
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 w-full min-w-0 max-w-full overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2 min-w-0">
-          {resolved.kind === "video_native" || resolved.kind === "video_youtube" ? (
+          {resolved.kind === "video_native" ||
+          resolved.kind === "video_youtube" ||
+          isExternalVideoEmbed ? (
             <Video className="w-4 h-4 text-blue-600 shrink-0" />
           ) : resolved.kind === "image" ? (
             <FileImage className="w-4 h-4 text-emerald-600 shrink-0" />
           ) : (
             <FileText className="w-4 h-4 text-rose-600 shrink-0" />
           )}
-          <span className="font-semibold text-slate-700">
+          <span className="font-semibold text-slate-700 truncate">
             Sumber Materi ({contentType || resolved.extension.replace(".", "").toUpperCase() || "Tautan"}):
           </span>
         </div>
@@ -1060,7 +1172,13 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setExpandedModal(true)}
+            onClick={() => {
+              setIsLandscapeModal(false);
+              setExpandedModal(true);
+              if (isVideoContent) {
+                void lockLandscapeOrientation();
+              }
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition shadow-2xs"
           >
             <Maximize2 className="w-3.5 h-3.5" />
@@ -1079,27 +1197,26 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
         </div>
       </div>
 
-      {url && (
-        <div className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-[11px] text-slate-500 font-mono break-all flex items-center justify-between gap-2">
-          <span className="truncate">{url}</span>
-          <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-sans font-semibold text-[10px] shrink-0">
-            Akses Dalam Halaman
-          </span>
-        </div>
-      )}
-
       {viewerVisible && !expandedModal && renderContentBody()}
 
       {expandedModal && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5"
-          onClick={() => setExpandedModal(false)}
+          className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-xs flex items-center justify-center p-0 sm:p-5 overflow-hidden"
+          onClick={() => {
+            setExpandedModal(false);
+            setIsLandscapeModal(false);
+            unlockScreenOrientation();
+          }}
         >
           <div
-            className="w-full max-w-6xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[94vh]"
+            className={
+              isLandscapeModal
+                ? "fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rotate-90 w-[100dvh] h-[100dvw] bg-white shadow-2xl overflow-hidden flex flex-col"
+                : "w-full h-full sm:h-auto sm:max-w-6xl bg-white sm:rounded-2xl border-0 sm:border border-slate-200 shadow-2xl overflow-hidden flex flex-col sm:max-h-[94vh]"
+            }
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-3">
+            <div className="px-4 sm:px-5 py-3 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
                 <div className="text-[10px] font-semibold text-blue-300 uppercase tracking-wider">
                   Penampil Sumber Materi In-App
@@ -1107,6 +1224,25 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
                 <h3 className="text-sm sm:text-base font-bold truncate">{title}</h3>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                {isVideoContent && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !isLandscapeModal;
+                      setIsLandscapeModal(next);
+                      if (next) void lockLandscapeOrientation();
+                    }}
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                      isLandscapeModal
+                        ? "bg-blue-600 text-white"
+                        : "bg-white/10 hover:bg-white/20 text-white"
+                    }`}
+                    title="Putar tampilan layar video ke mode horizontal/lanskap"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" />
+                    <span>{isLandscapeModal ? "Normal" : "Putar Layar"}</span>
+                  </button>
+                )}
                 {resolved.isLocalUpload && (
                   <a
                     href={downloadHref}
@@ -1119,7 +1255,11 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
                 )}
                 <button
                   type="button"
-                  onClick={() => setExpandedModal(false)}
+                  onClick={() => {
+                    setExpandedModal(false);
+                    setIsLandscapeModal(false);
+                    unlockScreenOrientation();
+                  }}
                   className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white"
                   aria-label="Tutup Penampil Materi"
                 >
@@ -1127,7 +1267,17 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
                 </button>
               </div>
             </div>
-            <div className="p-4 sm:p-5 overflow-y-auto bg-slate-50 flex-1">{renderContentBody()}</div>
+            <div
+              className={
+                isLandscapeModal
+                  ? "flex-1 min-h-0 w-full bg-black flex flex-col overflow-hidden"
+                  : isVideoContent
+                    ? "overflow-y-auto flex-1 min-w-0 p-2 sm:p-4 bg-black flex flex-col justify-center"
+                    : "overflow-y-auto flex-1 min-w-0 p-3 sm:p-5 bg-slate-50"
+              }
+            >
+              {renderContentBody()}
+            </div>
           </div>
         </div>
       )}

@@ -19,8 +19,7 @@ next-env.d.ts
 .env.development
 .env.production
 
-# Local SQLite database & uploaded runtime files
-/data/lms.sqlite*
+# Uploaded runtime files
 /data/uploads/
 
 # Debug & OS files

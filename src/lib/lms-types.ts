@@ -75,6 +75,7 @@ export interface UserAccount {
   placementId: number;
   jobPositionId: number;
   jobLevelId: number;
+  division?: string;
   isActive: boolean;
   password?: string;
   createdAt: string;
@@ -87,6 +88,7 @@ export type MaterialContentType =
   | "Text"
   | "Praktik"
   | "Checkpoint"
+  | "Virtual Meeting"
   | "Quiz"
   | "Exam";
 
@@ -193,8 +195,8 @@ export interface MultipleChoiceQuestion {
   moduleId: number;
   quizPackageId?: string;
   question: string;
-  options: [string, string, string, string, string]; // A - E
-  correctIndex: number; // 0 - 4
+  options: string[]; // default A - D, dynamic min 2..max 26 (A - Z)
+  correctIndex: number;
   weight?: number;
 }
 
@@ -251,6 +253,7 @@ export interface ModuleQuizPackage {
   estimatedMinutes: number;
   passingGrade: number;
   attemptLimit?: number; // undefined or 0 = unlimited
+  shareCode?: string;
   createdBy: string;
   createdAt: string;
 }

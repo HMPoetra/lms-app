@@ -27,9 +27,9 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ filename: string }> }
 ) {
-  let actor: ReturnType<typeof resolveAuthenticatedUserFromRequest>;
+  let actor: Awaited<ReturnType<typeof resolveAuthenticatedUserFromRequest>>;
   try {
-    actor = resolveAuthenticatedUserFromRequest(request);
+    actor = await resolveAuthenticatedUserFromRequest(request);
   } catch {
     return NextResponse.json(
       { ok: false, error: "Gagal memverifikasi sesi login di server." },
@@ -96,7 +96,7 @@ export async function GET(
   }
 
   try {
-    if (!canActorAccessUploadedFile(actor, decoded, uploadedBy)) {
+    if (!(await canActorAccessUploadedFile(actor, decoded, uploadedBy))) {
       return NextResponse.json(
         { ok: false, error: "Anda tidak memiliki izin mengakses berkas ini." },
         { status: 403, headers: { "Cache-Control": "no-store" } }

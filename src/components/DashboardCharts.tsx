@@ -22,6 +22,8 @@ import {
   Cell,
 } from "recharts";
 import { Award, Layers, PieChart as PieChartIcon, TrendingUp } from "lucide-react";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateIdToEn } from "@/lib/i18n-dictionary";
 
 interface DashboardChartsProps {
   selectedYear: string;
@@ -68,8 +70,29 @@ export default function DashboardCharts({
   quizCategoryRadarData,
   methodComparisonData,
 }: DashboardChartsProps) {
+  const { language, tr } = useLanguage();
+  const trAuto = (text: string) => (language === "en" ? translateIdToEn(text) : text);
+
+  const periodLabelId = selectedYear === "ALL" ? "Semua Tahun" : selectedYear;
+  const periodLabelEn = selectedYear === "ALL" ? "All Years" : selectedYear;
+
   const offlineCount = methodComparisonData[0]?.value ?? 0;
   const onlineCount = methodComparisonData[1]?.value ?? 0;
+
+  const localizedMonthlyTrendData = monthlyTrendData.map((d) => ({
+    ...d,
+    bulan: trAuto(d.bulan),
+  }));
+
+  const localizedRadarData = quizCategoryRadarData.map((d) => ({
+    ...d,
+    category: trAuto(d.category),
+  }));
+
+  const localizedMethodData = methodComparisonData.map((d) => ({
+    ...d,
+    name: trAuto(d.name),
+  }));
 
   return (
     <div className="space-y-6">
@@ -80,14 +103,17 @@ export default function DashboardCharts({
             <div>
               <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 <Layers className="w-4 h-4 text-blue-600" />
-                Distribusi Status Peserta per Regional TC
+                {tr("Distribusi Status Peserta per Regional TC", "Trainee Status Distribution by Regional TC")}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Completed, On Progress, Pending, dan Cancelled per lokasi penempatan
+                {tr(
+                  "Completed, On Progress, Pending, dan Cancelled per lokasi penempatan",
+                  "Completed, In Progress, Pending, and Cancelled per placement location"
+                )}
               </p>
             </div>
-            <span className="text-xs font-medium px-3 py-1 rounded-full bg-slate-100 text-slate-700 self-start sm:self-auto">
-              {placementStatusData.length} Kota TC
+            <span className="text-xs font-medium px-3 py-1 rounded-full bg-slate-100 text-slate-700 self-start sm:self-auto whitespace-nowrap shrink-0">
+              {tr(`${placementStatusData.length} Kota TC`, `${placementStatusData.length} TC Cities`)}
             </span>
           </div>
 
@@ -112,10 +138,34 @@ export default function DashboardCharts({
                 />
                 <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
                 <Legend wrapperStyle={{ fontSize: 11, paddingTop: "12px" }} />
-                <Bar dataKey="Completed" stackId="a" fill="#10B981" radius={[0, 0, 0, 0]} />
-                <Bar dataKey="On Progress" stackId="a" fill="#2563EB" radius={[0, 0, 0, 0]} />
-                <Bar dataKey="Pending" stackId="a" fill="#F59E0B" radius={[0, 0, 0, 0]} />
-                <Bar dataKey="Cancelled" stackId="a" fill="#F43F5E" radius={[4, 4, 0, 0]} />
+                <Bar
+                  dataKey="Completed"
+                  name={tr("Selesai", "Completed")}
+                  stackId="a"
+                  fill="#10B981"
+                  radius={[0, 0, 0, 0]}
+                />
+                <Bar
+                  dataKey="On Progress"
+                  name={tr("On Progress", "In Progress")}
+                  stackId="a"
+                  fill="#2563EB"
+                  radius={[0, 0, 0, 0]}
+                />
+                <Bar
+                  dataKey="Pending"
+                  name={tr("Pending", "Pending")}
+                  stackId="a"
+                  fill="#F59E0B"
+                  radius={[0, 0, 0, 0]}
+                />
+                <Bar
+                  dataKey="Cancelled"
+                  name={tr("Cancelled", "Cancelled")}
+                  stackId="a"
+                  fill="#F43F5E"
+                  radius={[4, 4, 0, 0]}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -126,21 +176,29 @@ export default function DashboardCharts({
             <div>
               <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-blue-600" />
-                Tren Jam Belajar &amp; Partisipasi {selectedYear}
+                {tr(
+                  `Tren Jam Belajar & Partisipasi ${periodLabelId}`,
+                  `Learning Hours & Participation Trend ${periodLabelEn}`
+                )}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Akumulasi jam pembelajaran &amp; volume peserta batch
+                {tr(
+                  "Akumulasi jam pembelajaran & volume peserta batch",
+                  "Accumulated learning hours & batch trainee volume"
+                )}
               </p>
             </div>
-            <span className="text-xs font-medium px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200/60 self-start sm:self-auto">
-              Tahun {selectedYear}
+            <span className="text-xs font-medium px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200/60 self-start sm:self-auto whitespace-nowrap shrink-0">
+              {selectedYear === "ALL"
+                ? tr("Semua Tahun", "All Years")
+                : tr(`Tahun ${selectedYear}`, `Year ${selectedYear}`)}
             </span>
           </div>
 
           <div className="h-80 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart
-                data={monthlyTrendData}
+                data={localizedMonthlyTrendData}
                 margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
               >
                 <defs>
@@ -170,6 +228,7 @@ export default function DashboardCharts({
                 <Area
                   type="monotone"
                   dataKey="Jam Pelatihan"
+                  name={tr("Jam Pelatihan", "Training Hours")}
                   stroke="#2563EB"
                   strokeWidth={2}
                   fillOpacity={1}
@@ -178,6 +237,7 @@ export default function DashboardCharts({
                 <Area
                   type="monotone"
                   dataKey="Jumlah Peserta"
+                  name={tr("Jumlah Peserta", "Participants")}
                   stroke="#F59E0B"
                   strokeWidth={2}
                   fillOpacity={1}
@@ -196,20 +256,23 @@ export default function DashboardCharts({
             <div>
               <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 <Award className="w-4 h-4 text-emerald-600" />
-                Rata-rata Capaian per Kategori Evaluasi
+                {tr("Rata-rata Capaian per Kategori Evaluasi", "Average Score by Evaluation Category")}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Pilihan Ganda, Esai Kasus, Tugas Lapangan, TTS Teknis, dan Games SOP
+                {tr(
+                  "Pilihan Ganda, Esai Kasus, Tugas Lapangan, TTS Teknis, dan Games SOP",
+                  "Multiple Choice, Case Essays, Field Tasks, Technical Crosswords, and SOP Games"
+                )}
               </p>
             </div>
             <div className="text-xs font-medium text-slate-700 bg-slate-100 px-3 py-1 rounded-full">
-              KKM: &ge; 75
+              {tr("KKM", "Min Pass")}: &ge; 75
             </div>
           </div>
 
           <div className="h-80 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <RadarChart data={quizCategoryRadarData}>
+              <RadarChart data={localizedRadarData}>
                 <PolarGrid stroke="#E2E8F0" />
                 <PolarAngleAxis
                   dataKey="category"
@@ -221,14 +284,14 @@ export default function DashboardCharts({
                   tick={{ fontSize: 10, fill: "#64748B" }}
                 />
                 <Radar
-                  name="Skor Capaian Peserta"
+                  name={tr("Skor Capaian Peserta", "Trainee Achievement Score")}
                   dataKey="RataRataSkor"
                   stroke="#2563EB"
                   fill="#2563EB"
                   fillOpacity={0.25}
                 />
                 <Radar
-                  name="Standar Minimum (75)"
+                  name={tr("Standar Minimum (75)", "Minimum Standard (75)")}
                   dataKey="TargetStandar"
                   stroke="#10B981"
                   fill="#10B981"
@@ -245,50 +308,73 @@ export default function DashboardCharts({
           <div className="border-b border-slate-100 pb-4">
             <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
               <PieChartIcon className="w-4 h-4 text-blue-600" />
-              Metode Pembelajaran
+              {tr("Metode Pembelajaran", "Learning Methods")}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Proporsi pelaksanaan lab tatap muka vs daring
+              {tr(
+                "Proporsi pelaksanaan lab tatap muka vs daring",
+                "Proportion of in-person lab vs online sessions"
+              )}
             </p>
           </div>
 
-          <div className="h-56 w-full my-auto">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={methodComparisonData}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={58}
-                  outerRadius={82}
-                  paddingAngle={4}
-                  dataKey="value"
-                >
-                  {methodComparisonData.map((_, idx) => (
-                    <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-              </PieChart>
-            </ResponsiveContainer>
+          <div className="h-56 w-full my-auto flex items-center justify-center">
+            {methodComparisonData.every((d) => d.value === 0) ? (
+              <div className="text-center px-4 py-6 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 w-full">
+                <PieChartIcon className="w-7 h-7 text-slate-300 mx-auto mb-2" />
+                <div className="text-xs font-semibold text-slate-600">
+                  {tr("Belum ada peserta pada filter ini", "No participants match this filter")}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  {tr("Proporsi Offline, Online, & Hybrid akan tampil otomatis.", "Offline, Online, & Hybrid breakdown will appear automatically.")}
+                </div>
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={localizedMethodData}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={58}
+                    outerRadius={82}
+                    paddingAngle={4}
+                    dataKey="value"
+                  >
+                    {localizedMethodData.map((_, idx) => (
+                      <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3 pt-3 border-t border-slate-100">
             <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-100 text-center">
-              <div className="text-[11px] font-medium text-slate-600">Offline TC</div>
+              <div className="text-[11px] font-medium text-slate-600">
+                {tr("Offline TC", "Offline TC")}
+              </div>
               <div className="text-2xl font-bold text-blue-600 mt-0.5 tabular-nums">
                 {offlineCount}
               </div>
-              <div className="text-[11px] text-slate-500">Praktik Lab</div>
+              <div className="text-[11px] text-slate-500">
+                {tr("Praktik Lab", "Lab Practice")}
+              </div>
             </div>
 
             <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-100 text-center">
-              <div className="text-[11px] font-medium text-slate-600">Online</div>
+              <div className="text-[11px] font-medium text-slate-600">
+                {tr("Online", "Online")}
+              </div>
               <div className="text-2xl font-bold text-amber-600 mt-0.5 tabular-nums">
                 {onlineCount}
               </div>
-              <div className="text-[11px] text-slate-500">Virtual Meet</div>
+              <div className="text-[11px] text-slate-500">
+                {tr("Virtual Meet", "Virtual Meet")}
+              </div>
             </div>
           </div>
         </div>

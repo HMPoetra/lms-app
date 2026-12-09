@@ -119,6 +119,45 @@ export function validateSafeUrl(rawUrl: string): ValidationResult<string> {
   }
 }
 
+export const DEFAULT_LMS_EMAIL_DOMAIN = "lms-ops.id";
+
+export function buildAutoEmailFromName(
+  fullName: string,
+  existingEmails?: ReadonlySet<string>
+): string {
+  const localBase = fullName
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ".")
+    .replace(/^\.+|\.+$/g, "")
+    .replace(/\.{2,}/g, ".")
+    .slice(0, 64)
+    .replace(/\.+$/g, "");
+  if (!localBase) return "";
+
+  const baseEmail = `${localBase}@${DEFAULT_LMS_EMAIL_DOMAIN}`;
+  if (!existingEmails || !existingEmails.has(baseEmail)) {
+    return baseEmail;
+  }
+
+  let seq = 2;
+  while (existingEmails.has(`${localBase}${seq}@${DEFAULT_LMS_EMAIL_DOMAIN}`)) {
+    seq += 1;
+  }
+  return `${localBase}${seq}@${DEFAULT_LMS_EMAIL_DOMAIN}`;
+}
+
+export function appendDefaultEmailDomain(rawEmail: unknown): string {
+  const cleaned = sanitizePlainText(rawEmail, 160)
+    .toLowerCase()
+    .replace(/\s+/g, "");
+  if (!cleaned) return "";
+  if (cleaned.includes("@")) return cleaned;
+  const safeLocal = cleaned.replace(/^\.+|\.+$/g, "");
+  return safeLocal ? `${safeLocal}@${DEFAULT_LMS_EMAIL_DOMAIN}` : "";
+}
+
 export function validateEmail(emailRaw: unknown): ValidationResult<string> {
   const cleaned = sanitizePlainText(emailRaw, 160).toLowerCase();
   if (!cleaned) {
@@ -134,11 +173,12 @@ export function validateLoginInput(payload: {
   role?: unknown;
   email?: unknown;
   password?: unknown;
-}): ValidationResult<{ role: UserRole; email: string; password: string }> {
-  const role = String(payload.role || "") as UserRole;
+}): ValidationResult<{ role?: UserRole; email: string; password: string }> {
+  const rawRole = typeof payload.role === "string" ? payload.role.trim() : "";
+  const role = rawRole ? (rawRole as UserRole) : undefined;
   const fieldErrors: Record<string, string> = {};
 
-  if (!ALLOWED_USER_ROLES.includes(role)) {
+  if (role && !ALLOWED_USER_ROLES.includes(role)) {
     fieldErrors.role = "Role akun tidak dikenali.";
   }
 
@@ -167,7 +207,7 @@ export function validateLoginInput(payload: {
   return {
     ok: true,
     data: {
-      role,
+      ...(role ? { role } : {}),
       email: emailRes.data!,
       password,
     },
@@ -192,11 +232,21 @@ export function validateCertificateSerialQuery(serialRaw: unknown): ValidationRe
 export function validateProfileUpdateInput(payload: {
   fullName?: unknown;
   phoneNumber?: unknown;
+  division?: unknown;
   password?: unknown;
-}): ValidationResult<{ fullName: string; phoneNumber: string; password?: string }> {
+}): ValidationResult<{
+  fullName: string;
+  phoneNumber: string;
+  division?: string;
+  password?: string;
+}> {
   const fieldErrors: Record<string, string> = {};
   const fullName = sanitizePlainText(payload.fullName, 120);
   const phoneNumber = sanitizePlainText(payload.phoneNumber, 32);
+  const division =
+    payload.division !== undefined
+      ? sanitizePlainText(payload.division, 120)
+      : undefined;
 
   if (fullName.length < 2) {
     fieldErrors.fullName = "Nama lengkap minimal 2 karakter.";
@@ -218,7 +268,7 @@ export function validateProfileUpdateInput(payload: {
     return { ok: false, error: Object.values(fieldErrors)[0], fieldErrors };
   }
 
-  return { ok: true, data: { fullName, phoneNumber, password } };
+  return { ok: true, data: { fullName, phoneNumber, division, password } };
 }
 
 export function validateModuleInput(payload: {

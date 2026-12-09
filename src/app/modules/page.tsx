@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Gamepad2,
   GraduationCap,
+  History,
   Layers,
   Plus,
   Send,
@@ -19,13 +20,60 @@ import {
   XCircle,
 } from "lucide-react";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useFeedback } from "@/context/FeedbackContext";
-import { TieredSchoolProgramsSection } from "@/components/TieredSchoolProgramsSection";
 import { MasterTrainingProgramCard } from "@/components/MasterTrainingProgramCard";
-import { QuizManagementSection } from "@/components/QuizManagementSection";
+import type {
+  ModuleHistorySourcesPayload,
+  ModuleTrainingHistoryRecord,
+} from "@/lib/module-history-types";
+
+const TieredSchoolProgramsSection = dynamic(
+  () =>
+    import("@/components/TieredSchoolProgramsSection").then(
+      (m) => m.TieredSchoolProgramsSection
+    ),
+  {
+    loading: () => (
+      <div className="h-64 rounded-2xl border border-slate-200 bg-white p-6 lms-skeleton" />
+    ),
+  }
+);
+
+const QuizManagementSection = dynamic(
+  () =>
+    import("@/components/QuizManagementSection").then(
+      (m) => m.QuizManagementSection
+    ),
+  {
+    loading: () => (
+      <div className="h-64 rounded-2xl border border-slate-200 bg-white p-6 lms-skeleton" />
+    ),
+  }
+);
+
+const ModuleTrainingHistorySection = dynamic(
+  () =>
+    import("@/components/modules/ModuleTrainingHistorySection").then(
+      (m) => m.ModuleTrainingHistorySection
+    ),
+  {
+    loading: () => (
+      <div className="h-48 rounded-2xl border border-slate-200 bg-white p-6 lms-skeleton" />
+    ),
+  }
+);
+
+const ModuleTrainingHistoryModal = dynamic(
+  () =>
+    import("@/components/modules/ModuleTrainingHistoryModal").then(
+      (m) => m.ModuleTrainingHistoryModal
+    ),
+  { ssr: false }
+);
 import {
   useLMS,
   ApprovalStatus,
@@ -58,9 +106,75 @@ export default function ModulesPage() {
   } = useLMS();
 
   const [activeSection, setActiveSection] = useState<
-    "modules" | "quiz" | "programs" | "training_names"
+    "modules" | "quiz" | "programs" | "training_names" | "history"
   >("modules");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+
+  const [moduleHistories, setModuleHistories] = useState<ModuleTrainingHistoryRecord[]>([]);
+  const [loadingHistories, setLoadingHistories] = useState(false);
+  const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [historyModalMode, setHistoryModalMode] = useState<"create" | "edit">("create");
+  const [editingHistoryRecord, setEditingHistoryRecord] =
+    useState<ModuleTrainingHistoryRecord | null>(null);
+  const [historySources, setHistorySources] = useState<ModuleHistorySourcesPayload | null>(null);
+  const [loadingHistorySources, setLoadingHistorySources] = useState(false);
+
+  const loadModuleHistories = useCallback(async () => {
+    setLoadingHistories(true);
+    try {
+      const res = await fetch("/api/module-history", { cache: "no-store" });
+      const data = await res.json();
+      if (res.ok && data.ok && Array.isArray(data.histories)) {
+        setModuleHistories(data.histories);
+      }
+    } catch {
+      // ignore background error
+    } finally {
+      setLoadingHistories(false);
+    }
+  }, []);
+
+  const loadHistorySources = useCallback(async () => {
+    setLoadingHistorySources(true);
+    try {
+      const res = await fetch("/api/module-history?includeSources=1", { cache: "no-store" });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        if (Array.isArray(data.histories)) setModuleHistories(data.histories);
+        if (data.sources) setHistorySources(data.sources);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingHistorySources(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadModuleHistories();
+  }, [loadModuleHistories]);
+
+  const openCreateHistoryModal = () => {
+    setHistoryModalMode("create");
+    setEditingHistoryRecord(null);
+    setHistoryModalOpen(true);
+    loadHistorySources();
+  };
+
+  const openEditHistoryModal = (record: ModuleTrainingHistoryRecord) => {
+    setHistoryModalMode("edit");
+    setEditingHistoryRecord(record);
+    setHistoryModalOpen(true);
+    loadHistorySources();
+  };
+
+  const historyCountByModule = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const h of moduleHistories) {
+      counts.set(h.moduleId, (counts.get(h.moduleId) || 0) + 1);
+    }
+    return counts;
+  }, [moduleHistories]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -69,10 +183,11 @@ export default function ModulesPage() {
     if (sec === "quiz" || sec === "evaluations") setActiveSection("quiz");
     else if (sec === "programs") setActiveSection("programs");
     else if (sec === "training-programs" || sec === "training_names") setActiveSection("training_names");
+    else if (sec === "history") setActiveSection("history");
   }, []);
 
   const switchSection = (
-    next: "modules" | "quiz" | "programs" | "training_names"
+    next: "modules" | "quiz" | "programs" | "training_names" | "history"
   ) => {
     setActiveSection(next);
     if (typeof window !== "undefined") {
@@ -80,6 +195,7 @@ export default function ModulesPage() {
       if (next === "quiz") url.searchParams.set("section", "quiz");
       else if (next === "programs") url.searchParams.set("section", "programs");
       else if (next === "training_names") url.searchParams.set("section", "training-programs");
+      else if (next === "history") url.searchParams.set("section", "history");
       else url.searchParams.delete("section");
       window.history.replaceState(null, "", `${url.pathname}${url.search}`);
     }
@@ -300,7 +416,7 @@ export default function ModulesPage() {
   return (
     <div className="space-y-6">
       {/* Header - Frame Kotak */}
-      <div className="bg-white rounded-2xl p-4 sm:p-6 border border-slate-200 shadow-sm flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+      <div className="bg-white rounded-2xl p-4 sm:p-6 border border-slate-200 shadow-sm flex flex-col gap-4">
         <div className="min-w-0">
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 flex items-start sm:items-center gap-2.5">
             <BookOpen className="text-xl sm:text-2xl text-blue-600 shrink-0 mt-0.5 sm:mt-0" />
@@ -312,8 +428,8 @@ export default function ModulesPage() {
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 shrink-0">
-          <div className="bg-slate-100 border border-slate-200 p-1 rounded-xl inline-flex items-center gap-1">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center sm:justify-between gap-2.5 pt-3 border-t border-slate-100">
+          <div className="bg-slate-100 border border-slate-200 p-1 rounded-xl inline-flex flex-wrap items-center gap-1">
             <button
               type="button"
               onClick={() => switchSection("modules")}
@@ -358,10 +474,21 @@ export default function ModulesPage() {
               <Layers className="w-3.5 h-3.5 text-purple-600" />
               <span>Master Program ({trainingNames.length})</span>
             </button>
+            <button
+              type="button"
+              onClick={() => switchSection("history")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1.5 ${activeSection === "history"
+                ? "bg-white text-blue-700 shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+                }`}
+            >
+              <History className="w-3.5 h-3.5 text-blue-600" />
+              <span>History Pelatihan ({moduleHistories.length})</span>
+            </button>
           </div>
 
           {activeSection === "modules" && (
-            <>
+            <div className="flex flex-wrap items-center gap-2.5">
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
@@ -376,6 +503,17 @@ export default function ModulesPage() {
                 <option value="Archived">Archived</option>
               </select>
 
+              {canManageModules && modules.length > 0 && (
+                <button
+                  type="button"
+                  onClick={openCreateHistoryModal}
+                  className="flex items-center justify-center gap-1.5 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold px-3.5 py-2 rounded-xl transition whitespace-nowrap"
+                >
+                  <History className="w-3.5 h-3.5" />
+                  <span>+ Catat History Pelatihan</span>
+                </button>
+              )}
+
               {canManageModules && (
                 <button
                   onClick={openAddModule}
@@ -385,7 +523,7 @@ export default function ModulesPage() {
                   Buat Modul &amp; Silabus Baru
                 </button>
               )}
-            </>
+            </div>
           )}
         </div>
       </div>
@@ -411,7 +549,21 @@ export default function ModulesPage() {
         </div>
       )}
 
-      {activeSection === "programs" ? (
+      {activeSection === "history" ? (
+        <ModuleTrainingHistorySection
+          histories={moduleHistories}
+          modules={modules}
+          loading={loadingHistories}
+          canManage={canManageModules}
+          currentUserId={currentUser?.id}
+          onRefresh={loadModuleHistories}
+          onCreateClick={openCreateHistoryModal}
+          onEditClick={openEditHistoryModal}
+          onDeleted={(deletedId) =>
+            setModuleHistories((prev) => prev.filter((h) => h.id !== deletedId))
+          }
+        />
+      ) : activeSection === "programs" ? (
         <TieredSchoolProgramsSection
           canManage={canManageModules}
           onFeedback={notify}
@@ -671,17 +823,25 @@ export default function ModulesPage() {
                       <div className="flex items-center gap-2 text-[11px]">
                         <Link
                           href={`/schedule?moduleId=${mod.id}`}
-                          className="flex-1 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 font-semibold flex items-center justify-center gap-1.5 transition"
+                          className="flex-1 px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 font-semibold flex items-center justify-center gap-1 transition"
                         >
                           <CalendarDays className="w-3 h-3" />
-                          <span>{activeBatchCount} Batch Aktif</span>
+                          <span>{activeBatchCount} Batch</span>
                         </Link>
                         <Link
                           href={`/users-data?moduleId=${mod.id}`}
-                          className="flex-1 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 font-semibold flex items-center justify-center gap-1.5 transition"
+                          className="flex-1 px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 font-semibold flex items-center justify-center gap-1 transition"
                         >
                           <Users className="w-3 h-3" />
                           <span>{participantCount} Peserta</span>
+                        </Link>
+                        <Link
+                          href={`/modules/${mod.id}?section=history`}
+                          className="flex-1 px-2.5 py-2 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-700 font-semibold flex items-center justify-center gap-1 transition"
+                          title="Lihat atau catat History Pelatihan modul ini"
+                        >
+                          <History className="w-3 h-3" />
+                          <span>{historyCountByModule.get(mod.id) || 0} History</span>
                         </Link>
                       </div>
 
@@ -1072,6 +1232,27 @@ export default function ModulesPage() {
             </div>
           </form>
         </div>
+      )}
+
+      {historyModalOpen && (
+        <ModuleTrainingHistoryModal
+          open={historyModalOpen}
+          mode={historyModalMode}
+          initialRecord={editingHistoryRecord}
+          modules={modules}
+          defaultInstructorName={currentUser?.fullName || currentUser?.email || ""}
+          sources={historySources}
+          loadingSources={loadingHistorySources}
+          onRefreshSources={loadHistorySources}
+          onClose={() => setHistoryModalOpen(false)}
+          onSaved={(saved) => {
+            setModuleHistories((prev) => {
+              const exists = prev.some((x) => x.id === saved.id);
+              if (exists) return prev.map((x) => (x.id === saved.id ? saved : x));
+              return [saved, ...prev];
+            });
+          }}
+        />
       )}
     </div>
   );

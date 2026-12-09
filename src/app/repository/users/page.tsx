@@ -32,6 +32,8 @@ import {
   paginateItems,
 } from "@/lib/lms-repository";
 import {
+  appendDefaultEmailDomain,
+  buildAutoEmailFromName,
   parseDelimitedText,
   sanitizeCsvCell,
   validateEmail,
@@ -137,9 +139,9 @@ const HEADER_ALIAS_MAP: Record<string, keyof BulkUserImportRowInput> = {
 
 const BULK_SAMPLE_CSV = [
   "Nama Lengkap,Email,No HP,Role,Gender,Perusahaan,Penempatan,Jabatan,Level,Status,Password",
-  "Andi Wijaya,andi.wijaya@megavision.net.id,081234567890,trainee,Male,Megavision,Bandung Pusat,Teknisi FTTH,Junior,Aktif,Password123!",
-  "Dewi Lestari,dewi.lestari@megavision.net.id,081298765432,trainer,Female,Megavision,Bandung Timur,Senior Trainer FTTH,Senior,Aktif,",
-  "Bambang Prasetyo,bambang.nonaktif@megavision.net.id,081311223344,trainee,Male,Megavision,Cimahi,Teknisi OSP,Junior,Nonaktif,Rahasia123",
+  "Andi Wijaya,andi.wijaya@lms-ops.id,081234567890,trainee,Male,Megavision,Bandung Pusat,Teknisi FTTH,Junior,Aktif,Password123!",
+  "Dewi Lestari,dewi.lestari@lms-ops.id,081298765432,trainer,Female,Megavision,Bandung Timur,Senior Trainer FTTH,Senior,Aktif,",
+  "Bambang Prasetyo,bambang.nonaktif@lms-ops.id,081311223344,trainee,Male,Megavision,Cimahi,Teknisi OSP,Junior,Nonaktif,Rahasia123",
 ].join("\n");
 
 export default function RepositoryUsersPage() {
@@ -164,6 +166,7 @@ export default function RepositoryUsersPage() {
     getPlacementName,
     getPositionName,
     getLevelName,
+    getUserDivision,
   } = store;
 
   const allowed = canAccessRepositoryGroup(currentUser.role, "users");
@@ -186,6 +189,7 @@ export default function RepositoryUsersPage() {
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [emailManuallyEdited, setEmailManuallyEdited] = useState(false);
   const [phoneNumber, setPhoneNumber] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<UserRole>("trainee");
@@ -216,6 +220,16 @@ export default function RepositoryUsersPage() {
   const activeKepalaCount = useMemo(
     () => users.filter((u) => u.role === "kepala_admin" && u.isActive).length,
     [users]
+  );
+
+  const otherUserEmails = useMemo(
+    () =>
+      new Set(
+        users
+          .filter((u) => u.id !== editingUserId)
+          .map((u) => u.email.toLowerCase())
+      ),
+    [users, editingUserId]
   );
 
   const isLockedKepala = (u: UserAccount) =>
@@ -361,7 +375,14 @@ export default function RepositoryUsersPage() {
       });
 
       const fullNameVal = (rowObj.fullName || "").trim();
-      const emailCheck = validateEmail(rowObj.email || "");
+      const rawEmailVal = (rowObj.email || "").trim();
+      const usedEmails = new Set([...existingEmails, ...seenBatchEmails]);
+      const resolvedEmailVal = rawEmailVal
+        ? appendDefaultEmailDomain(rawEmailVal)
+        : fullNameVal.length >= 2
+          ? buildAutoEmailFromName(fullNameVal, usedEmails)
+          : "";
+      const emailCheck = validateEmail(resolvedEmailVal);
       const roleVal = resolvePreviewRole(rowObj.role || "trainee");
       const activeBool = resolvePreviewActive(rowObj.isActive || "Aktif");
       const genderVal = resolvePreviewGender(rowObj.gender || "Male");
@@ -427,6 +448,7 @@ export default function RepositoryUsersPage() {
     setFormError(null);
     setFullName("");
     setEmail("");
+    setEmailManuallyEdited(false);
     setPhoneNumber("");
     setPassword("");
     setRole("trainee");
@@ -445,6 +467,7 @@ export default function RepositoryUsersPage() {
     setFormError(null);
     setFullName(u.fullName);
     setEmail(u.email);
+    setEmailManuallyEdited(true);
     setPhoneNumber(u.phoneNumber);
     setPassword("");
     setRole(u.role);
@@ -647,13 +670,27 @@ export default function RepositoryUsersPage() {
     e.preventDefault();
     setFormError(null);
     const trimmedName = fullName.trim();
-    const trimmedEmail = email.trim();
+    const trimmedEmailRaw = email.trim();
+    const resolvedEmail = trimmedEmailRaw
+      ? appendDefaultEmailDomain(trimmedEmailRaw)
+      : !editingUserId
+        ? buildAutoEmailFromName(trimmedName, otherUserEmails)
+        : "";
+    if (resolvedEmail !== email) {
+      setEmail(resolvedEmail);
+    }
     const trimmedPassword = password.trim();
 
-    if (trimmedName.length < 2 || !trimmedEmail) {
+    if (trimmedName.length < 2 || !resolvedEmail) {
       setFormError("Nama lengkap (minimal 2 karakter) dan email wajib diisi.");
       return;
     }
+    const emailValidation = validateEmail(resolvedEmail);
+    if (!emailValidation.ok || !emailValidation.data) {
+      setFormError(emailValidation.error || "Format email tidak valid.");
+      return;
+    }
+    const finalEmail = emailValidation.data;
     if (trimmedPassword.length > 0 && trimmedPassword.length < 6) {
       setFormError("Password minimal 6 karakter (atau kosongkan untuk tidak mengubah/pakai default).");
       return;
@@ -663,7 +700,7 @@ export default function RepositoryUsersPage() {
       editingUserId !== null
         ? updateUserAccount(editingUserId, {
             fullName: trimmedName,
-            email: trimmedEmail,
+            email: finalEmail,
             phoneNumber: phoneNumber.trim() || "0812",
             role,
             gender,
@@ -676,7 +713,7 @@ export default function RepositoryUsersPage() {
           })
         : addUserAccount({
             fullName: trimmedName,
-            email: trimmedEmail,
+            email: finalEmail,
             phoneNumber: phoneNumber.trim() || "0812",
             role,
             gender,
@@ -871,12 +908,20 @@ export default function RepositoryUsersPage() {
     },
     {
       key: "org",
-      header: "Perusahaan & Penempatan",
+      header: "Perusahaan, Divisi & Job Level",
       render: (u) => (
-        <div>
+        <div className="space-y-0.5">
           <div className="font-medium text-slate-800">{getCompanyName(u.companyId)}</div>
           <div className="text-[11px] text-slate-500">
             {getPlacementName(u.placementId)} • {getPositionName(u.jobPositionId)}
+          </div>
+          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700">
+              {getLevelName(u.jobLevelId)}
+            </span>
+            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700">
+              {getUserDivision(u)}
+            </span>
           </div>
         </div>
       ),
@@ -1259,23 +1304,61 @@ export default function RepositoryUsersPage() {
                 type="text"
                 required
                 value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
+                onChange={(e) => {
+                  const nextName = e.target.value;
+                  setFullName(nextName);
+                  if (!editingUserId && !emailManuallyEdited) {
+                    setEmail(buildAutoEmailFromName(nextName, otherUserEmails));
+                  }
+                }}
                 placeholder="Contoh: Budi Santoso"
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-blue-500"
               />
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
-                Email Akun <span className="text-rose-600">*</span>
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block font-semibold text-slate-700">
+                  Email Akun <span className="text-rose-600">*</span>
+                </label>
+                {!editingUserId && emailManuallyEdited && fullName.trim().length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmailManuallyEdited(false);
+                      setEmail(buildAutoEmailFromName(fullName, otherUserEmails));
+                    }}
+                    className="text-[10px] font-semibold text-blue-600 hover:underline"
+                  >
+                    Auto @lms-ops.id
+                  </button>
+                )}
+              </div>
               <input
-                type="email"
+                type="text"
+                inputMode="email"
                 required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="nama@megavision.net.id"
+                onChange={(e) => {
+                  const nextEmail = e.target.value;
+                  setEmail(nextEmail);
+                  if (!editingUserId) {
+                    setEmailManuallyEdited(nextEmail.trim().length > 0);
+                  }
+                }}
+                onBlur={() => {
+                  const trimmed = email.trim();
+                  if (trimmed && !trimmed.includes("@")) {
+                    setEmail(appendDefaultEmailDomain(trimmed));
+                  }
+                }}
+                placeholder="otomatis: nama@lms-ops.id"
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-blue-500"
               />
+              {!editingUserId && (
+                <p className="mt-1 text-[10px] text-slate-500">
+                  Otomatis mendapat akhiran <span className="font-mono font-semibold text-slate-700">@lms-ops.id</span> setelah mengisi nama (dapat diubah manual).
+                </p>
+              )}
             </div>
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Nomor HP</label>
@@ -1457,7 +1540,7 @@ export default function RepositoryUsersPage() {
                     Nama Lengkap, Email, No HP, Role, Gender, Perusahaan, Penempatan, Jabatan, Level, Status, Password
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    Nilai opsional (Perusahaan/Penempatan/Jabatan/Level/Status/Password) otomatis diisi default sistem jika dikosongkan. Password default: <span className="font-mono font-semibold">Password123!</span>.
+                    Nilai opsional (Email/Perusahaan/Penempatan/Jabatan/Level/Status/Password) otomatis diisi default sistem jika dikosongkan (Email otomatis <span className="font-mono font-semibold">@lms-ops.id</span> dari Nama; Password default: <span className="font-mono font-semibold">Password123!</span>).
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2 shrink-0">
@@ -1504,7 +1587,7 @@ export default function RepositoryUsersPage() {
                   rows={6}
                   value={bulkRawText}
                   onChange={(e) => setBulkRawText(e.target.value)}
-                  placeholder={`Nama Lengkap,Email,No HP,Role,Gender,Perusahaan,Penempatan,Jabatan,Level,Status,Password\nAndi Wijaya,andi@megavision.net.id,08123456789,trainee,Male,Megavision,Bandung Pusat,Teknisi FTTH,Junior,Aktif,Password123!`}
+                  placeholder={`Nama Lengkap,Email,No HP,Role,Gender,Perusahaan,Penempatan,Jabatan,Level,Status,Password\nAndi Wijaya,andi.wijaya@lms-ops.id,08123456789,trainee,Male,Megavision,Bandung Pusat,Teknisi FTTH,Junior,Aktif,Password123!`}
                   className="w-full rounded-xl border border-slate-200 p-3 font-mono text-[11px] outline-none focus:border-indigo-500"
                 />
               </div>

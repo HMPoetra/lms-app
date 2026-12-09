@@ -1,12 +1,13 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { BookOpen, Plus, Search, SquarePen, X } from "lucide-react";
+import { BookOpen, Plus, Search, SquarePen, Trash2, X } from "lucide-react";
 import {
   MasterTrainingName,
   TrainingMethod,
   useLMS,
 } from "@/context/LMSContext";
+import { useFeedback } from "@/context/FeedbackContext";
 
 interface MasterTrainingProgramCardProps {
   canManage: boolean;
@@ -22,11 +23,19 @@ export const MasterTrainingProgramCard: React.FC<
   MasterTrainingProgramCardProps
 > = ({ canManage, onFeedback, onCreated }) => {
   const {
+    can,
     trainingNames,
+    modules,
+    schedules,
+    enrollments,
     addMasterTrainingName,
     updateMasterTrainingName,
     toggleMasterTrainingNameStatus,
+    deleteMasterItem,
   } = useLMS();
+  const { confirm } = useFeedback();
+
+  const canDeleteMaster = canManage && can("delete_master_data");
 
   const [search, setSearch] = useState("");
   const [trnCode, setTrnCode] = useState("");
@@ -39,6 +48,15 @@ export const MasterTrainingProgramCard: React.FC<
     title: string;
     method: TrainingMethod;
   } | null>(null);
+
+  const [deletingProgram, setDeletingProgram] = useState<{
+    id: number;
+    code: string;
+    title: string;
+    refCount: number;
+    reassignToId: number;
+  } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const activeCount = useMemo(
     () => trainingNames.filter((t) => t.isActive).length,
@@ -85,6 +103,74 @@ export const MasterTrainingProgramCard: React.FC<
       setEditing(null);
     } else {
       onFeedback?.("error", res.error || "Gagal memperbarui program pelatihan.");
+    }
+  };
+
+  const handleRequestDeleteProgram = async (prog: MasterTrainingName) => {
+    if (!canDeleteMaster) return;
+    const alternatives = trainingNames.filter((t) => t.id !== prog.id);
+    if (alternatives.length === 0) {
+      onFeedback?.("error", "Minimal harus tersisa 1 Master Program Pelatihan aktif.");
+      return;
+    }
+    const refCount =
+      modules.filter((m) => m.trainingNameId === prog.id).length +
+      schedules.filter((s) => s.trainingNameId === prog.id).length +
+      enrollments.filter((e) => e.trainingNameId === prog.id).length;
+
+    if (refCount === 0) {
+      const ok = await confirm({
+        title: `Hapus Permanen Program ${prog.trainingCode}?`,
+        message: `"${prog.trainingTitle}" belum dipakai modul/jadwal/peserta dan akan dihapus permanen.`,
+        confirmLabel: "Ya, Hapus Permanen",
+        variant: "danger",
+      });
+      if (!ok) return;
+      setDeleteBusy(true);
+      try {
+        const res = await deleteMasterItem("programs", prog.id);
+        if (res.ok) {
+          onFeedback?.("success", `Program ${prog.trainingCode} berhasil dihapus permanen.`);
+        } else {
+          onFeedback?.("error", res.error || "Gagal menghapus program.");
+        }
+      } finally {
+        setDeleteBusy(false);
+      }
+      return;
+    }
+
+    const fallbackAlt = alternatives.find((a) => a.isActive) || alternatives[0];
+    setDeletingProgram({
+      id: prog.id,
+      code: prog.trainingCode,
+      title: prog.trainingTitle,
+      refCount,
+      reassignToId: fallbackAlt.id,
+    });
+  };
+
+  const handleConfirmDeleteReassign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deletingProgram) return;
+    setDeleteBusy(true);
+    try {
+      const res = await deleteMasterItem(
+        "programs",
+        deletingProgram.id,
+        deletingProgram.reassignToId
+      );
+      if (res.ok) {
+        onFeedback?.(
+          "success",
+          `Program ${deletingProgram.code} dihapus & ${deletingProgram.refCount} relasi dialihkan.`
+        );
+        setDeletingProgram(null);
+      } else {
+        onFeedback?.("error", res.error || "Gagal menghapus program pelatihan.");
+      }
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -174,6 +260,53 @@ export const MasterTrainingProgramCard: React.FC<
           </form>
         )}
 
+        {deletingProgram && (
+          <form
+            onSubmit={handleConfirmDeleteReassign}
+            className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-2.5 text-xs"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-rose-900">
+                Hapus {deletingProgram.code} ({deletingProgram.refCount} relasi aktif)?
+              </span>
+              <button
+                type="button"
+                onClick={() => setDeletingProgram(null)}
+                className="p-1 rounded-lg text-rose-700 hover:bg-rose-100"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={deletingProgram.reassignToId}
+                onChange={(e) =>
+                  setDeletingProgram({
+                    ...deletingProgram,
+                    reassignToId: Number(e.target.value),
+                  })
+                }
+                className="flex-1 min-w-[200px] rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 font-medium"
+              >
+                {trainingNames
+                  .filter((t) => t.id !== deletingProgram.id)
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      Alihkan ke: {t.trainingCode} — {t.trainingTitle}
+                    </option>
+                  ))}
+              </select>
+              <button
+                type="submit"
+                disabled={deleteBusy}
+                className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-50"
+              >
+                {deleteBusy ? "Menghapus..." : "Hapus & Alihkan"}
+              </button>
+            </div>
+          </form>
+        )}
+
         <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1 text-xs">
           {visiblePrograms.length === 0 ? (
             <div className="p-6 rounded-xl border border-dashed border-slate-200 text-center text-slate-500">
@@ -245,6 +378,17 @@ export const MasterTrainingProgramCard: React.FC<
                       >
                         {t.isActive ? "Arsip" : "Aktifkan"}
                       </button>
+                      {canDeleteMaster && (
+                        <button
+                          type="button"
+                          disabled={deleteBusy}
+                          onClick={() => handleRequestDeleteProgram(t)}
+                          className="px-2 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold transition disabled:opacity-50"
+                          title="Hapus Permanen Program"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
                     </>
                   )}
                 </div>

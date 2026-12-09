@@ -22,9 +22,9 @@ export async function POST(request: Request) {
     );
   }
 
-  let actor: ReturnType<typeof resolveAuthenticatedUserFromRequest>;
+  let actor: Awaited<ReturnType<typeof resolveAuthenticatedUserFromRequest>>;
   try {
-    actor = resolveAuthenticatedUserFromRequest(request);
+    actor = await resolveAuthenticatedUserFromRequest(request);
   } catch {
     return NextResponse.json(
       { ok: false, error: "Gagal memverifikasi sesi login di server." },
@@ -81,7 +81,7 @@ export async function POST(request: Request) {
       : {};
 
   try {
-    const result = executeLmsServerAction({ actor, action, payload });
+    const result = await executeLmsServerAction({ actor, action, payload });
     return NextResponse.json(
       {
         ok: result.ok,

@@ -19,7 +19,7 @@ export default function RepositoryMasterRedirectPage() {
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 p-6">
-      <InlineDataLoader label="Membuka Master Data Repository..." rows={4} />
+      <InlineDataLoader label="Membuka Master Data..." rows={4} />
     </div>
   );
 }

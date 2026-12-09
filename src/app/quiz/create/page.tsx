@@ -8,6 +8,7 @@ import {
   Link2,
   Plus,
   SlidersHorizontal,
+  Trash2,
 } from "lucide-react";
 
 import React, { useEffect, useMemo, useState } from "react";
@@ -20,6 +21,15 @@ import {
   DEFAULT_MODULE_WEIGHT_CONFIG,
 } from "@/context/LMSContext";
 import { QUIZ_CATEGORY_META } from "@/components/QuizCardHelpers";
+import {
+  MAX_MC_OPTIONS,
+  MIN_MC_OPTIONS,
+  appendMcOption,
+  createDefaultMcOptions,
+  getMcOptionLetter,
+  removeMcOptionAt,
+} from "@/lib/lms-engine";
+import { QuizAttemptLimitField } from "@/components/QuizAttemptLimitField";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
 
 type SubmitTarget = "detail" | "list";
@@ -39,7 +49,7 @@ export default function CreateQuizPage() {
     cloneSopGameToModule,
   } = useLMS();
 
-  const defaultModId = modules[0]?.id ?? 1;
+  const defaultModId = modules[0]?.id ?? 0;
 
   const [selectedModuleId, setSelectedModuleId] = useState<number>(defaultModId);
   const [creatorCategory, setCreatorCategory] = useState<QuizCategory>("Pilihan Ganda");
@@ -49,20 +59,16 @@ export default function CreateQuizPage() {
   const [creatorPassingGrade, setCreatorPassingGrade] = useState<number>(75);
   const [creatorAttemptLimit, setCreatorAttemptLimit] = useState<number>(0);
   const [creatorInstructions, setCreatorInstructions] = useState<string>("");
-  const [creatorLinkedModuleIds, setCreatorLinkedModuleIds] = useState<number[]>([defaultModId]);
+  const [creatorLinkedModuleIds, setCreatorLinkedModuleIds] = useState<number[]>(() =>
+    defaultModId > 0 ? [defaultModId] : []
+  );
   const [creatorStarterMode, setCreatorStarterMode] = useState<
     "custom" | "template" | "empty"
   >("custom");
 
   // Starter item states per category
   const [creatorQText, setCreatorQText] = useState("");
-  const [creatorOpts, setCreatorOpts] = useState<[string, string, string, string, string]>([
-    "A. ",
-    "B. ",
-    "C. ",
-    "D. ",
-    "E. ",
-  ]);
+  const [creatorOpts, setCreatorOpts] = useState<string[]>(() => createDefaultMcOptions());
   const [creatorCorrectIdx, setCreatorCorrectIdx] = useState<number>(0);
 
   const [creatorTtsWord, setCreatorTtsWord] = useState("");
@@ -99,13 +105,16 @@ export default function CreateQuizPage() {
     const modParam = Number(params.get("moduleId"));
     const catParam = params.get("category") as QuizCategory | null;
 
-    if (modParam && modules.some((m) => m.id === modParam)) {
+    if (modParam > 0 && modules.some((m) => m.id === modParam)) {
       const targetMod = modules.find((m) => m.id === modParam);
       setSelectedModuleId(modParam);
       setCreatorLinkedModuleIds([modParam]);
       if (targetMod?.passingGrade) {
         setCreatorPassingGrade(targetMod.passingGrade);
       }
+    } else if (params.get("moduleId") === "0") {
+      setSelectedModuleId(0);
+      setCreatorLinkedModuleIds([]);
     }
 
     if (catParam && QUIZ_CATEGORIES.includes(catParam)) {
@@ -115,8 +124,12 @@ export default function CreateQuizPage() {
   }, []);
 
   const primarySelectedModule = useMemo(
-    () => modules.find((m) => m.id === selectedModuleId) || modules[0],
-    [modules, selectedModuleId]
+    () =>
+      creatorLinkedModuleIds.length > 0
+        ? modules.find((m) => m.id === selectedModuleId && creatorLinkedModuleIds.includes(m.id)) ||
+          modules.find((m) => m.id === creatorLinkedModuleIds[0])
+        : undefined,
+    [modules, selectedModuleId, creatorLinkedModuleIds]
   );
 
   const activeWeightConfig = useMemo(
@@ -130,23 +143,35 @@ export default function CreateQuizPage() {
 
   const toggleLinkedModule = (modId: number) => {
     setCreatorLinkedModuleIds((prev) => {
-      if (prev.includes(modId)) {
-        if (prev.length <= 1) return prev;
-        return prev.filter((id) => id !== modId);
-      }
-      return [...prev, modId];
+      const next = prev.includes(modId)
+        ? prev.filter((id) => id !== modId)
+        : [...prev, modId];
+      setSelectedModuleId(next[0] ?? 0);
+      return next;
     });
+  };
+
+  const setStandaloneMode = () => {
+    setCreatorLinkedModuleIds([]);
+    setSelectedModuleId(0);
   };
 
   const executeCreateQuiz = (target: SubmitTarget) => {
     if (submittingTarget) return;
     setSubmittingTarget(target);
 
-    const targetLinkedIds =
-      creatorLinkedModuleIds.length > 0 ? creatorLinkedModuleIds : [selectedModuleId];
+    const targetLinkedIds = creatorLinkedModuleIds.filter(
+      (id) => id > 0 && modules.some((m) => m.id === id)
+    );
+    const primaryModId =
+      targetLinkedIds.length > 0
+        ? targetLinkedIds.includes(selectedModuleId)
+          ? selectedModuleId
+          : targetLinkedIds[0]
+        : 0;
     const resolvedTitle =
       creatorQuizTitle.trim() ||
-      `${activeMeta.title} — ${primarySelectedModule?.moduleCode || "Modul"}`;
+      `${activeMeta.title} — ${primarySelectedModule?.moduleCode || "Mandiri"}`;
 
     const createdPkg = createQuizPackage({
       title: resolvedTitle,
@@ -158,10 +183,6 @@ export default function CreateQuizPage() {
       instructions: creatorInstructions.trim() || undefined,
       description: creatorQuizDesc.trim() || activeMeta.subtitle,
     });
-
-    const primaryModId = targetLinkedIds.includes(selectedModuleId)
-      ? selectedModuleId
-      : targetLinkedIds[0];
 
     if (creatorStarterMode === "template") {
       if (creatorCategory === "Teka Teki Silang") {
@@ -180,8 +201,8 @@ export default function CreateQuizPage() {
             moduleId: primaryModId,
             quizPackageId: createdPkg.id,
             question: creatorQText.trim(),
-            options: creatorOpts,
-            correctIndex: creatorCorrectIdx,
+            options: creatorOpts.map((o) => o.trim()),
+            correctIndex: Math.min(creatorCorrectIdx, Math.max(0, creatorOpts.length - 1)),
             weight: quizMode === "manual" ? 100 : undefined,
           },
           { skipCategorySync: true }
@@ -264,8 +285,12 @@ export default function CreateQuizPage() {
 
     const nextUrl =
       target === "detail"
-        ? `/quiz/${encodeURIComponent(createdPkg.id)}?moduleId=${primaryModId}`
-        : `/quiz?moduleId=${primaryModId}&quizId=${encodeURIComponent(createdPkg.id)}`;
+        ? primaryModId > 0
+          ? `/quiz/${encodeURIComponent(createdPkg.id)}?moduleId=${primaryModId}`
+          : `/quiz/${encodeURIComponent(createdPkg.id)}`
+        : primaryModId > 0
+          ? `/quiz?moduleId=${primaryModId}&quizId=${encodeURIComponent(createdPkg.id)}`
+          : `/quiz?moduleId=0&quizId=${encodeURIComponent(createdPkg.id)}`;
 
     dispatchNavigationStart(nextUrl);
     router.push(nextUrl);
@@ -291,7 +316,7 @@ export default function CreateQuizPage() {
         {/* Top Action Navigation Strip */}
         <div className="px-4 sm:px-6 py-3 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
           <Link
-            href={`/quiz?moduleId=${selectedModuleId}`}
+            href={selectedModuleId > 0 ? `/quiz?moduleId=${selectedModuleId}` : "/quiz"}
             className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 hover:text-blue-700 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:border-blue-300 transition"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
@@ -320,9 +345,13 @@ export default function CreateQuizPage() {
               <span className="text-[11px] font-semibold text-blue-700 bg-white px-2.5 py-0.5 rounded-full border border-blue-200/80">
                 Trainer Assessment Builder
               </span>
-              {primarySelectedModule && (
+              {primarySelectedModule ? (
                 <span className="font-mono text-[11px] font-semibold text-slate-700 bg-white px-2.5 py-0.5 rounded-full border border-slate-200">
-                  Default Modul: {primarySelectedModule.moduleCode}
+                  Modul: {primarySelectedModule.moduleCode}
+                </span>
+              ) : (
+                <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                  Mode: Mandiri (Tanpa Modul)
                 </span>
               )}
             </div>
@@ -440,16 +469,9 @@ export default function CreateQuizPage() {
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1.5">
-                  Batas Percobaan (0 = Bebas)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={20}
+                <QuizAttemptLimitField
                   value={creatorAttemptLimit}
-                  onChange={(e) => setCreatorAttemptLimit(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  onChange={setCreatorAttemptLimit}
                 />
               </div>
             </div>
@@ -481,52 +503,94 @@ export default function CreateQuizPage() {
             </div>
           </div>
 
-          {/* STEP 3: CHECKLIST MULTI-SELECT MODUL TERKAIT */}
+          {/* STEP 3: CHECKLIST MULTI-SELECT MODUL TERKAIT (OPSIONAL) */}
           <div className="lg:col-span-6 bg-white rounded-2xl p-4 sm:p-6 border border-slate-200/90 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <label className="font-bold text-slate-800 text-xs flex items-center gap-2">
                 <Link2 className="w-3.5 h-3.5 text-blue-600" />
-                <span>3. Tentukan Modul Terkait</span>
+                <span>3. Tentukan Modul Terkait (Opsional)</span>
               </label>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                {creatorLinkedModuleIds.length} Modul Dipilih
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                  creatorLinkedModuleIds.length === 0
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : "bg-blue-50 text-blue-700 border-blue-200"
+                }`}
+              >
+                {creatorLinkedModuleIds.length === 0
+                  ? "Mandiri (Tanpa Modul)"
+                  : `${creatorLinkedModuleIds.length} Modul Dipilih`}
               </span>
             </div>
 
             <p className="text-[11px] text-slate-500">
-              Anda boleh memilih lebih dari 1 modul. Paket quiz ini akan otomatis muncul pada daftar
-              evaluasi serta fitur <strong>Sisipkan Kuis</strong> di seluruh modul yang dipilih.
+              Anda dapat membuat quiz dan menambah soal secara <strong>mandiri tanpa modul</strong>{" "}
+              terlebih dahulu, lalu membagikannya via kode unik/QR atau mengaitkannya ke satu atau
+              lebih modul kapan saja.
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto pr-1">
-              {modules.map((mod) => {
-                const checked = creatorLinkedModuleIds.includes(mod.id);
-                return (
-                  <label
-                    key={mod.id}
-                    className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ${checked
-                      ? "bg-blue-50/70 border-blue-500 ring-1 ring-blue-500/20"
-                      : "bg-slate-50/70 border-slate-200 hover:bg-white"
-                      }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleLinkedModule(mod.id)}
-                      className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <div className="min-w-0">
-                      <div className="font-mono text-[10px] font-semibold text-blue-600">
-                        {mod.moduleCode}
+            <button
+              type="button"
+              onClick={setStandaloneMode}
+              className={`w-full flex items-start gap-2.5 p-3 rounded-xl border text-left transition ${
+                creatorLinkedModuleIds.length === 0
+                  ? "bg-emerald-50/80 border-emerald-500 ring-1 ring-emerald-500/20"
+                  : "bg-slate-50/70 border-slate-200 hover:bg-white"
+              }`}
+            >
+              <input
+                type="radio"
+                readOnly
+                checked={creatorLinkedModuleIds.length === 0}
+                className="mt-0.5 text-emerald-600 focus:ring-emerald-500 pointer-events-none"
+              />
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold text-emerald-800">
+                  Quiz Mandiri (Tanpa Modul)
+                </div>
+                <div className="text-[10px] text-slate-600 leading-snug">
+                  Buat soal langsung tanpa terikat modul. Tetap mendukung link publik, QR barcode,
+                  Live Score, dan dapat dikaitkan ke modul nanti.
+                </div>
+              </div>
+            </button>
+
+            {modules.length === 0 ? (
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-[11px] text-slate-600">
+                Belum ada modul pembelajaran di database. Paket ini otomatis disimpan sebagai{" "}
+                <strong>Quiz Mandiri (Tanpa Modul)</strong>.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto pr-1">
+                {modules.map((mod) => {
+                  const checked = creatorLinkedModuleIds.includes(mod.id);
+                  return (
+                    <label
+                      key={mod.id}
+                      className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ${checked
+                        ? "bg-blue-50/70 border-blue-500 ring-1 ring-blue-500/20"
+                        : "bg-slate-50/70 border-slate-200 hover:bg-white"
+                        }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleLinkedModule(mod.id)}
+                        className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      <div className="min-w-0">
+                        <div className="font-mono text-[10px] font-semibold text-blue-600">
+                          {mod.moduleCode}
+                        </div>
+                        <div className="text-[11px] font-semibold text-slate-800 leading-snug line-clamp-2">
+                          {mod.moduleTitle}
+                        </div>
                       </div>
-                      <div className="text-[11px] font-semibold text-slate-800 leading-snug line-clamp-2">
-                        {mod.moduleTitle}
-                      </div>
-                    </div>
-                  </label>
-                );
-              })}
-            </div>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
@@ -591,30 +655,33 @@ export default function CreateQuizPage() {
                       required
                     />
                   </div>
-                  <div className="space-y-2">
-                    <div className="font-semibold text-slate-700">
-                      Pilihan Jawaban (A–E) &amp; Kunci Jawaban:
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-semibold text-slate-700">
+                        Pilihan Jawaban (A–{getMcOptionLetter(creatorOpts.length - 1)}) &amp; Kunci Jawaban:
+                      </div>
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        {creatorOpts.length} Opsi (min. {MIN_MC_OPTIONS})
+                      </span>
                     </div>
                     {creatorOpts.map((opt, idx) => (
-                      <div key={idx} className="flex items-center gap-2.5">
+                      <div key={idx} className="flex items-center gap-2">
+                        <span className="w-7 h-9 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 font-mono font-bold text-xs inline-flex items-center justify-center shrink-0">
+                          {getMcOptionLetter(idx)}
+                        </span>
                         <input
                           type="text"
                           value={opt}
+                          placeholder={`Tulis pilihan jawaban ${getMcOptionLetter(idx)}...`}
                           onChange={(e) => {
-                            const copy = [...creatorOpts] as [
-                              string,
-                              string,
-                              string,
-                              string,
-                              string
-                            ];
+                            const copy = [...creatorOpts];
                             copy[idx] = e.target.value;
                             setCreatorOpts(copy);
                           }}
-                          className="flex-1 rounded-xl border border-slate-200 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          className="flex-1 min-w-0 rounded-xl border border-slate-200 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                           required
                         />
-                        <label className="flex items-center gap-1.5 font-semibold text-emerald-700 shrink-0 px-3 py-1.5 rounded-xl bg-white border border-slate-200 cursor-pointer">
+                        <label className="flex items-center gap-1.5 font-semibold text-emerald-700 shrink-0 px-2.5 sm:px-3 py-1.5 rounded-xl bg-white border border-slate-200 cursor-pointer">
                           <input
                             type="radio"
                             name="creatorCorrect"
@@ -623,8 +690,36 @@ export default function CreateQuizPage() {
                           />
                           <span>Kunci</span>
                         </label>
+                        <button
+                          type="button"
+                          disabled={creatorOpts.length <= MIN_MC_OPTIONS}
+                          onClick={() => {
+                            const next = removeMcOptionAt(creatorOpts, creatorCorrectIdx, idx);
+                            setCreatorOpts(next.options);
+                            setCreatorCorrectIdx(next.correctIndex);
+                          }}
+                          title={
+                            creatorOpts.length <= MIN_MC_OPTIONS
+                              ? `Minimal ${MIN_MC_OPTIONS} pilihan jawaban`
+                              : `Hapus opsi ${getMcOptionLetter(idx)}`
+                          }
+                          aria-label={`Hapus opsi ${getMcOptionLetter(idx)}`}
+                          className="p-2 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 disabled:opacity-35 disabled:cursor-not-allowed transition shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     ))}
+                    {creatorOpts.length < MAX_MC_OPTIONS && (
+                      <button
+                        type="button"
+                        onClick={() => setCreatorOpts((prev) => appendMcOption(prev))}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-dashed border-blue-300 bg-blue-50/60 hover:bg-blue-50 text-blue-700 text-xs font-semibold transition"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Tambah Opsi {getMcOptionLetter(creatorOpts.length)}</span>
+                      </button>
+                    )}
                   </div>
                 </>
               )}
@@ -859,34 +954,44 @@ export default function CreateQuizPage() {
 
           {creatorStarterMode === "empty" && (
             <div className="p-4 rounded-xl bg-blue-50/80 border border-blue-200 text-blue-900">
-              Paket Quiz akan dibuat terkait ke{" "}
-              <strong>{creatorLinkedModuleIds.length} modul</strong>. Setelah disimpan, Anda
-              dapat langsung menambahkan item soal/builder di halaman <strong>Detail</strong>.
+              {creatorLinkedModuleIds.length === 0 ? (
+                <>
+                  Paket Quiz akan dibuat sebagai <strong>Quiz Mandiri (Tanpa Modul)</strong>.
+                  Setelah disimpan, Anda dapat langsung menambahkan item soal/builder di halaman{" "}
+                  <strong>Detail</strong>.
+                </>
+              ) : (
+                <>
+                  Paket Quiz akan dibuat terkait ke{" "}
+                  <strong>{creatorLinkedModuleIds.length} modul</strong>. Setelah disimpan, Anda
+                  dapat langsung menambahkan item soal/builder di halaman <strong>Detail</strong>.
+                </>
+              )}
             </div>
           )}
         </div>
 
         {/* SUBMIT BAR */}
-        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-sm flex flex-col-reverse sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3">
           <Link
-            href={`/quiz?moduleId=${selectedModuleId}`}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition"
+            href={selectedModuleId > 0 ? `/quiz?moduleId=${selectedModuleId}` : "/quiz"}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
             <span>Batal &amp; Kembali</span>
           </Link>
 
-          <div className="flex flex-wrap items-center justify-end gap-2.5">
+          <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-end gap-2.5">
             <button
               type="button"
               disabled={submittingTarget !== null}
               onClick={handleSaveAndBackToList}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-semibold transition disabled:opacity-60"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-semibold transition disabled:opacity-60"
             >
               {submittingTarget === "list" ? (
                 <span className="w-3.5 h-3.5 rounded-full border-2 border-slate-700 border-t-transparent animate-spin shrink-0" />
               ) : (
-                <Plus className="w-3.5 h-3.5 text-emerald-600" />
+                <Plus className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               )}
               <span>Simpan &amp; Kembali ke Daftar</span>
             </button>
@@ -894,12 +999,12 @@ export default function CreateQuizPage() {
             <button
               type="submit"
               disabled={submittingTarget !== null}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm transition disabled:opacity-60"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm transition disabled:opacity-60"
             >
               {submittingTarget === "detail" ? (
                 <span className="w-3.5 h-3.5 rounded-full border-2 border-white border-t-transparent animate-spin shrink-0" />
               ) : (
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               )}
               <span>Simpan &amp; Buka Halaman Detail</span>
             </button>

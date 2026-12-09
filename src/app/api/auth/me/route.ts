@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    const user = resolveAuthenticatedUserFromRequest(request);
+    const user = await resolveAuthenticatedUserFromRequest(request);
     if (!user) {
       return NextResponse.json(
         { ok: false, error: "Sesi autentikasi tidak ditemukan atau sudah berakhir." },

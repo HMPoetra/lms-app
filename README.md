@@ -1,6 +1,6 @@
 # MEGAVISION Training Center 2026 — Learning Management System (LMS)
 
-Aplikasi web **Learning Management System (LMS) & Pelatihan Operasional Telekomunikasi** terpadu dengan arsitektur **Single Unified Store (`LMSContext` + `localStorage`)**, **Role-Based Access Control (RBAC 4 Aktor)**, **Dynamic Quiz Weighting Engine**, dan **5 Arena Evaluasi Interaktif** (`Pilihan Ganda`, `Esay`, `Tugas`, `Teka Teki Silang`, `Games`).
+Aplikasi web **Learning Management System (LMS) & Pelatihan Operasional Telekomunikasi** terpadu dengan arsitektur **Supabase PostgreSQL (`.env.local`) + Server-Authoritative Actions**, **Role-Based Access Control (RBAC 4 Aktor)**, **Dynamic Quiz Weighting Engine**, **5 Arena Evaluasi Interaktif** (`Pilihan Ganda`, `Esay`, `Tugas`, `Teka Teki Silang`, `Games`), **Akses Kuis/Games/TTS via Kode Unik & QR Barcode tanpa login**, dan **Virtual Meeting Room (LiveKit WebRTC SFU)** dengan akses tamu via link.
 
 ---
 
@@ -11,15 +11,15 @@ npm install
 npm run dev
 ```
 
-Buka browser di `http://localhost:3000` (beranda informasi LMS, login demo via `/login`, atau navigasi sesuai role aktif).
+Buka browser di `http://localhost:3000`, login melalui `/login` menggunakan akun pengguna yang terdaftar di Supabase (`users`), akses Virtual Meeting lewat link `/meetings/[code]`, atau kerjakan Quiz/Games/TTS tanpa login melalui `/quiz/play` (Kode Unik / Link Share / Scan QR).
 
-Seluruh perubahan data (modul, jadwal, peserta, skor evaluasi, progres belajar, catatan pribadi, log proctoring, dan master select box) tersimpan otomatis di browser (`localStorage` key `megavision_lms_store_v1`) dan dapat dikembalikan ke kondisi awal melalui tombol **Reset Data Demo** pada halaman `/settings` (khusus Kepala Admin).
+Seluruh perubahan data operasional (modul, materi, bahan ajar pustaka, jadwal, peserta, bank soal, skor evaluasi, histori pelatihan, virtual meeting, dan master data) tersimpan langsung di database Supabase yang dikonfigurasi pada `.env.local`.
 
 ---
 
 ## Aktor & Hak Akses (RBAC 4 Role)
 
-1. **`kepala_admin` (Kepala Admin)**: Akses penuh ke semua menu, verifikasi/approval modul & Weekly Report TC, Preview Trainee di Portal Trainee, serta tombol **Reset Data Demo**.
+1. **`kepala_admin` (Kepala Admin)**: Akses penuh ke semua menu, verifikasi/approval modul & Weekly Report TC, serta Preview Trainee di Portal Trainee.
 2. **`admin` (Admin Operasional)**: Pengelolaan Data Peserta (`/users-data`), Jadwal Pelatihan (`/schedule`), Laporan & Weekly TC (`/reports`), serta Master Select Box, Akun, & Log Audit (`/settings`).
 3. **`trainer` (Trainer / Instruktur)**: CRUD Modul & Sub-Materi (`/modules`, `/modules/[id]`), Pengaturan Bobot & Builder 5 Kategori Quiz (`/quiz`), Jadwal (`/schedule`), Laporan TC (`/reports`), serta Penilaian & Audit Proctoring (`/users-data`).
 4. **`trainee` (Trainee / Peserta)**: Portal Pembelajaran (`/trainee-portal`) untuk belajar materi, mengerjakan 5 jenis quiz/evaluasi secara langsung (termasuk anti-cheat deteksi pindah tab pada Pilihan Ganda), melihat transkrip nilai real-time, serta mencetak Raport dan E-Sertifikat kelulusan.
@@ -46,4 +46,4 @@ Seluruh perubahan data (modul, jadwal, peserta, skor evaluasi, progres belajar, 
 7. **Portal Pembelajaran Trainee & Halaman Cetak (`/trainee-portal`, `/print/raport`, `/print/certificate`)**:
    - Tab Ringkasan, Materi & Silabus (penandaan selesai + catatan pribadi), Evaluasi & Quiz (runner interaktif 5 kategori + proctoring fokus tab), serta Transkrip & E-Sertifikat (terbuka jika `Status = Completed` dan `Lulus KKM`).
 8. **Konfigurasi Master Data & Audit (`/settings`)**:
-   - CRUD Master Data Select Box (`Job Position`, `Job Level`, `Placement`, `Company`, `Training Name`), manajemen akun pengguna, Log Audit Sistem, dan Reset Data Demo.
+   - CRUD Master Data Select Box (`Job Position`, `Job Level`, `Placement`, `Company`, `Training Name`), manajemen akun pengguna, dan Log Audit Sistem.

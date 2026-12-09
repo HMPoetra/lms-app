@@ -3,11 +3,42 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
+import { useLanguage } from "@/context/LanguageContext";
 
 export { PageLoadingView, InlineDataLoader, ChartSkeleton, TableSkeleton } from "./PageLoadingView";
 export type { LoadingSkeletonVariant } from "./PageLoadingView";
 
 const NAV_START_EVENT = "lms:nav-start";
+const SLOW_NAV_PILL_DELAY_MS = 420;
+const STALLED_NAV_SAFETY_TIMEOUT_MS = 4500;
+
+interface NavStartDetail {
+  href?: string;
+  key?: string;
+}
+
+function normalizeRouteKey(
+  pathname: string,
+  search?: string | URLSearchParams | null
+): string {
+  const rawPath = pathname || "/";
+  const cleanPath = rawPath.length > 1 ? rawPath.replace(/\/+$/, "") : rawPath;
+  let cleanQuery = "";
+
+  if (typeof search === "string") {
+    const stripped = search.replace(/^\?/, "");
+    cleanQuery = stripped ? new URLSearchParams(stripped).toString() : "";
+  } else if (search) {
+    cleanQuery = search.toString();
+  }
+
+  return cleanQuery ? `${cleanPath}?${cleanQuery}` : cleanPath;
+}
+
+function getWindowRouteKey(): string {
+  if (typeof window === "undefined") return "/";
+  return normalizeRouteKey(window.location.pathname, window.location.search);
+}
 
 /**
  * Triggers the global page-transition loading indicator before programmatic router.push().
@@ -16,12 +47,13 @@ const NAV_START_EVENT = "lms:nav-start";
 export function dispatchNavigationStart(targetHref?: string) {
   if (typeof window === "undefined") return;
 
+  let nextKey = "";
   if (targetHref) {
     try {
       const nextUrl = new URL(targetHref, window.location.href);
       if (nextUrl.origin !== window.location.origin) return;
-      const currentKey = `${window.location.pathname}${window.location.search}`;
-      const nextKey = `${nextUrl.pathname}${nextUrl.search}`;
+      const currentKey = getWindowRouteKey();
+      nextKey = normalizeRouteKey(nextUrl.pathname, nextUrl.search);
       if (currentKey === nextKey) return;
     } catch {
       return;
@@ -29,7 +61,9 @@ export function dispatchNavigationStart(targetHref?: string) {
   }
 
   window.dispatchEvent(
-    new CustomEvent(NAV_START_EVENT, { detail: { href: targetHref || "" } })
+    new CustomEvent<NavStartDetail>(NAV_START_EVENT, {
+      detail: { href: targetHref || "", key: nextKey },
+    })
   );
 }
 
@@ -40,7 +74,7 @@ function NavigationRouteObserver({
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const routeKey = `${pathname || ""}?${searchParams?.toString() || ""}`;
+  const routeKey = normalizeRouteKey(pathname || "/", searchParams);
 
   useEffect(() => {
     onRouteKeyChange(routeKey);
@@ -54,15 +88,18 @@ function NavigationRouteObserver({
  * Driven exclusively by real route transitions and real LMSContext data fetch/sync states.
  */
 export function NavigationProgressOverlay() {
-  const [isNavigating, setIsNavigating] = useState(false);
+  const { tr } = useLanguage();
   const [navProgress, setNavProgress] = useState(0);
   const [barVisible, setBarVisible] = useState(false);
+  const [isFadingOut, setIsFadingOut] = useState(false);
   const [showNavPill, setShowNavPill] = useState(false);
 
   const lastRouteKeyRef = useRef<string | null>(null);
+  const pendingTargetKeyRef = useRef<string | null>(null);
   const isNavigatingRef = useRef(false);
   const progressIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pillTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const safetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -74,6 +111,10 @@ export function NavigationProgressOverlay() {
     if (pillTimerRef.current) {
       clearTimeout(pillTimerRef.current);
       pillTimerRef.current = null;
+    }
+    if (fadeTimerRef.current) {
+      clearTimeout(fadeTimerRef.current);
+      fadeTimerRef.current = null;
     }
     if (finishTimerRef.current) {
       clearTimeout(finishTimerRef.current);
@@ -88,45 +129,57 @@ export function NavigationProgressOverlay() {
   const completeNavigation = useCallback(() => {
     if (!isNavigatingRef.current) return;
     isNavigatingRef.current = false;
+    pendingTargetKeyRef.current = null;
     clearNavTimers();
     setShowNavPill(false);
     setNavProgress(100);
 
+    fadeTimerRef.current = setTimeout(() => {
+      setIsFadingOut(true);
+    }, 160);
+
     finishTimerRef.current = setTimeout(() => {
-      setIsNavigating(false);
       setBarVisible(false);
+      setIsFadingOut(false);
       setNavProgress(0);
-    }, 240);
+    }, 360);
   }, [clearNavTimers]);
 
-  const beginNavigation = useCallback(() => {
-    clearNavTimers();
-    isNavigatingRef.current = true;
-    setIsNavigating(true);
-    setBarVisible(true);
-    setNavProgress((prev) => (prev > 20 && prev < 85 ? prev : 24));
-    setShowNavPill(false);
-
-    // Show floating status pill if transition takes > 90ms so fast clicks don't flash
-    pillTimerRef.current = setTimeout(() => {
-      if (isNavigatingRef.current) {
-        setShowNavPill(true);
+  const beginNavigation = useCallback(
+    (targetKey?: string) => {
+      if (isNavigatingRef.current && targetKey && pendingTargetKeyRef.current === targetKey) {
+        return;
       }
-    }, 90);
 
-    progressIntervalRef.current = setInterval(() => {
-      setNavProgress((prev) => {
-        if (prev >= 88) return prev;
-        const step = prev < 50 ? 11 : prev < 75 ? 5 : 2;
-        return Math.min(88, prev + step);
+      clearNavTimers();
+      isNavigatingRef.current = true;
+      pendingTargetKeyRef.current = targetKey || null;
+      setIsFadingOut(false);
+      setBarVisible(true);
+      setNavProgress(22);
+      setShowNavPill(false);
+
+      // Single RAF advances CSS transform to 84% smoothly on GPU without a 120ms setInterval React re-render loop
+      requestAnimationFrame(() => {
+        if (isNavigatingRef.current) {
+          setNavProgress(84);
+        }
       });
-    }, 120);
 
-    // Safety timeout so aborted or cancelled navigations never get stuck
-    safetyTimerRef.current = setTimeout(() => {
-      completeNavigation();
-    }, 8000);
-  }, [clearNavTimers, completeNavigation]);
+      // Show subtle status pill only if transition takes > 420ms so normal clicks never flash
+      pillTimerRef.current = setTimeout(() => {
+        if (isNavigatingRef.current) {
+          setShowNavPill(true);
+        }
+      }, SLOW_NAV_PILL_DELAY_MS);
+
+      // Safety timeout so aborted or cancelled navigations never get stuck
+      safetyTimerRef.current = setTimeout(() => {
+        completeNavigation();
+      }, STALLED_NAV_SAFETY_TIMEOUT_MS);
+    },
+    [clearNavTimers, completeNavigation]
+  );
 
   const handleRouteKeyChange = useCallback(
     (nextRouteKey: string) => {
@@ -142,7 +195,7 @@ export function NavigationProgressOverlay() {
     [completeNavigation]
   );
 
-  // Listen to real <a> clicks, browser back/forward (popstate), and custom router.push dispatches
+  // Listen in capture phase so Next.js <Link> clicks (which preventDefault in React bubble phase) trigger top progress immediately
   useEffect(() => {
     const handleDocumentClick = (e: MouseEvent) => {
       if (
@@ -162,6 +215,11 @@ export function NavigationProgressOverlay() {
       if (anchor.dataset.noNavLoader !== undefined) return;
       if (anchor.hasAttribute("download")) return;
 
+      const nestedButton = targetEl?.closest("button");
+      if (nestedButton && anchor.contains(nestedButton)) {
+        return;
+      }
+
       const targetAttr = anchor.getAttribute("target");
       if (targetAttr && targetAttr !== "_self") return;
 
@@ -179,24 +237,39 @@ export function NavigationProgressOverlay() {
       try {
         const destUrl = new URL(anchor.href, window.location.href);
         if (destUrl.origin !== window.location.origin) return;
-        const currentKey = `${window.location.pathname}${window.location.search}`;
-        const nextKey = `${destUrl.pathname}${destUrl.search}`;
-        if (currentKey === nextKey) return;
-        beginNavigation();
+        const currentKey = getWindowRouteKey();
+        const nextKey = normalizeRouteKey(destUrl.pathname, destUrl.search);
+        if (currentKey === nextKey) {
+          if (isNavigatingRef.current) {
+            completeNavigation();
+          }
+          return;
+        }
+        beginNavigation(nextKey);
       } catch {
         // Ignore malformed URLs
       }
     };
 
     const handlePopState = () => {
-      const nextKey = `${window.location.pathname}${window.location.search}`;
-      if (lastRouteKeyRef.current !== null && `${nextKey}` !== lastRouteKeyRef.current) {
-        beginNavigation();
+      const nextKey = getWindowRouteKey();
+      const observedKey = lastRouteKeyRef.current ?? nextKey;
+      if (nextKey !== observedKey) {
+        beginNavigation(nextKey);
       }
     };
 
-    const handleCustomNavStart = () => {
-      beginNavigation();
+    const handleCustomNavStart = (e: Event) => {
+      const customEvent = e as CustomEvent<NavStartDetail>;
+      const requestedKey = customEvent.detail?.key || "";
+      const currentKey = getWindowRouteKey();
+      if (
+        requestedKey &&
+        (requestedKey === currentKey || requestedKey === lastRouteKeyRef.current)
+      ) {
+        return;
+      }
+      beginNavigation(requestedKey || undefined);
     };
 
     document.addEventListener("click", handleDocumentClick, true);
@@ -209,7 +282,7 @@ export function NavigationProgressOverlay() {
       window.removeEventListener(NAV_START_EVENT, handleCustomNavStart);
       clearNavTimers();
     };
-  }, [beginNavigation, clearNavTimers]);
+  }, [beginNavigation, clearNavTimers, completeNavigation]);
 
   return (
     <>
@@ -217,30 +290,36 @@ export function NavigationProgressOverlay() {
         <NavigationRouteObserver onRouteKeyChange={handleRouteKeyChange} />
       </Suspense>
 
-      <div className="lms-nav-loader pointer-events-none fixed inset-x-0 top-0 z-[120]">
-        {barVisible && (
-          <div className="h-[2px] w-full bg-slate-200/70 overflow-hidden">
-            <div
-              className="h-full bg-blue-600 transition-[width,opacity] duration-200 ease-out"
-              style={{
-                width: `${navProgress}%`,
-                opacity: navProgress === 100 && !isNavigating ? 0 : 1,
-              }}
-            />
-          </div>
-        )}
+      {barVisible && (
+        <div
+          aria-hidden="true"
+          className="lms-nav-loader pointer-events-none fixed inset-x-0 top-0 z-[120] h-[2.5px] bg-transparent overflow-hidden"
+        >
+          <div
+            className="h-full w-full origin-left bg-blue-600 transition-[transform,opacity] duration-700 ease-out will-change-transform"
+            style={{
+              transform: `scaleX(${Math.max(0, Math.min(100, navProgress)) / 100})`,
+              opacity: isFadingOut ? 0 : 1,
+            }}
+          />
+        </div>
+      )}
 
-        {showNavPill && (
-          <div className="mt-3 flex justify-center px-4">
-            <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/95 backdrop-blur-md px-3.5 py-1.5 shadow-md animate-[lmsFadeSlideUp_0.16s_ease-out]">
-              <Loader2 className="w-3.5 h-3.5 text-blue-600 animate-spin" />
-              <span className="text-xs font-medium text-slate-700">
-                Memuat halaman...
-              </span>
-            </div>
+      {showNavPill && (
+        <div
+          data-no-translate="true"
+          role="status"
+          aria-live="polite"
+          className="lms-nav-loader pointer-events-none fixed inset-x-0 bottom-20 lg:bottom-6 z-[120] flex justify-center px-4"
+        >
+          <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 shadow-md">
+            <Loader2 className="w-3.5 h-3.5 text-blue-600 animate-spin shrink-0" />
+            <span className="text-xs font-medium text-slate-700 whitespace-nowrap">
+              {tr("Memuat halaman...", "Loading page...")}
+            </span>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </>
   );
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import {
   AlertTriangle,
   Archive,
-  BookOpen,
+  ArrowUpRight,
   Briefcase,
   Building2,
   Check,
@@ -15,7 +15,6 @@ import {
   Layers,
   MapPin,
   Plus,
-  RefreshCw,
   Search,
   Settings,
   SquarePen,
@@ -24,14 +23,13 @@ import {
   X,
 } from "lucide-react";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useFeedback } from "@/context/FeedbackContext";
 import { MasterTrainingProgramCard } from "@/components/MasterTrainingProgramCard";
 import {
   useLMS,
+  MasterCategoryKey,
   TrainingMethod,
-  UserRole,
-  GenderType,
   AuditLogItem,
   ROLE_METADATA,
 } from "@/context/LMSContext";
@@ -46,6 +44,9 @@ export default function SettingsMasterAuditPage() {
     jobLevels,
     trainingNames,
     users,
+    modules,
+    schedules,
+    enrollments,
     auditLogs,
     addMasterCompany,
     updateMasterCompany,
@@ -59,17 +60,11 @@ export default function SettingsMasterAuditPage() {
     addMasterJobLevel,
     updateMasterJobLevel,
     toggleMasterJobLevelStatus,
-    addUserAccount,
-    updateUserAccount,
-    toggleUserStatus,
-    deleteUserAccount,
-    resetDemoData,
-    getCompanyName,
-    getPlacementName,
+    deleteMasterItem,
   } = useLMS();
 
   const { notify, confirm } = useFeedback();
-  const [activeTab, setActiveTab] = useState<"MASTER" | "USERS" | "AUDIT">(
+  const [activeTab, setActiveTab] = useState<"MASTER" | "AUDIT">(
     "MASTER"
   );
   const [feedback, setFeedback] = useState<{
@@ -109,94 +104,21 @@ export default function SettingsMasterAuditPage() {
     field2: string;
   } | null>(null);
 
-  // User/Trainer/Admin Form + Filter + Edit States
-  const [uName, setUName] = useState("");
-  const [uEmail, setUEmail] = useState("");
-  const [uPhone, setUPhone] = useState("0813");
-  const [uRole, setURole] = useState<UserRole>("trainer");
-  const [uCompanyId, setUCompanyId] = useState<number>(companies[0]?.id || 1);
-  const [uPlacementId, setUPlacementId] = useState<number>(placements[0]?.id || 1);
-  const [uPositionId, setUPositionId] = useState<number>(jobPositions[0]?.id || 1);
-  const [uLevelId, setULevelId] = useState<number>(jobLevels[0]?.id || 1);
-
-  useEffect(() => {
-    if (companies.length > 0 && !companies.some((c) => c.id === uCompanyId)) {
-      setUCompanyId(companies[0].id);
-    }
-    if (placements.length > 0 && !placements.some((p) => p.id === uPlacementId)) {
-      setUPlacementId(placements[0].id);
-    }
-    if (jobPositions.length > 0 && !jobPositions.some((p) => p.id === uPositionId)) {
-      setUPositionId(jobPositions[0].id);
-    }
-    if (jobLevels.length > 0 && !jobLevels.some((l) => l.id === uLevelId)) {
-      setULevelId(jobLevels[0].id);
-    }
-  }, [
-    companies,
-    placements,
-    jobPositions,
-    jobLevels,
-    uCompanyId,
-    uPlacementId,
-    uPositionId,
-    uLevelId,
-  ]);
-
-  const [userSearch, setUserSearch] = useState("");
-  const [userRoleFilter, setUserRoleFilter] = useState<string>("ALL");
-  const [editingUserModal, setEditingUserModal] = useState<{
-    id: string;
-    fullName: string;
-    email: string;
-    phoneNumber: string;
-    role: UserRole;
-    gender: GenderType;
-    companyId: number;
-    placementId: number;
-    jobPositionId: number;
-    jobLevelId: number;
+  const canDeleteMaster = can("delete_master_data");
+  const [deleteMasterPending, setDeleteMasterPending] = useState<{
+    category: MasterCategoryKey;
+    id: number;
+    title: string;
+    refCount: number;
+    reassignToId: number;
   } | null>(null);
+  const [deleteMasterBusy, setDeleteMasterBusy] = useState(false);
 
   // Audit Log Filter & Detail Modal States
   const [auditSearch, setAuditSearch] = useState("");
   const [auditTableFilter, setAuditTableFilter] = useState("ALL");
   const [selectedAuditItem, setSelectedAuditItem] =
     useState<AuditLogItem | null>(null);
-
-  const handleResetDemo = async () => {
-    const accepted = await confirm({
-      title: "Reset Seluruh Data ke Kondisi Demo Awal?",
-      message:
-        "Seluruh perubahan data peserta, modul, jadwal, penilaian kuis, laporan, dan log audit yang tersimpan di database server akan dikembalikan ke baseline demo awal.",
-      confirmLabel: "Ya, Reset Data Demo",
-      cancelLabel: "Batal",
-      variant: "danger",
-    });
-    if (!accepted) {
-      return;
-    }
-    const res = await resetDemoData();
-    if (res.ok) {
-      showFeedback("success", "Seluruh data berhasil dikembalikan ke kondisi demo awal.");
-    } else if (res.error) {
-      showFeedback("error", res.error);
-    }
-  };
-
-  const filteredUsers = useMemo(() => {
-    const q = userSearch.trim().toLowerCase();
-    return users.filter((u) => {
-      if (userRoleFilter !== "ALL" && u.role !== userRoleFilter) return false;
-      if (!q) return true;
-      return (
-        u.fullName.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        u.phoneNumber.toLowerCase().includes(q) ||
-        getPlacementName(u.placementId).toLowerCase().includes(q)
-      );
-    });
-  }, [users, userSearch, userRoleFilter, getPlacementName]);
 
   const auditTableOptions = useMemo(() => {
     return Array.from(new Set(auditLogs.map((l) => l.targetTable))).sort();
@@ -254,6 +176,115 @@ export default function SettingsMasterAuditPage() {
     }
   };
 
+  const getMasterOptionsForCategory = (cat: MasterCategoryKey) => {
+    if (cat === "companies") {
+      return companies.map((c) => ({ id: c.id, label: `${c.companyCode} — ${c.companyName}`, isActive: c.isActive }));
+    }
+    if (cat === "placements") {
+      return placements.map((p) => ({ id: p.id, label: `${p.placementName} (${p.region})`, isActive: p.isActive }));
+    }
+    if (cat === "positions") {
+      return jobPositions.map((p) => ({ id: p.id, label: `${p.positionName} (${p.department})`, isActive: p.isActive }));
+    }
+    if (cat === "levels") {
+      return jobLevels.map((l) => ({ id: l.id, label: `Rank ${l.levelRank} — ${l.levelName}`, isActive: l.isActive }));
+    }
+    return trainingNames.map((t) => ({ id: t.id, label: `${t.trainingCode} — ${t.trainingTitle}`, isActive: t.isActive }));
+  };
+
+  const requestDeleteMasterInSettings = async (
+    category: MasterCategoryKey,
+    id: number,
+    title: string
+  ) => {
+    if (!canDeleteMaster) return;
+    const options = getMasterOptionsForCategory(category).filter((o) => o.id !== id);
+    if (options.length === 0) {
+      showFeedback("error", "Minimal harus tersisa 1 record referensi aktif pada kategori ini.");
+      return;
+    }
+
+    let refCount = 0;
+    if (category === "companies") {
+      refCount =
+        users.filter((u) => u.companyId === id).length +
+        enrollments.filter((e) => e.companyId === id).length;
+    } else if (category === "placements") {
+      refCount =
+        users.filter((u) => u.placementId === id).length +
+        schedules.filter((s) => s.placementId === id).length +
+        enrollments.filter((e) => e.placementId === id).length;
+    } else if (category === "positions") {
+      refCount =
+        users.filter((u) => u.jobPositionId === id).length +
+        enrollments.filter((e) => e.jobPositionId === id).length;
+    } else if (category === "levels") {
+      refCount =
+        users.filter((u) => u.jobLevelId === id).length +
+        enrollments.filter((e) => e.jobLevelId === id).length;
+    } else {
+      refCount =
+        modules.filter((m) => m.trainingNameId === id).length +
+        schedules.filter((s) => s.trainingNameId === id).length +
+        enrollments.filter((e) => e.trainingNameId === id).length;
+    }
+
+    if (refCount === 0) {
+      const ok = await confirm({
+        title: `Hapus Permanen "${title}"?`,
+        message: "Data ini belum direferensikan di database dan akan dihapus permanen.",
+        confirmLabel: "Ya, Hapus Permanen",
+        variant: "danger",
+      });
+      if (!ok) return;
+      setDeleteMasterBusy(true);
+      try {
+        const res = await deleteMasterItem(category, id);
+        if (res.ok) {
+          showFeedback("success", `Master Data "${title}" berhasil dihapus permanen.`);
+        } else {
+          showFeedback("error", res.error || "Gagal menghapus Master Data.");
+        }
+      } finally {
+        setDeleteMasterBusy(false);
+      }
+      return;
+    }
+
+    const defaultRepl = options.find((o) => o.isActive)?.id || options[0].id;
+    setDeleteMasterPending({
+      category,
+      id,
+      title,
+      refCount,
+      reassignToId: defaultRepl,
+    });
+  };
+
+  const confirmDeleteMasterWithReassign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteMasterPending) return;
+    setDeleteMasterBusy(true);
+    try {
+      const res = await deleteMasterItem(
+        deleteMasterPending.category,
+        deleteMasterPending.id,
+        deleteMasterPending.reassignToId
+      );
+      if (res.ok) {
+        showFeedback(
+          "success",
+          `"${deleteMasterPending.title}" dihapus & ${deleteMasterPending.refCount} relasi dialihkan dengan aman.`
+        );
+        setDeleteMasterPending(null);
+      } else {
+        showFeedback("error", res.error || "Gagal menghapus dan mengalihkan relasi.");
+      }
+    } finally {
+      setDeleteMasterBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -269,15 +300,6 @@ export default function SettingsMasterAuditPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {currentUser.role === "kepala_admin" && (
-            <button
-              onClick={handleResetDemo}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white shadow-sm transition"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />{" "}
-              Reset Data Demo
-            </button>
-          )}
           <div className="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold">
             Aktif sebagai: <strong className="uppercase">{ROLE_METADATA[currentUser.role].label}</strong>
           </div>
@@ -318,15 +340,6 @@ export default function SettingsMasterAuditPage() {
           Kategori)
         </button>
         <button
-          onClick={() => setActiveTab("USERS")}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition ${activeTab === "USERS"
-            ? "bg-blue-600 text-white shadow-sm"
-            : "text-slate-600 hover:bg-slate-100"
-            }`}
-        >
-          <Users className="w-3.5 h-3.5" /> Manajemen Akun ({users.length})
-        </button>
-        <button
           onClick={() => setActiveTab("AUDIT")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition ${activeTab === "AUDIT"
             ? "bg-blue-600 text-white shadow-sm"
@@ -336,6 +349,15 @@ export default function SettingsMasterAuditPage() {
           <History className="w-3.5 h-3.5" />{" "}
           Log Audit Sistem ({auditLogs.length})
         </button>
+        <Link
+          href="/repository/users"
+          className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-indigo-700 bg-indigo-50/80 hover:bg-indigo-100 border border-indigo-200/80 transition"
+          title="Buka pusat Kelola Data User (Input Manual, Bulk CSV, Status & Hapus)"
+        >
+          <Users className="w-3.5 h-3.5" />
+          <span>Kelola Data User ({users.length})</span>
+          <ArrowUpRight className="w-3.5 h-3.5" />
+        </Link>
       </div>
 
       {/* Inline Edit Banner if Editing Master */}
@@ -401,7 +423,28 @@ export default function SettingsMasterAuditPage() {
 
       {/* TAB 1: MASTER DATA */}
       {activeTab === "MASTER" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="space-y-4">
+          <div className="bg-slate-900 text-white rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs space-y-0.5">
+              <div className="font-bold flex items-center gap-2">
+                <Database className="w-4 h-4 text-blue-400" />
+                <span>Pengelolaan Master Data Lengkap (Tabel, Detail Relasi, Input Bulk CSV &amp; Hapus Massal)</span>
+              </div>
+              <p className="text-slate-300 text-[11px]">
+                {canDeleteMaster
+                  ? "Sebagai Kepala Admin, Anda memiliki hak CRUD penuh termasuk Hapus Permanen (single & bulk) dengan pengalihan relasi otomatis."
+                  : "Anda dapat meninjau, menambah, mengubah, dan mengarsipkan 5 kategori referensi organisasi."}
+              </p>
+            </div>
+            <Link
+              href="/repository/master/companies"
+              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition shrink-0"
+            >
+              <span>Buka Halaman Master Data</span>
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* 1. Master Placement */}
           <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
             <div>
@@ -449,14 +492,25 @@ export default function SettingsMasterAuditPage() {
                           const r = toggleMasterPlacementStatus(p.id);
                           if (!r.ok && r.error) showFeedback("error", r.error);
                         }}
-                        className={`px-2 py-1 rounded border text-[10px] font-bold ${p.isActive
+                        className={`px-2 py-1 rounded border text-[10px] font-bold inline-flex items-center gap-1 ${p.isActive
                           ? "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
                           : "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
                           }`}
                       >
-                        <Archive className="w-2.5 h-2.5 mr-1" />
-                        {p.isActive ? "Arsip" : "Aktifkan"}
+                        <Archive className="w-2.5 h-2.5 shrink-0" />
+                        <span>{p.isActive ? "Arsip" : "Aktifkan"}</span>
                       </button>
+                      {canDeleteMaster && (
+                        <button
+                          type="button"
+                          disabled={deleteMasterBusy}
+                          onClick={() => requestDeleteMasterInSettings("placements", p.id, p.placementName)}
+                          className="px-2 py-1 rounded bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-50"
+                          title="Hapus Permanen Placement"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -558,6 +612,17 @@ export default function SettingsMasterAuditPage() {
                       >
                         {jp.isActive ? "Arsip" : "Aktifkan"}
                       </button>
+                      {canDeleteMaster && (
+                        <button
+                          type="button"
+                          disabled={deleteMasterBusy}
+                          onClick={() => requestDeleteMasterInSettings("positions", jp.id, jp.positionName)}
+                          className="px-2 py-1 rounded bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-50"
+                          title="Hapus Permanen Jabatan"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -659,6 +724,17 @@ export default function SettingsMasterAuditPage() {
                       >
                         {jl.isActive ? "Arsip" : "Aktifkan"}
                       </button>
+                      {canDeleteMaster && (
+                        <button
+                          type="button"
+                          disabled={deleteMasterBusy}
+                          onClick={() => requestDeleteMasterInSettings("levels", jl.id, jl.levelName)}
+                          className="px-2 py-1 rounded bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-50"
+                          title="Hapus Permanen Level"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -759,6 +835,17 @@ export default function SettingsMasterAuditPage() {
                       >
                         {c.isActive ? "Arsip" : "Aktifkan"}
                       </button>
+                      {canDeleteMaster && (
+                        <button
+                          type="button"
+                          disabled={deleteMasterBusy}
+                          onClick={() => requestDeleteMasterInSettings("companies", c.id, c.companyName)}
+                          className="px-2 py-1 rounded bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-50"
+                          title="Hapus Permanen Perusahaan"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -814,304 +901,11 @@ export default function SettingsMasterAuditPage() {
               onFeedback={showFeedback}
             />
           </div>
+          </div>
         </div>
       )}
 
-      {/* TAB 2: USER ACCOUNTS */}
-      {activeTab === "USERS" && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Daftar Akun Sistem (Kepala Admin, Admin, Trainer &amp; Trainee)
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Hanya Kepala Admin yang berwenang menambah/mengubah akun Kepala Admin. Untuk{" "}
-                <Link href="/repository/users" className="text-blue-600 font-semibold hover:underline">
-                  Input Bulk CSV, Filter Organisasi &amp; Aksi Massal buka menu Kelola Data User
-                </Link>
-                .
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder="Cari nama, email, placement..."
-                  value={userSearch}
-                  onChange={(e) => setUserSearch(e.target.value)}
-                  className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs w-56"
-                />
-              </div>
-              <select
-                value={userRoleFilter}
-                onChange={(e) => setUserRoleFilter(e.target.value)}
-                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold"
-              >
-                <option value="ALL">Semua Role</option>
-                <option value="kepala_admin">Kepala Admin</option>
-                <option value="admin">Admin</option>
-                <option value="trainer">Trainer</option>
-                <option value="trainee">Trainee</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs font-semibold">
-                <tr>
-                  <th className="px-4 py-3">Nama Lengkap</th>
-                  <th className="px-4 py-3">Email &amp; No HP</th>
-                  <th className="px-4 py-3">Role / Hak Akses</th>
-                  <th className="px-4 py-3">Unit &amp; Perusahaan</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredUsers.map((u) => {
-                  const isLockedKepalaAdmin =
-                    u.role === "kepala_admin" &&
-                    currentUser.role !== "kepala_admin";
-                  return (
-                    <tr key={u.id} className="hover:bg-slate-50">
-                      <td className="px-4 py-3 font-bold text-slate-900">
-                        {u.fullName}
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        <div>{u.email}</div>
-                        <div className="text-[11px] font-mono text-slate-400">
-                          {u.phoneNumber}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase ${ROLE_METADATA[u.role]?.badgeClass ||
-                            "bg-slate-100 text-slate-800"
-                            }`}
-                        >
-                          {ROLE_METADATA[u.role]?.label || u.role}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        <div className="font-semibold">
-                          {getPlacementName(u.placementId)}
-                        </div>
-                        <div className="text-[11px] text-slate-400">
-                          {getCompanyName(u.companyId)}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${u.isActive
-                            ? "bg-emerald-100 text-emerald-700"
-                            : "bg-slate-200 text-slate-600"
-                            }`}
-                        >
-                          {u.isActive ? "Aktif" : "Nonaktif"}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
-                        <button
-                          type="button"
-                          disabled={isLockedKepalaAdmin}
-                          onClick={() =>
-                            setEditingUserModal({
-                              id: u.id,
-                              fullName: u.fullName,
-                              email: u.email,
-                              phoneNumber: u.phoneNumber,
-                              role: u.role,
-                              gender: u.gender,
-                              companyId: u.companyId,
-                              placementId: u.placementId,
-                              jobPositionId: u.jobPositionId,
-                              jobLevelId: u.jobLevelId,
-                            })
-                          }
-                          className="text-xs px-2.5 py-1 rounded border border-blue-200 text-blue-700 hover:bg-blue-50 font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isLockedKepalaAdmin || u.id === currentUser.id}
-                          onClick={() => {
-                            const res = toggleUserStatus(u.id);
-                            if (!res.ok && res.error) {
-                              showFeedback("error", res.error);
-                            }
-                          }}
-                          className="text-xs px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-100 font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
-                        >
-                          {u.isActive ? "Nonaktifkan" : "Aktifkan"}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isLockedKepalaAdmin || u.id === currentUser.id}
-                          onClick={async () => {
-                            const ok = await confirm({
-                              title: `Hapus Permanen Akun ${u.fullName}?`,
-                              message: `Akun ${u.email} beserta enrollment miliknya akan dihapus permanen.`,
-                              confirmLabel: "Ya, Hapus Permanen",
-                              variant: "danger",
-                            });
-                            if (!ok) return;
-                            const res = await deleteUserAccount(u.id);
-                            if (res.ok) {
-                              showFeedback("success", `Akun ${u.fullName} berhasil dihapus permanen.`);
-                            } else if (res.error) {
-                              showFeedback("error", res.error);
-                            }
-                          }}
-                          title="Hapus Akun Permanen"
-                          className="text-xs p-1.5 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center align-middle"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Add New User Form */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const res = addUserAccount({
-                fullName: uName.trim(),
-                email: uEmail.trim(),
-                phoneNumber: uPhone.trim() || "0812",
-                role: uRole,
-                gender: "Male",
-                companyId: uCompanyId,
-                placementId: uPlacementId,
-                jobPositionId: uPositionId,
-                jobLevelId: uLevelId,
-                isActive: true,
-                password: "Password123!",
-              });
-              if (res.ok) {
-                setUName("");
-                setUEmail("");
-                showFeedback(
-                  "success",
-                  "Akun baru berhasil dibuat (kata sandi default demo: Password123!)."
-                );
-              } else {
-                showFeedback("error", res.error || "Gagal membuat akun.");
-              }
-            }}
-            className="p-5 bg-slate-50 border-t border-slate-200 space-y-3 text-xs"
-          >
-            <div className="font-bold text-slate-800">Tambah Akun Baru ke Sistem</div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              <input
-                type="text"
-                placeholder="Nama Lengkap"
-                value={uName}
-                onChange={(e) => setUName(e.target.value)}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2"
-                required
-              />
-              <input
-                type="email"
-                placeholder="Email Akun"
-                value={uEmail}
-                onChange={(e) => setUEmail(e.target.value)}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2"
-                required
-              />
-              <input
-                type="text"
-                placeholder="No HP"
-                value={uPhone}
-                onChange={(e) => setUPhone(e.target.value)}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2"
-              />
-              <select
-                value={uRole}
-                onChange={(e) => setURole(e.target.value as UserRole)}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 font-semibold"
-              >
-                <option value="trainer">Trainer</option>
-                <option value="admin">Admin</option>
-                <option value="trainee">Trainee</option>
-                {currentUser.role === "kepala_admin" && (
-                  <option value="kepala_admin">Kepala Admin</option>
-                )}
-              </select>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 items-center">
-              <select
-                value={uCompanyId}
-                onChange={(e) => setUCompanyId(Number(e.target.value))}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2"
-              >
-                {companies
-                  .filter((c) => c.isActive)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.companyName}
-                    </option>
-                  ))}
-              </select>
-              <select
-                value={uPlacementId}
-                onChange={(e) => setUPlacementId(Number(e.target.value))}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2"
-              >
-                {placements
-                  .filter((p) => p.isActive)
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.placementName}
-                    </option>
-                  ))}
-              </select>
-              <select
-                value={uPositionId}
-                onChange={(e) => setUPositionId(Number(e.target.value))}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2"
-              >
-                {jobPositions
-                  .filter((jp) => jp.isActive)
-                  .map((jp) => (
-                    <option key={jp.id} value={jp.id}>
-                      {jp.positionName}
-                    </option>
-                  ))}
-              </select>
-              <select
-                value={uLevelId}
-                onChange={(e) => setULevelId(Number(e.target.value))}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2"
-              >
-                {jobLevels
-                  .filter((jl) => jl.isActive)
-                  .map((jl) => (
-                    <option key={jl.id} value={jl.id}>
-                      {jl.levelName}
-                    </option>
-                  ))}
-              </select>
-              <button
-                type="submit"
-                className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2 rounded-lg"
-              >
-                + Tambah Akun
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* TAB 3: AUDIT LOGS */}
+      {/* TAB 2: AUDIT LOGS */}
       {activeTab === "AUDIT" && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -1189,10 +983,10 @@ export default function SettingsMasterAuditPage() {
                       <button
                         type="button"
                         onClick={() => setSelectedAuditItem(log)}
-                        className="px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold text-[11px]"
+                        className="px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold text-[11px] inline-flex items-center gap-1"
                       >
-                        <Eye className="w-3 h-3 mr-1" />
-                        Inspect
+                        <Eye className="w-3 h-3" />
+                        <span>Inspect</span>
                       </button>
                     </td>
                   </tr>
@@ -1200,166 +994,6 @@ export default function SettingsMasterAuditPage() {
               </tbody>
             </table>
           </div>
-        </div>
-      )}
-
-      {/* EDIT USER MODAL */}
-      {editingUserModal && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setEditingUserModal(null);
-          }}
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const res = updateUserAccount(editingUserModal.id, {
-                fullName: editingUserModal.fullName,
-                email: editingUserModal.email,
-                phoneNumber: editingUserModal.phoneNumber,
-                role: editingUserModal.role,
-                gender: editingUserModal.gender,
-                companyId: editingUserModal.companyId,
-                placementId: editingUserModal.placementId,
-                jobPositionId: editingUserModal.jobPositionId,
-                jobLevelId: editingUserModal.jobLevelId,
-              });
-              if (res.ok) {
-                showFeedback("success", "Profil akun diperbarui & disinkronkan.");
-                setEditingUserModal(null);
-              } else {
-                showFeedback("error", res.error || "Gagal menyimpan perubahan akun.");
-              }
-            }}
-            className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 border border-slate-200 shadow-2xl text-xs"
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-base font-bold text-slate-900">
-                Edit Akun Sistem
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditingUserModal(null)}
-                className="text-slate-400 hover:text-slate-700 font-bold"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-semibold mb-1">Nama Lengkap</label>
-                <input
-                  type="text"
-                  required
-                  value={editingUserModal.fullName}
-                  onChange={(e) =>
-                    setEditingUserModal({ ...editingUserModal, fullName: e.target.value })
-                  }
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Email</label>
-                <input
-                  type="email"
-                  required
-                  value={editingUserModal.email}
-                  onChange={(e) =>
-                    setEditingUserModal({ ...editingUserModal, email: e.target.value })
-                  }
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Nomor HP</label>
-                <input
-                  type="text"
-                  value={editingUserModal.phoneNumber}
-                  onChange={(e) =>
-                    setEditingUserModal({
-                      ...editingUserModal,
-                      phoneNumber: e.target.value,
-                    })
-                  }
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Role</label>
-                <select
-                  value={editingUserModal.role}
-                  onChange={(e) =>
-                    setEditingUserModal({
-                      ...editingUserModal,
-                      role: e.target.value as UserRole,
-                    })
-                  }
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 font-semibold"
-                >
-                  <option value="trainer">Trainer</option>
-                  <option value="admin">Admin</option>
-                  <option value="trainee">Trainee</option>
-                  {currentUser.role === "kepala_admin" && (
-                    <option value="kepala_admin">Kepala Admin</option>
-                  )}
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Perusahaan</label>
-                <select
-                  value={editingUserModal.companyId}
-                  onChange={(e) =>
-                    setEditingUserModal({
-                      ...editingUserModal,
-                      companyId: Number(e.target.value),
-                    })
-                  }
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2"
-                >
-                  {companies.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.companyName} {!c.isActive ? "(Arsip)" : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Placement</label>
-                <select
-                  value={editingUserModal.placementId}
-                  onChange={(e) =>
-                    setEditingUserModal({
-                      ...editingUserModal,
-                      placementId: Number(e.target.value),
-                    })
-                  }
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2"
-                >
-                  {placements.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.placementName} {!p.isActive ? "(Arsip)" : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setEditingUserModal(null)}
-                className="px-4 py-2 rounded-lg border border-slate-200 font-semibold"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold"
-              >
-                Simpan Perubahan
-              </button>
-            </div>
-          </form>
         </div>
       )}
 
@@ -1431,6 +1065,81 @@ export default function SettingsMasterAuditPage() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {deleteMasterPending && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deleteMasterBusy) setDeleteMasterPending(null);
+          }}
+        >
+          <form
+            onSubmit={confirmDeleteMasterWithReassign}
+            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 border border-slate-200 shadow-2xl text-xs"
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Hapus &amp; Alihkan Relasi Master Data
+                </h3>
+                <p className="text-slate-500 mt-0.5">
+                  Item <strong>{deleteMasterPending.title}</strong> sedang dipakai oleh{" "}
+                  <strong>{deleteMasterPending.refCount} relasi</strong> di database.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={deleteMasterBusy}
+                onClick={() => setDeleteMasterPending(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              <label className="block font-semibold text-slate-700">
+                Pindahkan Relasi ke Data Pengganti <span className="text-rose-600">*</span>
+              </label>
+              <select
+                required
+                value={deleteMasterPending.reassignToId}
+                onChange={(e) =>
+                  setDeleteMasterPending({
+                    ...deleteMasterPending,
+                    reassignToId: Number(e.target.value),
+                  })
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-medium text-slate-900"
+              >
+                {getMasterOptionsForCategory(deleteMasterPending.category)
+                  .filter((o) => o.id !== deleteMasterPending.id)
+                  .map((o) => (
+                    <option key={o.id} value={o.id}>
+                      [{o.isActive ? "Aktif" : "Arsip"}] {o.label}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deleteMasterBusy}
+                onClick={() => setDeleteMasterPending(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={deleteMasterBusy}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-50"
+              >
+                {deleteMasterBusy ? "Memproses..." : "Hapus & Pindahkan Relasi"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

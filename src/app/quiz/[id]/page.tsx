@@ -15,6 +15,8 @@ import {
   Eye,
   Link2,
   Plus,
+  QrCode,
+  Radio,
   RotateCcw,
   Scale,
   Send,
@@ -26,6 +28,7 @@ import {
 } from "lucide-react";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -50,11 +53,30 @@ import {
   analyzeSubmissionAnswers,
 } from "@/components/QuizCardHelpers";
 import {
+  MAX_MC_OPTIONS,
+  MIN_MC_OPTIONS,
+  appendMcOption,
   buildQuizQuestionAnalytics,
+  createDefaultMcOptions,
+  deriveQuizShareCode,
+  formatMcOptionWithLetter,
+  getMcOptionLetter,
+  removeMcOptionAt,
 } from "@/lib/lms-engine";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
 import { MaterialFileDropzone } from "@/components/MaterialFileDropzone";
-import { InAppResourceModal } from "@/components/InAppMaterialViewer";
+import { QuizAttemptLimitField } from "@/components/QuizAttemptLimitField";
+
+const InAppResourceModal = dynamic(
+  () =>
+    import("@/components/InAppMaterialViewer").then((m) => m.InAppResourceModal),
+  { ssr: false }
+);
+
+const QuizShareModal = dynamic(
+  () => import("@/components/QuizShareModal").then((m) => m.QuizShareModal),
+  { ssr: false }
+);
 
 type WorkspaceTab = "all" | "form" | "manual" | "builder" | "submissions";
 
@@ -80,6 +102,7 @@ export default function QuizDetailPage() {
     updateQuizPackageModules,
     setModuleWeightMode,
     addMcQuestion,
+    updateMcQuestion,
     deleteMcQuestion,
     updateMcQuestionWeight,
     equalizeMcQuestionWeights,
@@ -112,10 +135,11 @@ export default function QuizDetailPage() {
   );
 
   const [selectedModuleId, setSelectedModuleId] = useState<number>(
-    () => activeQuizPackage?.linkedModuleIds[0] ?? activeQuizPackage?.moduleId ?? 1
+    () => activeQuizPackage?.linkedModuleIds[0] ?? activeQuizPackage?.moduleId ?? 0
   );
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("all");
   const [copiedSameLink, setCopiedSameLink] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const [inspectedSubmission, setInspectedSubmission] =
     useState<AssessmentSubmissionRecord | null>(null);
   const [previewTaskResource, setPreviewTaskResource] = useState<{
@@ -130,6 +154,7 @@ export default function QuizDetailPage() {
   const [draftEditTitle, setDraftEditTitle] = useState("");
   const [draftEditMinutes, setDraftEditMinutes] = useState<number>(25);
   const [draftEditKkm, setDraftEditKkm] = useState<number>(75);
+  const [draftEditAttemptLimit, setDraftEditAttemptLimit] = useState<number>(0);
 
   // Sync optional ?moduleId=... & ?tab=... on mount / package change
   useEffect(() => {
@@ -137,28 +162,31 @@ export default function QuizDetailPage() {
     const sp = new URLSearchParams(window.location.search);
     const modParam = Number(sp.get("moduleId"));
     const tabParam = sp.get("tab");
+    const isMc = activeQuizPackage?.category === "Pilihan Ganda";
     if (
       tabParam === "all" ||
-      tabParam === "form" ||
-      tabParam === "manual" ||
       tabParam === "builder" ||
-      tabParam === "submissions"
+      tabParam === "submissions" ||
+      (!isMc && (tabParam === "form" || tabParam === "manual"))
     ) {
       setWorkspaceTab(tabParam);
+    } else if (isMc && (workspaceTab === "form" || workspaceTab === "manual")) {
+      setWorkspaceTab("all");
     }
     if (
-      modParam &&
+      modParam > 0 &&
       modules.some((m) => m.id === modParam) &&
       (!activeQuizPackage || activeQuizPackage.linkedModuleIds.includes(modParam))
     ) {
       setSelectedModuleId(modParam);
-    } else if (
-      activeQuizPackage &&
-      !activeQuizPackage.linkedModuleIds.includes(selectedModuleId)
-    ) {
-      setSelectedModuleId(
-        activeQuizPackage.linkedModuleIds[0] ?? activeQuizPackage.moduleId
-      );
+    } else if (activeQuizPackage) {
+      if (activeQuizPackage.linkedModuleIds.length === 0) {
+        setSelectedModuleId(0);
+      } else if (!activeQuizPackage.linkedModuleIds.includes(selectedModuleId)) {
+        setSelectedModuleId(
+          activeQuizPackage.linkedModuleIds[0] ?? activeQuizPackage.moduleId ?? 0
+        );
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeQuizPackage?.id]);
@@ -318,9 +346,8 @@ export default function QuizDetailPage() {
 
     setPageNotice(
       saved.isRemedial
-        ? `Nilai remedial manual untuk ${respondent.participantName} tersimpan (Sebelum: ${
-            saved.scoreBefore ?? "-"
-          } → Sesudah: ${saved.score}/100) pada tabel pengisi.`
+        ? `Nilai remedial manual untuk ${respondent.participantName} tersimpan (Sebelum: ${saved.scoreBefore ?? "-"
+        } → Sesudah: ${saved.score}/100) pada tabel pengisi.`
         : `Nilai manual Trainer (${saved.score}/100) untuk ${respondent.participantName} berhasil dicatat ke tabel pengisi.`
     );
   };
@@ -352,6 +379,7 @@ export default function QuizDetailPage() {
     setDraftEditTitle(pkg.title);
     setDraftEditMinutes(pkg.estimatedMinutes);
     setDraftEditKkm(pkg.passingGrade);
+    setDraftEditAttemptLimit(pkg.attemptLimit || 0);
   };
 
   const toggleLinkedModInList = (
@@ -360,7 +388,6 @@ export default function QuizDetailPage() {
     modId: number
   ) => {
     if (list.includes(modId)) {
-      if (list.length <= 1) return;
       setList(list.filter((id) => id !== modId));
     } else {
       setList([...list, modId]);
@@ -369,17 +396,25 @@ export default function QuizDetailPage() {
 
   const handleSaveEditedModules = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingModulesPkg || draftLinkedModIds.length === 0) return;
-    updateQuizPackageModules(editingModulesPkg.id, draftLinkedModIds, {
+    if (!editingModulesPkg) return;
+    const cleanLinked = draftLinkedModIds.filter(
+      (id) => id > 0 && modules.some((m) => m.id === id)
+    );
+    updateQuizPackageModules(editingModulesPkg.id, cleanLinked, {
       title: draftEditTitle.trim() || editingModulesPkg.title,
       estimatedMinutes: Math.max(5, Number(draftEditMinutes) || 25),
       passingGrade: Math.min(100, Math.max(1, Number(draftEditKkm) || 75)),
+      attemptLimit: Math.max(0, Math.floor(Number(draftEditAttemptLimit) || 0)),
     });
-    if (!draftLinkedModIds.includes(selectedModuleId)) {
-      setSelectedModuleId(draftLinkedModIds[0]);
+    if (cleanLinked.length === 0) {
+      setSelectedModuleId(0);
+    } else if (!cleanLinked.includes(selectedModuleId)) {
+      setSelectedModuleId(cleanLinked[0]);
     }
     setPageNotice(
-      `Pengaturan modul terkait untuk "${draftEditTitle.trim() || editingModulesPkg.title}" berhasil diperbarui (${draftLinkedModIds.length} modul terkait).`
+      cleanLinked.length === 0
+        ? `Paket "${draftEditTitle.trim() || editingModulesPkg.title}" kini berstatus Mandiri (Tanpa Modul).`
+        : `Pengaturan modul terkait untuk "${draftEditTitle.trim() || editingModulesPkg.title}" berhasil diperbarui (${cleanLinked.length} modul terkait).`
     );
     setEditingModulesPkg(null);
   };
@@ -388,7 +423,9 @@ export default function QuizDetailPage() {
     assessmentSubmissions.filter(
       (s) =>
         s.category === pkg.category &&
-        (s.quizPackageId ? s.quizPackageId === pkg.id : s.moduleId === pkg.moduleId)
+        (s.quizPackageId
+          ? s.quizPackageId === pkg.id
+          : pkg.moduleId > 0 && s.moduleId === pkg.moduleId)
     ).length;
 
   // ---------------------------------------------------------------------------
@@ -399,7 +436,7 @@ export default function QuizDetailPage() {
     return mcQuestions.filter((q) =>
       q.quizPackageId
         ? q.quizPackageId === activeQuizPackage.id
-        : q.moduleId === activeQuizPackage.moduleId
+        : activeQuizPackage.moduleId > 0 && q.moduleId === activeQuizPackage.moduleId
     );
   }, [mcQuestions, activeQuizPackage]);
 
@@ -416,13 +453,12 @@ export default function QuizDetailPage() {
   >({});
 
   const [newQText, setNewQText] = useState("");
-  const [newOptA, setNewOptA] = useState("A. ");
-  const [newOptB, setNewOptB] = useState("B. ");
-  const [newOptC, setNewOptC] = useState("C. ");
-  const [newOptD, setNewOptD] = useState("D. ");
-  const [newOptE, setNewOptE] = useState("E. ");
+  const [newOpts, setNewOpts] = useState<string[]>(() => createDefaultMcOptions());
   const [newCorrectIdx, setNewCorrectIdx] = useState<number>(0);
   const [newQuestionWeight, setNewQuestionWeight] = useState<number>(20);
+  const [mcBuilderError, setMcBuilderError] = useState<string | null>(null);
+  const [mcBuilderResetKey, setMcBuilderResetKey] = useState<number>(0);
+  const [bankResetSearchSignal, setBankResetSearchSignal] = useState<number>(0);
 
   const mcAutoPerQuestionPct =
     pkgQuestions.length > 0 ? Number((100 / pkgQuestions.length).toFixed(1)) : 0;
@@ -510,26 +546,59 @@ export default function QuizDetailPage() {
 
     setMcLastSubmitBanner(
       saved.isRemedial
-        ? `Remedial "${activeQuizPackage.title}" tersimpan untuk ${respondent.participantName} (Sebelum: ${
-            saved.scoreBefore ?? "-"
-          } → Sesudah: ${score}/100).`
+        ? `Remedial "${activeQuizPackage.title}" tersimpan untuk ${respondent.participantName} (Sebelum: ${saved.scoreBefore ?? "-"
+        } → Sesudah: ${score}/100).`
         : `Form "${activeQuizPackage.title}" berhasil disimpan untuk ${respondent.participantName} dengan skor ${score}/100.`
     );
   };
 
   const handleCreateQuestion = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeQuizPackage || !newQText.trim()) return;
+    if (!activeQuizPackage) return;
+    const trimmedQuestion = newQText.trim();
+    const trimmedOpts = newOpts.map((o) => o.trim());
+    if (!trimmedQuestion) {
+      setMcBuilderError("Pertanyaan wajib diisi.");
+      return;
+    }
+    if (trimmedOpts.length < MIN_MC_OPTIONS) {
+      setMcBuilderError(`Minimal ${MIN_MC_OPTIONS} pilihan jawaban wajib tersedia.`);
+      return;
+    }
+    const emptyOptIdx = trimmedOpts.findIndex(
+      (o) => o.length === 0 || /^[A-Z][.)\]:]?$/i.test(o)
+    );
+    if (emptyOptIdx !== -1) {
+      setMcBuilderError(
+        `Opsi ${getMcOptionLetter(emptyOptIdx)} masih kosong. Isi teks jawaban atau hapus opsi tersebut.`
+      );
+      return;
+    }
+
+    const targetModuleId =
+      activeQuizPackage.linkedModuleIds[0] ??
+      (activeQuizPackage.moduleId > 0 ? activeQuizPackage.moduleId : 0);
+
     addMcQuestion({
-      moduleId: selectedModuleId,
+      moduleId: targetModuleId,
       quizPackageId: activeQuizPackage.id,
-      question: newQText.trim(),
-      options: [newOptA, newOptB, newOptC, newOptD, newOptE],
-      correctIndex: newCorrectIdx,
+      question: trimmedQuestion,
+      options: trimmedOpts,
+      correctIndex: Math.min(newCorrectIdx, trimmedOpts.length - 1),
       weight:
         quizMode === "manual" ? Math.max(0, Number(newQuestionWeight) || 0) : undefined,
     });
+
     setNewQText("");
+    setNewOpts(createDefaultMcOptions());
+    setNewCorrectIdx(0);
+    setNewQuestionWeight(quizMode === "manual" ? 0 : 20);
+    setMcBuilderError(null);
+    setMcBuilderResetKey((k) => k + 1);
+    setBankResetSearchSignal((k) => k + 1);
+    setPageNotice(
+      `Soal #${pkgQuestions.length + 1} berhasil ditambahkan ke Daftar Soal & Konten Evaluasi.`
+    );
   };
 
   // ---------------------------------------------------------------------------
@@ -540,7 +609,7 @@ export default function QuizDetailPage() {
     return crosswordClues.filter((c) =>
       c.quizPackageId
         ? c.quizPackageId === activeQuizPackage.id
-        : c.moduleId === activeQuizPackage.moduleId
+        : activeQuizPackage.moduleId > 0 && c.moduleId === activeQuizPackage.moduleId
     );
   }, [crosswordClues, activeQuizPackage]);
 
@@ -688,19 +757,10 @@ export default function QuizDetailPage() {
 
     setTtsLastSubmitBanner(
       saved.isRemedial
-        ? `Remedial TTS tersimpan atas nama ${respondent.participantName} (Sebelum: ${
-            saved.scoreBefore ?? "-"
-          } → Sesudah: ${computedScore}/100).`
+        ? `Remedial TTS tersimpan atas nama ${respondent.participantName} (Sebelum: ${saved.scoreBefore ?? "-"
+        } → Sesudah: ${computedScore}/100).`
         : `Form TTS berhasil dikirim atas nama ${respondent.participantName} (Skor: ${computedScore}/100).`
     );
-  };
-
-  const handleAutofillTtsDemo = () => {
-    const filled: Record<string, string> = {};
-    Object.keys(ttsCellMap).forEach((k) => {
-      filled[k] = ttsCellMap[k].char;
-    });
-    setTtsInputs(filled);
   };
 
   const handleAddClue = (e: React.FormEvent) => {
@@ -732,7 +792,7 @@ export default function QuizDetailPage() {
     return sopGames.find((g) =>
       g.quizPackageId
         ? g.quizPackageId === activeQuizPackage.id
-        : g.moduleId === activeQuizPackage.moduleId
+        : activeQuizPackage.moduleId > 0 && g.moduleId === activeQuizPackage.moduleId
     );
   }, [sopGames, activeQuizPackage]);
 
@@ -904,9 +964,8 @@ export default function QuizDetailPage() {
 
     setGameLastSubmitBanner(
       saved.isRemedial
-        ? `Remedial Games SOP tersimpan atas nama ${respondent.participantName} (Sebelum: ${
-            saved.scoreBefore ?? "-"
-          } → Sesudah: ${accuracyScore}/100, waktu ${gameSeconds} dtk).`
+        ? `Remedial Games SOP tersimpan atas nama ${respondent.participantName} (Sebelum: ${saved.scoreBefore ?? "-"
+        } → Sesudah: ${accuracyScore}/100, waktu ${gameSeconds} dtk).`
         : `Form Games SOP tersimpan atas nama ${respondent.participantName} (Skor: ${accuracyScore}/100, waktu ${gameSeconds} dtk).`
     );
   };
@@ -954,7 +1013,7 @@ export default function QuizDetailPage() {
     return essayPrompts.filter((p) =>
       p.quizPackageId
         ? p.quizPackageId === activeQuizPackage.id
-        : p.moduleId === activeQuizPackage.moduleId
+        : activeQuizPackage.moduleId > 0 && p.moduleId === activeQuizPackage.moduleId
     );
   }, [essayPrompts, activeQuizPackage]);
 
@@ -966,7 +1025,7 @@ export default function QuizDetailPage() {
 
   const [essayAnswer, setEssayAnswer] = useState(
     activeEnrollment?.essayAnswerText ||
-      "Pengukuran redaman dimulai dari port splitter ODP menggunakan OPM (-17.5 dBm), dilanjutkan pengecekan makro-bending kabel dropcore dengan VFL serta pembersihan ferule fast connector menggunakan one-click cleaner hingga redaman <= -22 dBm."
+    "Pengukuran redaman dimulai dari port splitter ODP menggunakan OPM (-17.5 dBm), dilanjutkan pengecekan makro-bending kabel dropcore dengan VFL serta pembersihan ferule fast connector menggunakan one-click cleaner hingga redaman <= -22 dBm."
   );
   const [essayScoreInput, setEssayScoreInput] = useState<number>(
     activeEnrollment?.quizScores["Esay"] || 85
@@ -1051,9 +1110,8 @@ export default function QuizDetailPage() {
     }
     setEssayBanner(
       saved.isRemedial
-        ? `Remedial Esay tersimpan atas nama ${respondent.participantName} (Sebelum: ${
-            saved.scoreBefore ?? "-"
-          } → Sesudah: ${cleanScore}/100).`
+        ? `Remedial Esay tersimpan atas nama ${respondent.participantName} (Sebelum: ${saved.scoreBefore ?? "-"
+        } → Sesudah: ${cleanScore}/100).`
         : `Nilai Esay tersimpan atas nama ${respondent.participantName} (Skor: ${cleanScore}/100).`
     );
   };
@@ -1063,7 +1121,7 @@ export default function QuizDetailPage() {
     return caseTasks.filter((t) =>
       t.quizPackageId
         ? t.quizPackageId === activeQuizPackage.id
-        : t.moduleId === activeQuizPackage.moduleId
+        : activeQuizPackage.moduleId > 0 && t.moduleId === activeQuizPackage.moduleId
     );
   }, [caseTasks, activeQuizPackage]);
 
@@ -1075,14 +1133,14 @@ export default function QuizDetailPage() {
 
   const [taskUrl, setTaskUrl] = useState(
     activeEnrollment?.taskSubmissionUrl ||
-      "https://lms-ops.id/submissions/praktik-lapangan-opm-fab.pdf"
+    "https://lms-ops.id/submissions/praktik-lapangan-opm-fab.pdf"
   );
   const [taskScoreInput, setTaskScoreInput] = useState<number>(
     activeEnrollment?.quizScores["Tugas"] || 88
   );
   const [taskFeedbackInput, setTaskFeedbackInput] = useState(
     activeEnrollment?.trainerFeedback ||
-      "Dokumentasi instalasi dropcore, sudut cleaving < 0.5°, dan form FAB telah sesuai SOP."
+    "Dokumentasi instalasi dropcore, sudut cleaving < 0.5°, dan form FAB telah sesuai SOP."
   );
   const [taskBanner, setTaskBanner] = useState<string | null>(null);
   const [lastTaskSubmission, setLastTaskSubmission] =
@@ -1160,9 +1218,8 @@ export default function QuizDetailPage() {
     }
     setTaskBanner(
       saved.isRemedial
-        ? `Remedial Tugas tersimpan atas nama ${respondent.participantName} (Sebelum: ${
-            saved.scoreBefore ?? "-"
-          } → Sesudah: ${cleanScore}/100).`
+        ? `Remedial Tugas tersimpan atas nama ${respondent.participantName} (Sebelum: ${saved.scoreBefore ?? "-"
+        } → Sesudah: ${cleanScore}/100).`
         : `Tugas Studi Kasus & nilai tersimpan atas nama ${respondent.participantName} (Skor: ${cleanScore}/100).`
     );
   };
@@ -1432,7 +1489,7 @@ export default function QuizDetailPage() {
                 {meta.shortBadge}
               </span>
               <span className="font-mono text-xs font-bold text-slate-700 bg-white px-2.5 py-0.5 rounded-lg border border-slate-200">
-                {selectedModule?.moduleCode || `MOD-${selectedModuleId}`}
+                {selectedModule?.moduleCode || (selectedModuleId > 0 ? `MOD-${selectedModuleId}` : "MANDIRI")}
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1">
                 <Clock className="w-2.5 h-2.5 text-slate-500" />
@@ -1459,11 +1516,10 @@ export default function QuizDetailPage() {
               <button
                 type="button"
                 onClick={handleCopySameLink}
-                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 border transition ${
-                  copiedSameLink
-                    ? "bg-emerald-600 text-white border-emerald-600"
-                    : "bg-white hover:bg-purple-50 text-purple-800 border-purple-200"
-                }`}
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 border transition ${copiedSameLink
+                  ? "bg-emerald-600 text-white border-emerald-600"
+                  : "bg-white hover:bg-purple-50 text-purple-800 border-purple-200"
+                  }`}
                 title="Salin link yang sama untuk pengerjaan awal maupun remedial"
               >
                 {copiedSameLink ? <CheckCircle2 className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />}
@@ -1473,6 +1529,23 @@ export default function QuizDetailPage() {
                     : "Salin Link (Sama u/ Remedial)"}
                 </span>
               </button>
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(true)}
+                className="px-2.5 py-0.5 rounded-full bg-purple-700 hover:bg-purple-800 text-white text-[11px] font-bold inline-flex items-center gap-1 transition shadow-2xs"
+                title="Bagikan Kode Unik, Link Publik Tanpa Login, dan Barcode QR"
+              >
+                <QrCode className="w-3 h-3" />
+                <span>Kode ({deriveQuizShareCode(activeQuizPackage.id, activeQuizPackage.shareCode)}) &amp; QR</span>
+              </button>
+              <Link
+                href={`/quiz/${encodeURIComponent(activeQuizPackage.id)}/live`}
+                className="px-2.5 py-0.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 transition shadow-2xs"
+                title="Buka halaman Live Score, Pengawasan Kecurangan, & Review Ranking 1–3"
+              >
+                <Radio className="w-3 h-3" />
+                <span>Mulai Live Score</span>
+              </Link>
             </div>
 
             <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 flex items-start sm:items-center gap-2.5 leading-snug">
@@ -1490,53 +1563,62 @@ export default function QuizDetailPage() {
                 <Link2 className="w-2.5 h-2.5 text-blue-600" />
                 Konteks Modul Terkait:
               </span>
-              {activeQuizPackage.linkedModuleIds.map((mid) => {
-                const mod = modules.find((m) => m.id === mid);
-                const isSelected = mid === selectedModuleId;
-                return (
-                  <button
-                    key={mid}
-                    type="button"
-                    onClick={() => setSelectedModuleId(mid)}
-                    className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-md border transition ${
-                      isSelected
+              {activeQuizPackage.linkedModuleIds.length === 0 ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-800 text-[10px] font-bold">
+                  Mandiri (Tanpa Modul)
+                </span>
+              ) : (
+                activeQuizPackage.linkedModuleIds.map((mid) => {
+                  const mod = modules.find((m) => m.id === mid);
+                  const isSelected = mid === selectedModuleId;
+                  return (
+                    <button
+                      key={mid}
+                      type="button"
+                      onClick={() => setSelectedModuleId(mid)}
+                      className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-md border transition ${isSelected
                         ? "bg-blue-600 text-white border-blue-600 shadow-2xs"
                         : "bg-white text-slate-700 border-slate-200 hover:border-blue-200"
-                    }`}
-                    title={mod?.moduleTitle || `Modul #${mid}`}
-                  >
-                    {mod?.moduleCode || `MOD-${mid}`}
-                  </button>
-                );
-              })}
+                        }`}
+                      title={mod?.moduleTitle || `Modul #${mid}`}
+                    >
+                      {mod?.moduleCode || `MOD-${mid}`}
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
 
           {/* Section Filter Tabs */}
           <div className="flex flex-wrap items-center gap-2 shrink-0 self-start xl:self-center">
             <div className="inline-flex flex-wrap rounded-xl bg-white/95 p-1 border border-slate-200 shadow-2xs">
-              {(
-                [
+              {(activeQuizPackage.category === "Pilihan Ganda"
+                ? ([
+                  { id: "all", label: "Utama (Tabel & Builder)" },
+                  { id: "builder", label: "Tabel & Builder Soal" },
+                  { id: "submissions", label: `Nilai & Peserta (${pengisiCount})` },
+                ] as const)
+                : ([
                   { id: "all", label: "Utama (Tabel & Form)" },
                   { id: "builder", label: "Tabel & Builder Soal" },
                   { id: "submissions", label: `Nilai & Peserta (${pengisiCount})` },
                   { id: "form", label: "Simulasi Form" },
                   { id: "manual", label: "Input Nilai Manual" },
-                ] as const
+                ] as const)
               ).map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setWorkspaceTab(t.id)}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition whitespace-nowrap ${
-                    workspaceTab === t.id
-                      ? t.id === "manual"
-                        ? "bg-amber-600 text-white shadow-sm"
-                        : "bg-slate-900 text-white shadow-sm"
-                      : t.id === "manual"
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition whitespace-nowrap ${workspaceTab === t.id
+                    ? t.id === "manual"
+                      ? "bg-amber-600 text-white shadow-sm"
+                      : "bg-slate-900 text-white shadow-sm"
+                    : t.id === "manual"
                       ? "text-amber-800 hover:bg-amber-50"
                       : "text-slate-600 hover:text-slate-900"
-                  }`}
+                    }`}
                 >
                   {t.label}
                 </button>
@@ -1563,21 +1645,19 @@ export default function QuizDetailPage() {
             </div>
           )}
 
-          {/* UNIFIED TAB: INPUT NILAI MANUAL TRAINER (SEMUA 5 KATEGORI) */}
-          {workspaceTab === "manual" && (
+          {/* UNIFIED TAB: INPUT NILAI MANUAL TRAINER (NON PILIHAN GANDA) */}
+          {workspaceTab === "manual" && activeQuizPackage.category !== "Pilihan Ganda" && (
             <div className="space-y-6">
               <TrainerManualGradePanel
                 category={activeQuizPackage.category}
                 accentColor={
-                  activeQuizPackage.category === "Pilihan Ganda"
-                    ? "blue"
-                    : activeQuizPackage.category === "Teka Teki Silang"
+                  activeQuizPackage.category === "Teka Teki Silang"
                     ? "emerald"
                     : activeQuizPackage.category === "Games"
-                    ? "indigo"
-                    : activeQuizPackage.category === "Esay"
-                    ? "sky"
-                    : "amber"
+                      ? "indigo"
+                      : activeQuizPackage.category === "Esay"
+                        ? "sky"
+                        : "amber"
                 }
                 quizTitle={activeQuizPackage.title}
                 passingGrade={activeQuizPackage.passingGrade}
@@ -1623,6 +1703,7 @@ export default function QuizDetailPage() {
               onChangeWeightMode={(patch) =>
                 setModuleWeightMode(selectedModuleId, patch)
               }
+              onUpdateMcQuestion={updateMcQuestion}
               onUpdateMcWeight={updateMcQuestionWeight}
               onEqualizeMcWeights={(mode) =>
                 equalizeMcQuestionWeights(
@@ -1648,6 +1729,7 @@ export default function QuizDetailPage() {
               onDeleteCaseTask={deleteCaseTask}
               detailSoalHref={detailSoalHref}
               onJumpToBuilder={scrollToBuilderForm}
+              resetSearchSignal={bankResetSearchSignal}
             />
           )}
 
@@ -1663,7 +1745,11 @@ export default function QuizDetailPage() {
               getPlacementName={getPlacementName}
               onInspect={setInspectedSubmission}
               onEditScore={updateAssessmentSubmissionScore}
-              onCreateManualScore={handleCreateManualScoreFromTable}
+              onCreateManualScore={
+                activeQuizPackage.category === "Pilihan Ganda"
+                  ? undefined
+                  : handleCreateManualScoreFromTable
+              }
               onDeleteSubmission={deleteAssessmentSubmission}
               detailSoalHref={detailSoalHref}
             />
@@ -1672,588 +1758,60 @@ export default function QuizDetailPage() {
           {/* -------------------- WORKSPACE 1: PILIHAN GANDA -------------------- */}
           {activeQuizPackage.category === "Pilihan Ganda" && (
             <>
-              {(workspaceTab === "all" ||
-                workspaceTab === "form" ||
-                workspaceTab === "builder") && (
+              {(workspaceTab === "all" || workspaceTab === "builder") && (
                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-                  {(workspaceTab === "all" || workspaceTab === "form") && (
+                  <div
+                    id="kelola-soal-builder-anchor"
+                    className="xl:col-span-12 bg-slate-50 p-4 sm:p-5 rounded-xl border border-slate-200 min-w-0 h-fit">
+                    <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 mb-3">
+                      <Plus className="w-3.5 h-3.5 text-blue-600" />
+                      Form Builder Soal Pilihan Ganda (Tabel Input Trainer)
+                    </h2>
                     <form
-                      onSubmit={handleSubmitQuizForm}
-                      className={`${
-                        workspaceTab === "form" ? "xl:col-span-12" : "xl:col-span-7"
-                      } space-y-4 min-w-0`}
+                      key={mcBuilderResetKey}
+                      onSubmit={handleCreateQuestion}
+                      className="space-y-3 text-xs"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h2 className="text-base font-bold text-slate-900">
-                          Form Pengerjaan Quiz Pilihan Ganda
-                        </h2>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setWorkspaceTab("manual")}
-                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-[11px] font-bold transition"
-                          >
-                            <SquarePen className="w-3 h-3" />
-                            <span>Input Nilai Manual Trainer</span>
-                          </button>
-                          {mcSubmittedScore !== null && (
-                            <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold">
-                              Skor Terakhir: {mcSubmittedScore} / 100
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <RespondentIdentityPicker
-                        idPrefix="quiz"
-                        accentColor="blue"
-                        value={quizRespondent}
-                        onChange={setQuizRespondent}
-                        enrollments={enrollments}
-                        selectedModuleId={selectedModuleId}
-                        getPlacementName={getPlacementName}
-                        getCompanyName={getCompanyName}
-                      />
-
-                      <SameLinkRemedialControl
-                        category="Pilihan Ganda"
-                        moduleId={selectedModuleId}
-                        quizPackageId={activeQuizPackage.id}
-                        passingGrade={activeQuizPackage.passingGrade}
-                        respondent={quizRespondent}
-                        enrollments={enrollments}
-                        submissions={assessmentSubmissions}
-                        value={mcRemedial}
-                        onChange={setMcRemedial}
-                      />
-
-                      {/* Per-Question Weight Mode Bar */}
-                      <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                            <Scale className="w-3.5 h-3.5 text-blue-600" />
-                            Bobot per Soal Quiz:
-                          </span>
-                          <div className="inline-flex flex-wrap rounded-lg bg-slate-200/70 p-0.5 border border-slate-200 max-w-full">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setModuleWeightMode(selectedModuleId, {
-                                  quizMode: "auto",
-                                })
-                              }
-                              className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition whitespace-nowrap ${
-                                quizMode === "auto"
-                                  ? "bg-blue-600 text-white shadow-sm"
-                                  : "text-slate-600 hover:text-slate-900"
-                              }`}
-                            >
-                              Otomatis ({pkgQuestions.length} Soal)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setModuleWeightMode(selectedModuleId, {
-                                  quizMode: "manual",
-                                })
-                              }
-                              className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition whitespace-nowrap ${
-                                quizMode === "manual"
-                                  ? "bg-white text-slate-900 shadow-sm"
-                                  : "text-slate-600 hover:text-slate-900"
-                              }`}
-                            >
-                              Manual per Soal
-                            </button>
-                          </div>
-                        </div>
-
-                        {quizMode === "auto" ? (
-                          <span className="text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg">
-                            @ {mcAutoPerQuestionPct}% / soal (Total{" "}
-                            {pkgQuestions.length > 0 ? "100%" : "0%"})
-                          </span>
-                        ) : (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={`text-[11px] font-extrabold px-2.5 py-1 rounded-lg border ${
-                                mcManualTotalWeight === 100
-                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                  : "bg-amber-50 text-amber-800 border-amber-200"
-                              }`}
-                            >
-                              Total: {mcManualTotalWeight}% / 100%
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                equalizeMcQuestionWeights(
-                                  activeQuizPackage.moduleId,
-                                  "equal",
-                                  activeQuizPackage.id
-                                )
-                              }
-                              className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
-                            >
-                              Samakan Rata (100%)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                equalizeMcQuestionWeights(
-                                  activeQuizPackage.moduleId,
-                                  "normalize",
-                                  activeQuizPackage.id
-                                )
-                              }
-                              className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
-                            >
-                              Normalisasi 100%
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                      {pkgQuestions.length === 0 ? (
-                        <p className="text-xs text-slate-500 p-4 rounded-2xl border border-dashed border-slate-300">
-                          Belum ada soal pada Quiz ini. Gunakan{" "}
-                          <strong>Form Builder Soal Pilihan Ganda</strong> untuk menambahkan
-                          soal.
-                        </p>
-                      ) : (() => {
-                        const safeIdx = Math.min(activeMcQuestionIdx, Math.max(0, pkgQuestions.length - 1));
-                        const answeredMcCount = pkgQuestions.filter(
-                          (item) => mcAnswers[item.id] !== undefined
-                        ).length;
-                        const visibleMcList =
-                          mcFormViewMode === "all"
-                            ? pkgQuestions.map((q, qIdx) => ({ q, qIdx }))
-                            : [{ q: pkgQuestions[safeIdx], qIdx: safeIdx }];
-                        const isFirstQ = safeIdx === 0;
-                        const isLastQ = safeIdx >= pkgQuestions.length - 1;
-
-                        return (
-                          <div className="space-y-3">
-                            {/* Question Mode Bar + Number Pills */}
-                            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="font-bold text-slate-900">
-                                    {mcFormViewMode === "all"
-                                      ? `Menampilkan Semua Soal (${pkgQuestions.length} Butir)`
-                                      : `Soal ${safeIdx + 1} dari ${pkgQuestions.length}`}
-                                  </span>
-                                  <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 border border-slate-200 text-[11px] font-bold">
-                                    <button
-                                      type="button"
-                                      onClick={() => setMcFormViewMode("all")}
-                                      className={`px-2.5 py-0.5 rounded-md transition ${
-                                        mcFormViewMode === "all"
-                                          ? "bg-white text-slate-900 shadow-2xs"
-                                          : "text-slate-600 hover:text-slate-900"
-                                      }`}
-                                    >
-                                      Semua Soal ({pkgQuestions.length})
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setMcFormViewMode("single")}
-                                      className={`px-2.5 py-0.5 rounded-md transition ${
-                                        mcFormViewMode === "single"
-                                          ? "bg-white text-slate-900 shadow-2xs"
-                                          : "text-slate-600 hover:text-slate-900"
-                                      }`}
-                                    >
-                                      1 Soal / Layar
-                                    </button>
-                                  </div>
-                                </div>
-                                <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 tabular-nums">
-                                  Terjawab {answeredMcCount}/{pkgQuestions.length}
-                                </span>
-                              </div>
-
-                              {mcFormViewMode === "single" && (
-                                <div className="flex flex-wrap gap-1.5">
-                                  {pkgQuestions.map((item, qIdx) => {
-                                    const isActive = qIdx === safeIdx;
-                                    const isAnswered = mcAnswers[item.id] !== undefined;
-                                    const qEval = mcEvalStatusMap[item.id];
-                                    return (
-                                      <button
-                                        key={item.id}
-                                        type="button"
-                                        onClick={() => setActiveMcQuestionIdx(qIdx)}
-                                        className={`px-2.5 h-8 rounded-lg text-xs font-bold border transition tabular-nums flex items-center gap-1 ${
-                                          isActive
-                                            ? "bg-blue-600 text-white border-blue-600 ring-2 ring-blue-500/25 shadow-2xs"
-                                            : qEval
-                                              ? qEval.isCorrect
-                                                ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-                                                : "bg-rose-50 text-rose-700 border-rose-300"
-                                              : isAnswered
-                                                ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-                                                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
-                                        }`}
-                                        title={`Soal #${qIdx + 1}`}
-                                      >
-                                        <span>{qIdx + 1}</span>
-                                        {quizMode === "manual" && (
-                                          <span className="text-[10px] opacity-80">
-                                            ({item.weight ?? 0}%)
-                                          </span>
-                                        )}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-
-                            {mcFormViewMode === "all" ? (
-                              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                                <table className="w-full text-left border-collapse text-xs">
-                                  <thead>
-                                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px] font-bold uppercase tracking-wide">
-                                      <th className="py-2.5 px-3 text-center w-10">No</th>
-                                      <th className="py-2.5 px-3 min-w-[200px]">Pertanyaan</th>
-                                      <th className="py-2.5 px-3 min-w-[250px]">Pilih Jawaban (A–E)</th>
-                                      <th className="py-2.5 px-3 text-center w-28">Bobot</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody className="divide-y divide-slate-100">
-                                    {visibleMcList.map(({ q, qIdx }) => {
-                                      const evalStatus = mcEvalStatusMap[q.id];
-                                      return (
-                                        <tr
-                                          key={q.id}
-                                          className={`align-top transition ${
-                                            evalStatus
-                                              ? evalStatus.isCorrect
-                                                ? "bg-emerald-50/40"
-                                                : "bg-rose-50/50"
-                                              : "hover:bg-slate-50/70"
-                                          }`}
-                                        >
-                                          <td className="py-3 px-3 text-center font-mono font-bold text-slate-600">
-                                            {qIdx + 1}
-                                          </td>
-                                          <td className="py-3 px-3 space-y-1.5">
-                                            <div className="font-bold text-slate-900 leading-snug">
-                                              {q.question}
-                                            </div>
-                                            {evalStatus && (
-                                              <div className="flex flex-wrap items-center gap-1.5">
-                                                <span
-                                                  className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                                                    evalStatus.isCorrect
-                                                      ? "bg-emerald-600 text-white"
-                                                      : "bg-rose-600 text-white"
-                                                  }`}
-                                                >
-                                                  {evalStatus.isCorrect ? "Tepat" : "Salah"}
-                                                </span>
-                                                {!evalStatus.isCorrect && (
-                                                  <span className="text-[11px] text-emerald-800 font-semibold">
-                                                    Kunci: {evalStatus.correctAnswer}
-                                                  </span>
-                                                )}
-                                              </div>
-                                            )}
-                                          </td>
-                                          <td className="py-3 px-3">
-                                            <div className="space-y-1">
-                                              {q.options.map((opt, oIdx) => (
-                                                <label
-                                                  key={oIdx}
-                                                  className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer transition ${
-                                                    mcAnswers[q.id] === oIdx
-                                                      ? "bg-blue-50 border-blue-200 font-semibold text-blue-900"
-                                                      : "bg-white border-slate-200 hover:bg-slate-50"
-                                                  }`}
-                                                >
-                                                  <input
-                                                    type="radio"
-                                                    name={`mc-${q.id}`}
-                                                    checked={mcAnswers[q.id] === oIdx}
-                                                    onChange={() =>
-                                                      setMcAnswers((prev) => ({
-                                                        ...prev,
-                                                        [q.id]: oIdx,
-                                                      }))
-                                                    }
-                                                  />
-                                                  <span>{opt}</span>
-                                                </label>
-                                              ))}
-                                            </div>
-                                          </td>
-                                          <td className="py-3 px-3 text-center whitespace-nowrap">
-                                            {quizMode === "auto" ? (
-                                              <span className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-[11px] font-bold text-blue-700">
-                                                {mcAutoPerQuestionPct}%
-                                              </span>
-                                            ) : (
-                                              <span className="font-mono font-bold text-slate-700">
-                                                {q.weight ?? 0}%
-                                              </span>
-                                            )}
-                                          </td>
-                                        </tr>
-                                      );
-                                    })}
-                                  </tbody>
-                                </table>
-                              </div>
-                            ) : (
-                              visibleMcList.map(({ q, qIdx }) => {
-                                const evalStatus = mcEvalStatusMap[q.id];
-                                return (
-                                  <div
-                                    key={q.id}
-                                    className={`p-3.5 sm:p-4 rounded-xl border space-y-2.5 transition ${
-                                      evalStatus
-                                        ? evalStatus.isCorrect
-                                          ? "border-emerald-200 bg-emerald-50/40"
-                                          : "border-rose-200 bg-rose-50/50"
-                                        : "border-slate-200 bg-slate-50/60"
-                                    }`}
-                                  >
-                                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5">
-                                      <div className="text-sm font-bold text-slate-900 min-w-0 flex flex-wrap items-center gap-2">
-                                        <span>
-                                          {qIdx + 1}. {q.question}
-                                        </span>
-                                        {evalStatus && (
-                                          <span
-                                            className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                                              evalStatus.isCorrect
-                                                ? "bg-emerald-600 text-white"
-                                                : "bg-rose-600 text-white"
-                                            }`}
-                                          >
-                                            {evalStatus.isCorrect
-                                              ? `No. ${qIdx + 1} Tepat`
-                                              : `No. ${qIdx + 1} Salah`}
-                                          </span>
-                                        )}
-                                      </div>
-                                      <div className="flex items-center gap-2 shrink-0 self-start">
-                                        {quizMode === "auto" ? (
-                                          <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-[11px] font-bold text-blue-700 whitespace-nowrap">
-                                            Auto: {mcAutoPerQuestionPct}%
-                                          </span>
-                                        ) : (
-                                          <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1">
-                                            <span className="text-[10px] font-semibold text-slate-500">
-                                              Bobot:
-                                            </span>
-                                            <input
-                                              type="number"
-                                              min={0}
-                                              max={1000}
-                                              value={q.weight ?? 0}
-                                              onChange={(e) =>
-                                                updateMcQuestionWeight(
-                                                  q.id,
-                                                  Number(e.target.value)
-                                                )
-                                              }
-                                              className="w-14 min-w-[3.25rem] text-xs font-extrabold text-slate-900 text-right focus:outline-none bg-transparent"
-                                            />
-                                            <span className="text-[11px] font-bold text-slate-400">
-                                              %
-                                            </span>
-                                          </div>
-                                        )}
-                                        <button
-                                          type="button"
-                                          onClick={() => deleteMcQuestion(q.id)}
-                                          className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 transition"
-                                          title="Hapus Soal"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
-                                      </div>
-                                    </div>
-
-                                    <div className="space-y-1.5">
-                                      {q.options.map((opt, oIdx) => (
-                                        <label
-                                          key={oIdx}
-                                          className={`flex items-center gap-2.5 p-2.5 rounded-lg border text-xs cursor-pointer transition ${
-                                            mcAnswers[q.id] === oIdx
-                                              ? "bg-blue-50 border-blue-200 font-semibold text-blue-900"
-                                              : "bg-white border-slate-200 hover:bg-slate-50"
-                                          }`}
-                                        >
-                                          <input
-                                            type="radio"
-                                            name={`mc-${q.id}`}
-                                            checked={mcAnswers[q.id] === oIdx}
-                                            onChange={() =>
-                                              setMcAnswers((prev) => ({
-                                                ...prev,
-                                                [q.id]: oIdx,
-                                              }))
-                                            }
-                                          />
-                                          <span>{opt}</span>
-                                        </label>
-                                      ))}
-                                    </div>
-
-                                    {evalStatus && !evalStatus.isCorrect && (
-                                      <div className="text-[11px] font-semibold text-emerald-800 bg-white/90 px-2.5 py-1.5 rounded-lg border border-rose-200">
-                                        Kunci Seharusnya: <strong>{evalStatus.correctAnswer}</strong>
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              })
-                            )}
-
-                            {/* Prev / Next Navigation Buttons in Single-Question Preview Mode */}
-                            {mcFormViewMode === "single" && (
-                              <div className="flex items-center justify-between gap-2">
-                                <button
-                                  type="button"
-                                  disabled={isFirstQ}
-                                  onClick={() =>
-                                    setActiveMcQuestionIdx((i) => Math.max(0, i - 1))
-                                  }
-                                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-slate-700 transition"
-                                >
-                                  <ChevronLeft className="w-3.5 h-3.5" />
-                                  <span>Soal Sebelumnya</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isLastQ}
-                                  onClick={() =>
-                                    setActiveMcQuestionIdx((i) =>
-                                      Math.min(pkgQuestions.length - 1, i + 1)
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-blue-600 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold transition"
-                                >
-                                  <span>Soal Berikutnya</span>
-                                  <ChevronRight className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
-
-                      {mcLastSubmitBanner && (
-                        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                          <span>{mcLastSubmitBanner}</span>
-                        </div>
-                      )}
-
-                      {lastMcSubmission && (() => {
-                        const mcAnalysis = analyzeSubmissionAnswers(lastMcSubmission.answers);
-                        return (
-                          <div
-                            className={`p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
-                              mcAnalysis.wrongEntries.length > 0
-                                ? "bg-rose-50 border-rose-200 text-rose-900"
-                                : "bg-emerald-50 border-emerald-200 text-emerald-900"
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 font-bold">
-                              {mcAnalysis.wrongEntries.length > 0 ? <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> : <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
-                              <span>
-                                {mcAnalysis.wrongEntries.length > 0
-                                  ? `Kesalahan ada di nomor: ${mcAnalysis.wrongEntries
-                                      .map((w) => w.numberLabel)
-                                      .join(", ")}`
-                                  : "Semua nomor dijawab tepat (0 kesalahan)"}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setInspectedSubmission(lastMcSubmission)}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-200 text-slate-800 font-bold text-[11px] transition"
-                            >
-                              <Eye className="w-3 h-3 text-blue-600" />
-                              <span>Lihat Detail Jawaban</span>
-                            </button>
-                          </div>
-                        );
-                      })()}
-
-                      <div className="flex flex-wrap items-center gap-3">
-                        <button
-                          type="submit"
-                          disabled={pkgQuestions.length === 0}
-                          className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-bold px-5 py-2.5 rounded-xl shadow-sm transition"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>Submit Jawaban Form Quiz &amp; Catat Pengisi</span>
-                        </button>
-                        {mcScoreDetail && (
-                          <span className="text-xs font-semibold text-slate-600">
-                            {mcScoreDetail}
-                          </span>
-                        )}
-                      </div>
-                    </form>
-                  )}
-
-                  {(workspaceTab === "all" || workspaceTab === "builder") && (
-                    <div
-                      id="kelola-soal-builder-anchor"
-                      className={`${
-                        workspaceTab === "builder" ? "xl:col-span-12" : "xl:col-span-5"
-                      } bg-slate-50 p-4 sm:p-5 rounded-xl border border-slate-200 min-w-0 h-fit`}
-                    >
-                      <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 mb-3">
-                        <Plus className="w-3.5 h-3.5 text-blue-600" />
-                        Form Builder Soal Pilihan Ganda (Tabel Input Trainer)
-                      </h2>
-                      <form onSubmit={handleCreateQuestion} className="space-y-3 text-xs">
-                        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                          <table className="w-full text-left border-collapse text-xs">
-                            <tbody className="divide-y divide-slate-100">
-                              <tr>
-                                <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold w-32 align-top">
-                                  Pertanyaan Teknis
-                                </th>
-                                <td className="py-2 px-3">
-                                  <textarea
-                                    rows={2}
-                                    value={newQText}
-                                    onChange={(e) => setNewQText(e.target.value)}
-                                    placeholder="Masukkan soal pilihan ganda..."
-                                    className="w-full rounded-lg border border-slate-200 p-2 bg-white"
-                                    required
-                                  />
-                                </td>
-                              </tr>
-                              {[
-                                { label: "Opsi A", val: newOptA, set: setNewOptA },
-                                { label: "Opsi B", val: newOptB, set: setNewOptB },
-                                { label: "Opsi C", val: newOptC, set: setNewOptC },
-                                { label: "Opsi D", val: newOptD, set: setNewOptD },
-                                { label: "Opsi E", val: newOptE, set: setNewOptE },
-                              ].map((item, idx) => (
+                      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <tbody className="divide-y divide-slate-100">
+                            <tr>
+                              <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold w-32 align-top">
+                                Pertanyaan Teknis
+                              </th>
+                              <td className="py-2 px-3">
+                                <textarea
+                                  rows={2}
+                                  value={newQText}
+                                  onChange={(e) => setNewQText(e.target.value)}
+                                  placeholder="Masukkan soal pilihan ganda..."
+                                  className="w-full rounded-lg border border-slate-200 p-2 bg-white"
+                                  required
+                                />
+                              </td>
+                            </tr>
+                            {newOpts.map((optVal, idx) => {
+                              const letter = getMcOptionLetter(idx);
+                              return (
                                 <tr key={idx}>
-                                  <th className="py-2 px-3 bg-slate-50/80 text-slate-700 font-semibold">
-                                    {item.label}
+                                  <th className="py-2 px-3 bg-slate-50/80 text-slate-700 font-semibold whitespace-nowrap">
+                                    Opsi {letter}
                                   </th>
                                   <td className="py-2 px-3">
                                     <div className="flex items-center gap-2">
                                       <input
                                         type="text"
-                                        value={item.val}
-                                        onChange={(e) => item.set(e.target.value)}
+                                        value={optVal}
+                                        placeholder={`Tulis pilihan jawaban ${letter}...`}
+                                        onChange={(e) => {
+                                          const copy = [...newOpts];
+                                          copy[idx] = e.target.value;
+                                          setNewOpts(copy);
+                                        }}
                                         className="flex-1 min-w-0 rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
                                         required
                                       />
-                                      <label className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700 shrink-0">
+                                      <label className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700 shrink-0 cursor-pointer">
                                         <input
                                           type="radio"
                                           name="correctOpt"
@@ -2262,46 +1820,92 @@ export default function QuizDetailPage() {
                                         />
                                         Kunci
                                       </label>
+                                      <button
+                                        type="button"
+                                        disabled={newOpts.length <= MIN_MC_OPTIONS}
+                                        onClick={() => {
+                                          const next = removeMcOptionAt(newOpts, newCorrectIdx, idx);
+                                          setNewOpts(next.options);
+                                          setNewCorrectIdx(next.correctIndex);
+                                        }}
+                                        title={
+                                          newOpts.length <= MIN_MC_OPTIONS
+                                            ? `Minimal ${MIN_MC_OPTIONS} pilihan jawaban`
+                                            : `Hapus opsi ${letter}`
+                                        }
+                                        aria-label={`Hapus opsi ${letter}`}
+                                        className="p-1.5 rounded-lg border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 disabled:opacity-35 disabled:cursor-not-allowed transition shrink-0"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
                                     </div>
                                   </td>
                                 </tr>
-                              ))}
+                              );
+                            })}
+                            {newOpts.length < MAX_MC_OPTIONS && (
                               <tr>
-                                <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold">
-                                  Bobot Soal
+                                <th className="py-2 px-3 bg-slate-50/80 text-slate-500 font-medium text-[11px]">
+                                  Tambah Opsi
                                 </th>
                                 <td className="py-2 px-3">
-                                  {quizMode === "manual" ? (
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      max={1000}
-                                      value={newQuestionWeight}
-                                      onChange={(e) =>
-                                        setNewQuestionWeight(Number(e.target.value))
-                                      }
-                                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white font-bold"
-                                    />
-                                  ) : (
-                                    <span className="text-[11px] font-semibold text-blue-700">
-                                      Mode Otomatis aktif (dibagi rata {pkgQuestions.length + 1} soal)
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => setNewOpts((prev) => appendMcOption(prev))}
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-blue-300 bg-blue-50/70 hover:bg-blue-100/70 text-blue-700 text-[11px] font-bold transition"
+                                    >
+                                      <Plus className="w-3.5 h-3.5" />
+                                      <span>Tambah Opsi {getMcOptionLetter(newOpts.length)}</span>
+                                    </button>
+                                    <span className="text-[11px] text-slate-500">
+                                      {newOpts.length} opsi aktif (default A–D, min. {MIN_MC_OPTIONS}).
                                     </span>
-                                  )}
+                                  </div>
                                 </td>
                               </tr>
-                            </tbody>
-                          </table>
-                        </div>
+                            )}
+                            <tr>
+                              <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold">
+                                Bobot Soal
+                              </th>
+                              <td className="py-2 px-3">
+                                {quizMode === "manual" ? (
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={1000}
+                                    value={newQuestionWeight}
+                                    onChange={(e) =>
+                                      setNewQuestionWeight(Number(e.target.value))
+                                    }
+                                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white font-bold"
+                                  />
+                                ) : (
+                                  <span className="text-[11px] font-semibold text-blue-700">
+                                    Mode Otomatis aktif (dibagi rata {pkgQuestions.length + 1} soal)
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
 
-                        <button
-                          type="submit"
-                          className="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2 rounded-lg"
-                        >
-                          + Tambahkan Soal ke Form Quiz
-                        </button>
-                      </form>
-                    </div>
-                  )}
+                      {mcBuilderError && (
+                        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-700">
+                          {mcBuilderError}
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        className="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2 rounded-lg"
+                      >
+                        + Tambahkan Soal ke Form Quiz
+                      </button>
+                    </form>
+                  </div>
                 </div>
               )}
             </>
@@ -2313,437 +1917,420 @@ export default function QuizDetailPage() {
               {(workspaceTab === "all" ||
                 workspaceTab === "form" ||
                 workspaceTab === "builder") && (
-                <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-                  {(workspaceTab === "all" || workspaceTab === "form") && (
-                    <form
-                      onSubmit={handleSubmitTtsForm}
-                      className={`${
-                        workspaceTab === "form" ? "xl:col-span-12" : "xl:col-span-7"
-                      } space-y-4 min-w-0`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <h2 className="text-base font-bold text-slate-900">
-                            Form Pengerjaan Teka-Teki Silang (TTS) 2D
-                          </h2>
-                          <p className="text-xs text-slate-500">
-                            Ketik huruf di kotak putih (kotak hijau = huruf tepat).
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          {can("manage_quiz") && (
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+                    {(workspaceTab === "all" || workspaceTab === "form") && (
+                      <form
+                        onSubmit={handleSubmitTtsForm}
+                        className={`${workspaceTab === "form" ? "xl:col-span-12" : "xl:col-span-7"
+                          } space-y-4 min-w-0`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h2 className="text-base font-bold text-slate-900">
+                              Form Pengerjaan Teka-Teki Silang (TTS) 2D
+                            </h2>
+                            <p className="text-xs text-slate-500">
+                              Ketik huruf di kotak putih (kotak hijau = huruf tepat).
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
-                              disabled={pkgClues.length === 0}
-                              onClick={handleAutofillTtsDemo}
-                              className="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 disabled:opacity-40 text-blue-700 text-xs font-semibold hover:bg-blue-100"
+                              onClick={() => {
+                                setTtsInputs({});
+                                setTtsScoreResult(null);
+                                setTtsScoreDetail(null);
+                                setTtsLastSubmitBanner(null);
+                                setLastTtsSubmission(null);
+                              }}
+                              className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-100"
                             >
-                              Simulasi Kunci Jawaban (Trainer Preview)
+                              Reset Kotak
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTtsInputs({});
-                              setTtsScoreResult(null);
-                              setTtsScoreDetail(null);
-                              setTtsLastSubmitBanner(null);
-                              setLastTtsSubmission(null);
-                            }}
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-100"
-                          >
-                            Reset Kotak
-                          </button>
+                          </div>
                         </div>
-                      </div>
 
-                      <RespondentIdentityPicker
-                        idPrefix="tts"
-                        accentColor="emerald"
-                        value={ttsRespondent}
-                        onChange={setTtsRespondent}
-                        enrollments={enrollments}
-                        selectedModuleId={selectedModuleId}
-                        getPlacementName={getPlacementName}
-                        getCompanyName={getCompanyName}
-                      />
+                        <RespondentIdentityPicker
+                          idPrefix="tts"
+                          accentColor="emerald"
+                          value={ttsRespondent}
+                          onChange={setTtsRespondent}
+                          enrollments={enrollments}
+                          selectedModuleId={selectedModuleId}
+                          getPlacementName={getPlacementName}
+                          getCompanyName={getCompanyName}
+                        />
 
-                      <SameLinkRemedialControl
-                        category="Teka Teki Silang"
-                        moduleId={selectedModuleId}
-                        quizPackageId={activeQuizPackage.id}
-                        passingGrade={activeQuizPackage.passingGrade}
-                        respondent={ttsRespondent}
-                        enrollments={enrollments}
-                        submissions={assessmentSubmissions}
-                        value={ttsRemedial}
-                        onChange={setTtsRemedial}
-                      />
+                        <SameLinkRemedialControl
+                          category="Teka Teki Silang"
+                          moduleId={selectedModuleId}
+                          quizPackageId={activeQuizPackage.id}
+                          passingGrade={activeQuizPackage.passingGrade}
+                          respondent={ttsRespondent}
+                          enrollments={enrollments}
+                          submissions={assessmentSubmissions}
+                          value={ttsRemedial}
+                          onChange={setTtsRemedial}
+                        />
 
-                      {/* Per-Clue Weight Mode Bar */}
-                      <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                            <Scale className="w-3.5 h-3.5 text-emerald-600" />
-                            Bobot per Soal TTS:
-                          </span>
-                          <div className="inline-flex flex-wrap rounded-lg bg-slate-200/70 p-0.5 border border-slate-200 max-w-full">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setModuleWeightMode(selectedModuleId, {
-                                  ttsMode: "auto",
-                                })
-                              }
-                              className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition whitespace-nowrap ${
-                                ttsMode === "auto"
+                        {/* Per-Clue Weight Mode Bar */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                              <Scale className="w-3.5 h-3.5 text-emerald-600" />
+                              Bobot per Soal TTS:
+                            </span>
+                            <div className="inline-flex flex-wrap rounded-lg bg-slate-200/70 p-0.5 border border-slate-200 max-w-full">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setModuleWeightMode(selectedModuleId, {
+                                    ttsMode: "auto",
+                                  })
+                                }
+                                className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition whitespace-nowrap ${ttsMode === "auto"
                                   ? "bg-emerald-600 text-white shadow-sm"
                                   : "text-slate-600 hover:text-slate-900"
-                              }`}
-                            >
-                              Otomatis ({pkgClues.length} Clue)
-                            </button>
+                                  }`}
+                              >
+                                Otomatis ({pkgClues.length} Clue)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setModuleWeightMode(selectedModuleId, {
+                                    ttsMode: "manual",
+                                  })
+                                }
+                                className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition whitespace-nowrap ${ttsMode === "manual"
+                                  ? "bg-white text-slate-900 shadow-sm"
+                                  : "text-slate-600 hover:text-slate-900"
+                                  }`}
+                              >
+                                Manual per Clue
+                              </button>
+                            </div>
+                          </div>
+
+                          {ttsMode === "auto" ? (
+                            <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
+                              @ {ttsAutoPerCluePct}% / clue (Total{" "}
+                              {pkgClues.length > 0 ? "100%" : "0%"})
+                            </span>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`text-[11px] font-extrabold px-2.5 py-1 rounded-lg border ${ttsManualTotalWeight === 100
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : "bg-amber-50 text-amber-800 border-amber-200"
+                                  }`}
+                              >
+                                Total: {ttsManualTotalWeight}% / 100%
+                              </span>
+                              {pkgClues.length > 0 && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      equalizeCrosswordClueWeights(
+                                        activeQuizPackage.moduleId,
+                                        "equal",
+                                        activeQuizPackage.id
+                                      )
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
+                                  >
+                                    Samakan Rata (100%)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      equalizeCrosswordClueWeights(
+                                        activeQuizPackage.moduleId,
+                                        "normalize",
+                                        activeQuizPackage.id
+                                      )
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
+                                  >
+                                    Normalisasi 100%
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {pkgClues.length === 0 ? (
+                          <div className="p-5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-3">
+                            <div className="font-bold">
+                              Belum ada kata/clue pada grid TTS ini.
+                            </div>
+                            <p className="text-amber-800 leading-relaxed">
+                              Tambahkan kata &amp; clue melalui{" "}
+                              <strong>Form Builder Kata &amp; Clue TTS Baru</strong>, atau salin
+                              template grid 9×9 siap pakai dari modul contoh:
+                            </p>
                             <button
                               type="button"
                               onClick={() =>
-                                setModuleWeightMode(selectedModuleId, {
-                                  ttsMode: "manual",
-                                })
+                                cloneCrosswordCluesToModule(
+                                  selectedModuleId,
+                                  1,
+                                  activeQuizPackage.id
+                                )
                               }
-                              className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition whitespace-nowrap ${
-                                ttsMode === "manual"
-                                  ? "bg-white text-slate-900 shadow-sm"
-                                  : "text-slate-600 hover:text-slate-900"
-                              }`}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold"
                             >
-                              Manual per Clue
+                              <Copy className="w-3 h-3" />
+                              Salin Template Grid MOD-FTTH-101 ke TTS Ini
                             </button>
                           </div>
-                        </div>
-
-                        {ttsMode === "auto" ? (
-                          <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
-                            @ {ttsAutoPerCluePct}% / clue (Total{" "}
-                            {pkgClues.length > 0 ? "100%" : "0%"})
-                          </span>
                         ) : (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={`text-[11px] font-extrabold px-2.5 py-1 rounded-lg border ${
-                                ttsManualTotalWeight === 100
-                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                  : "bg-amber-50 text-amber-800 border-amber-200"
-                              }`}
-                            >
-                              Total: {ttsManualTotalWeight}% / 100%
-                            </span>
-                            {pkgClues.length > 0 && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    equalizeCrosswordClueWeights(
-                                      activeQuizPackage.moduleId,
-                                      "equal",
-                                      activeQuizPackage.id
-                                    )
-                                  }
-                                  className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
-                                >
-                                  Samakan Rata (100%)
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    equalizeCrosswordClueWeights(
-                                      activeQuizPackage.moduleId,
-                                      "normalize",
-                                      activeQuizPackage.id
-                                    )
-                                  }
-                                  className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
-                                >
-                                  Normalisasi 100%
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        )}
-                      </div>
+                          <div className="max-w-full overflow-x-auto pb-1">
+                            <div className="inline-block p-2.5 sm:p-4 rounded-2xl bg-slate-900 shadow-inner">
+                              <div className="grid grid-cols-9 gap-1 sm:gap-1.5">
+                                {Array.from({ length: GRID_ROWS }).map((_, rIdx) =>
+                                  Array.from({ length: GRID_COLS }).map((__, cIdx) => {
+                                    const key = `${rIdx}-${cIdx}`;
+                                    const cellMeta = ttsCellMap[key];
+                                    if (!cellMeta) {
+                                      return (
+                                        <div
+                                          key={key}
+                                          className="w-7 h-7 sm:w-9 sm:h-9 rounded-md bg-slate-800/90 border border-slate-700/50"
+                                        />
+                                      );
+                                    }
+                                    const typed = (ttsInputs[key] || "").toUpperCase();
+                                    const isCorrect = typed && typed === cellMeta.char;
+                                    const isWrong = typed && typed !== cellMeta.char;
 
-                      {pkgClues.length === 0 ? (
-                        <div className="p-5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-3">
-                          <div className="font-bold">
-                            Belum ada kata/clue pada grid TTS ini.
-                          </div>
-                          <p className="text-amber-800 leading-relaxed">
-                            Tambahkan kata &amp; clue melalui{" "}
-                            <strong>Form Builder Kata &amp; Clue TTS Baru</strong>, atau salin
-                            template grid 9×9 siap pakai dari modul contoh:
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              cloneCrosswordCluesToModule(
-                                selectedModuleId,
-                                1,
-                                activeQuizPackage.id
-                              )
-                            }
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold"
-                          >
-                            <Copy className="w-3 h-3" />
-                            Salin Template Grid MOD-FTTH-101 ke TTS Ini
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="max-w-full overflow-x-auto pb-1">
-                          <div className="inline-block p-2.5 sm:p-4 rounded-2xl bg-slate-900 shadow-inner">
-                            <div className="grid grid-cols-9 gap-1 sm:gap-1.5">
-                              {Array.from({ length: GRID_ROWS }).map((_, rIdx) =>
-                                Array.from({ length: GRID_COLS }).map((__, cIdx) => {
-                                  const key = `${rIdx}-${cIdx}`;
-                                  const cellMeta = ttsCellMap[key];
-                                  if (!cellMeta) {
                                     return (
                                       <div
                                         key={key}
-                                        className="w-7 h-7 sm:w-9 sm:h-9 rounded-md bg-slate-800/90 border border-slate-700/50"
-                                      />
-                                    );
-                                  }
-                                  const typed = (ttsInputs[key] || "").toUpperCase();
-                                  const isCorrect = typed && typed === cellMeta.char;
-                                  const isWrong = typed && typed !== cellMeta.char;
-
-                                  return (
-                                    <div
-                                      key={key}
-                                      className="relative w-7 h-7 sm:w-9 sm:h-9"
-                                    >
-                                      {cellMeta.num !== undefined && (
-                                        <span className="absolute top-0.5 left-1 text-[8px] sm:text-[9px] font-extrabold text-slate-500 pointer-events-none">
-                                          {cellMeta.num}
-                                        </span>
-                                      )}
-                                      <input
-                                        type="text"
-                                        maxLength={1}
-                                        value={typed}
-                                        onChange={(e) =>
-                                          handleTtsCharChange(key, e.target.value)
-                                        }
-                                        className={`w-full h-full rounded-md text-center font-extrabold text-xs sm:text-sm uppercase focus:outline-none focus:ring-2 focus:ring-blue-500 transition ${
-                                          isCorrect
+                                        className="relative w-7 h-7 sm:w-9 sm:h-9"
+                                      >
+                                        {cellMeta.num !== undefined && (
+                                          <span className="absolute top-0.5 left-1 text-[8px] sm:text-[9px] font-extrabold text-slate-500 pointer-events-none">
+                                            {cellMeta.num}
+                                          </span>
+                                        )}
+                                        <input
+                                          type="text"
+                                          maxLength={1}
+                                          value={typed}
+                                          onChange={(e) =>
+                                            handleTtsCharChange(key, e.target.value)
+                                          }
+                                          className={`w-full h-full rounded-md text-center font-extrabold text-xs sm:text-sm uppercase focus:outline-none focus:ring-2 focus:ring-blue-500 transition ${isCorrect
                                             ? "bg-emerald-100 text-emerald-900 border-2 border-emerald-500"
                                             : isWrong
-                                            ? "bg-rose-100 text-rose-900 border-2 border-rose-500"
-                                            : "bg-white text-slate-900 border border-slate-200"
-                                        }`}
-                                      />
-                                    </div>
-                                  );
-                                })
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {ttsLastSubmitBanner && (
-                        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                          <span>{ttsLastSubmitBanner}</span>
-                        </div>
-                      )}
-
-                      {lastTtsSubmission && (() => {
-                        const ttsAnalysis = analyzeSubmissionAnswers(lastTtsSubmission.answers);
-                        return (
-                          <div
-                            className={`p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
-                              ttsAnalysis.wrongEntries.length > 0
-                                ? "bg-rose-50 border-rose-200 text-rose-900"
-                                : "bg-emerald-50 border-emerald-200 text-emerald-900"
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 font-bold">
-                              {ttsAnalysis.wrongEntries.length > 0 ? <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> : <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
-                              <span>
-                                {ttsAnalysis.wrongEntries.length > 0
-                                  ? `Kesalahan ada di nomor: ${ttsAnalysis.wrongEntries
-                                      .map((w) => w.numberLabel)
-                                      .join(", ")}`
-                                  : "Semua nomor TTS dijawab tepat (0 kesalahan)"}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setInspectedSubmission(lastTtsSubmission)}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-200 text-slate-800 font-bold text-[11px] transition"
-                            >
-                              <Eye className="w-3 h-3 text-blue-600" />
-                              <span>Lihat Detail TTS</span>
-                            </button>
-                          </div>
-                        );
-                      })()}
-
-                      <div className="flex flex-wrap items-center gap-4">
-                        <button
-                          type="submit"
-                          disabled={pkgClues.length === 0}
-                          className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold px-5 py-2.5 rounded-xl shadow-sm transition"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>Submit Jawaban Form TTS &amp; Catat Pengisi</span>
-                        </button>
-                        {ttsScoreResult !== null && (
-                          <div>
-                            <div className="text-sm font-extrabold text-emerald-700">
-                              Skor TTS Tersimpan: {ttsScoreResult} / 100
-                            </div>
-                            {ttsScoreDetail && (
-                              <div className="text-[11px] font-medium text-slate-600">
-                                {ttsScoreDetail}
+                                              ? "bg-rose-100 text-rose-900 border-2 border-rose-500"
+                                              : "bg-white text-slate-900 border border-slate-200"
+                                            }`}
+                                        />
+                                      </div>
+                                    );
+                                  })
+                                )}
                               </div>
-                            )}
+                            </div>
                           </div>
                         )}
-                      </div>
-                    </form>
-                  )}
 
-                  {(workspaceTab === "all" || workspaceTab === "builder") && (
-                    <div
-                      id="kelola-soal-builder-anchor"
-                      className={`${
-                        workspaceTab === "builder" ? "xl:col-span-12" : "xl:col-span-5"
-                      } space-y-4 min-w-0`}
-                    >
-                      {/* Form Builder Kata & Clue TTS untuk Trainer */}
-                      <form
-                        onSubmit={handleAddClue}
-                        className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3 text-xs"
-                      >
-                        <div className="font-bold text-slate-900 uppercase flex items-center gap-1.5">
-                          <Plus className="w-3.5 h-3.5 text-emerald-600" />
-                          Form Builder Kata &amp; Clue TTS Baru (Tabel Input Trainer)
+                        {ttsLastSubmitBanner && (
+                          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-2">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span>{ttsLastSubmitBanner}</span>
+                          </div>
+                        )}
+
+                        {lastTtsSubmission && (() => {
+                          const ttsAnalysis = analyzeSubmissionAnswers(lastTtsSubmission.answers);
+                          return (
+                            <div
+                              className={`p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${ttsAnalysis.wrongEntries.length > 0
+                                ? "bg-rose-50 border-rose-200 text-rose-900"
+                                : "bg-emerald-50 border-emerald-200 text-emerald-900"
+                                }`}
+                            >
+                              <div className="flex items-center gap-2 font-bold">
+                                {ttsAnalysis.wrongEntries.length > 0 ? <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> : <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                                <span>
+                                  {ttsAnalysis.wrongEntries.length > 0
+                                    ? `Kesalahan ada di nomor: ${ttsAnalysis.wrongEntries
+                                      .map((w) => w.numberLabel)
+                                      .join(", ")}`
+                                    : "Semua nomor TTS dijawab tepat (0 kesalahan)"}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setInspectedSubmission(lastTtsSubmission)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-200 text-slate-800 font-bold text-[11px] transition"
+                              >
+                                <Eye className="w-3 h-3 text-blue-600" />
+                                <span>Lihat Detail TTS</span>
+                              </button>
+                            </div>
+                          );
+                        })()}
+
+                        <div className="flex flex-wrap items-center gap-4">
+                          <button
+                            type="submit"
+                            disabled={pkgClues.length === 0}
+                            className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold px-5 py-2.5 rounded-xl shadow-sm transition"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            <span>Submit Jawaban Form TTS &amp; Catat Pengisi</span>
+                          </button>
+                          {ttsScoreResult !== null && (
+                            <div>
+                              <div className="text-sm font-extrabold text-emerald-700">
+                                Skor TTS Tersimpan: {ttsScoreResult} / 100
+                              </div>
+                              {ttsScoreDetail && (
+                                <div className="text-[11px] font-medium text-slate-600">
+                                  {ttsScoreDetail}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
-                        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                          <table className="w-full text-left border-collapse text-xs">
-                            <tbody className="divide-y divide-slate-100">
-                              <tr>
-                                <th className="py-2 px-3 bg-slate-50/80 text-slate-700 font-semibold w-36">
-                                  Kata Kunci (Huruf)
-                                </th>
-                                <td className="py-2 px-3">
-                                  <input
-                                    type="text"
-                                    placeholder="Misal: GPON"
-                                    value={newClueWord}
-                                    onChange={(e) => setNewClueWord(e.target.value)}
-                                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white uppercase font-mono"
-                                    required
-                                  />
-                                </td>
-                              </tr>
-                              <tr>
-                                <th className="py-2 px-3 bg-slate-50/80 text-slate-700 font-semibold">
-                                  Arah Kotak
-                                </th>
-                                <td className="py-2 px-3">
-                                  <select
-                                    value={newClueDir}
-                                    onChange={(e) =>
-                                      setNewClueDir(e.target.value as "ACROSS" | "DOWN")
-                                    }
-                                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
-                                  >
-                                    <option value="ACROSS">Mendatar (ACROSS)</option>
-                                    <option value="DOWN">Menurun (DOWN)</option>
-                                  </select>
-                                </td>
-                              </tr>
-                              <tr>
-                                <th className="py-2 px-3 bg-slate-50/80 text-slate-700 font-semibold">
-                                  Koordinat Awal
-                                </th>
-                                <td className="py-2 px-3">
-                                  <div className="grid grid-cols-2 gap-2">
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      max={8}
-                                      placeholder="Baris (0-8)"
-                                      value={newClueRow}
-                                      onChange={(e) => setNewClueRow(Number(e.target.value))}
-                                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
-                                    />
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      max={8}
-                                      placeholder="Kolom (0-8)"
-                                      value={newClueCol}
-                                      onChange={(e) => setNewClueCol(Number(e.target.value))}
-                                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
-                                    />
-                                  </div>
-                                </td>
-                              </tr>
-                              <tr>
-                                <th className="py-2 px-3 bg-slate-50/80 text-slate-700 font-semibold">
-                                  Clue / Petunjuk Soal
-                                </th>
-                                <td className="py-2 px-3">
-                                  <input
-                                    type="text"
-                                    placeholder="Masukkan deskripsi petunjuk kata..."
-                                    value={newClueText}
-                                    onChange={(e) => setNewClueText(e.target.value)}
-                                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
-                                    required
-                                  />
-                                </td>
-                              </tr>
-                              <tr>
-                                <th className="py-2 px-3 bg-slate-50/80 text-slate-700 font-semibold">
-                                  Bobot Clue
-                                </th>
-                                <td className="py-2 px-3">
-                                  {ttsMode === "manual" ? (
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      max={1000}
-                                      value={newClueWeight}
-                                      onChange={(e) =>
-                                        setNewClueWeight(Number(e.target.value))
-                                      }
-                                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white font-bold"
-                                    />
-                                  ) : (
-                                    <span className="text-[11px] font-semibold text-emerald-700">
-                                      Mode Otomatis aktif (dibagi rata {pkgClues.length + 1} clue)
-                                    </span>
-                                  )}
-                                </td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        </div>
-                        <button
-                          type="submit"
-                          className="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2 rounded-lg"
-                        >
-                          + Tambahkan ke Grid TTS
-                        </button>
                       </form>
-                    </div>
-                  )}
-                </div>
-              )}
+                    )}
+
+                    {(workspaceTab === "all" || workspaceTab === "builder") && (
+                      <div
+                        id="kelola-soal-builder-anchor"
+                        className={`${workspaceTab === "builder" ? "xl:col-span-12" : "xl:col-span-5"
+                          } space-y-4 min-w-0`}
+                      >
+                        {/* Form Builder Kata & Clue TTS untuk Trainer */}
+                        <form
+                          onSubmit={handleAddClue}
+                          className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3 text-xs"
+                        >
+                          <div className="font-bold text-slate-900 uppercase flex items-center gap-1.5">
+                            <Plus className="w-3.5 h-3.5 text-emerald-600" />
+                            Form Builder Kata &amp; Clue TTS Baru (Tabel Input Trainer)
+                          </div>
+                          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                            <table className="w-full text-left border-collapse text-xs">
+                              <tbody className="divide-y divide-slate-100">
+                                <tr>
+                                  <th className="py-2 px-3 bg-slate-50/80 text-slate-700 font-semibold w-36">
+                                    Kata Kunci (Huruf)
+                                  </th>
+                                  <td className="py-2 px-3">
+                                    <input
+                                      type="text"
+                                      placeholder="Misal: GPON"
+                                      value={newClueWord}
+                                      onChange={(e) => setNewClueWord(e.target.value)}
+                                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white uppercase font-mono"
+                                      required
+                                    />
+                                  </td>
+                                </tr>
+                                <tr>
+                                  <th className="py-2 px-3 bg-slate-50/80 text-slate-700 font-semibold">
+                                    Arah Kotak
+                                  </th>
+                                  <td className="py-2 px-3">
+                                    <select
+                                      value={newClueDir}
+                                      onChange={(e) =>
+                                        setNewClueDir(e.target.value as "ACROSS" | "DOWN")
+                                      }
+                                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
+                                    >
+                                      <option value="ACROSS">Mendatar (ACROSS)</option>
+                                      <option value="DOWN">Menurun (DOWN)</option>
+                                    </select>
+                                  </td>
+                                </tr>
+                                <tr>
+                                  <th className="py-2 px-3 bg-slate-50/80 text-slate-700 font-semibold">
+                                    Koordinat Awal
+                                  </th>
+                                  <td className="py-2 px-3">
+                                    <div className="grid grid-cols-2 gap-2">
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={8}
+                                        placeholder="Baris (0-8)"
+                                        value={newClueRow}
+                                        onChange={(e) => setNewClueRow(Number(e.target.value))}
+                                        className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
+                                      />
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={8}
+                                        placeholder="Kolom (0-8)"
+                                        value={newClueCol}
+                                        onChange={(e) => setNewClueCol(Number(e.target.value))}
+                                        className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
+                                      />
+                                    </div>
+                                  </td>
+                                </tr>
+                                <tr>
+                                  <th className="py-2 px-3 bg-slate-50/80 text-slate-700 font-semibold">
+                                    Clue / Petunjuk Soal
+                                  </th>
+                                  <td className="py-2 px-3">
+                                    <input
+                                      type="text"
+                                      placeholder="Masukkan deskripsi petunjuk kata..."
+                                      value={newClueText}
+                                      onChange={(e) => setNewClueText(e.target.value)}
+                                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
+                                      required
+                                    />
+                                  </td>
+                                </tr>
+                                <tr>
+                                  <th className="py-2 px-3 bg-slate-50/80 text-slate-700 font-semibold">
+                                    Bobot Clue
+                                  </th>
+                                  <td className="py-2 px-3">
+                                    {ttsMode === "manual" ? (
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={1000}
+                                        value={newClueWeight}
+                                        onChange={(e) =>
+                                          setNewClueWeight(Number(e.target.value))
+                                        }
+                                        className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white font-bold"
+                                      />
+                                    ) : (
+                                      <span className="text-[11px] font-semibold text-emerald-700">
+                                        Mode Otomatis aktif (dibagi rata {pkgClues.length + 1} clue)
+                                      </span>
+                                    )}
+                                  </td>
+                                </tr>
+                              </tbody>
+                            </table>
+                          </div>
+                          <button
+                            type="submit"
+                            className="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2 rounded-lg"
+                          >
+                            + Tambahkan ke Grid TTS
+                          </button>
+                        </form>
+                      </div>
+                    )}
+                  </div>
+                )}
             </>
           )}
 
@@ -2846,354 +2433,347 @@ export default function QuizDetailPage() {
                   {(workspaceTab === "all" ||
                     workspaceTab === "form" ||
                     workspaceTab === "builder") && (
-                    <div className="space-y-5">
-                      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 text-white p-4 sm:p-5 rounded-2xl">
-                        <div className="min-w-0">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                            Mini-Game Teknis Interaktif
-                          </span>
-                          <h2 className="text-base sm:text-lg font-bold mt-0.5">
-                            {pkgGame.title}
-                          </h2>
-                          <p className="text-xs text-slate-300 mt-0.5">
-                            {pkgGame.description}
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-                          <div className="px-3.5 py-2 rounded-xl bg-white/10 border border-white/15 flex items-center gap-2">
-                            <Timer className="w-4 h-4 text-amber-400" />
-                            <span className="font-mono text-xs sm:text-sm font-bold whitespace-nowrap">
-                              {gameSeconds} Detik
+                      <div className="space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 text-white p-4 sm:p-5 rounded-2xl">
+                          <div className="min-w-0">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                              Mini-Game Teknis Interaktif
                             </span>
+                            <h2 className="text-base sm:text-lg font-bold mt-0.5">
+                              {pkgGame.title}
+                            </h2>
+                            <p className="text-xs text-slate-300 mt-0.5">
+                              {pkgGame.description}
+                            </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={resetSopGame}
-                            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold whitespace-nowrap"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            Acak Ulang
-                          </button>
-                        </div>
-                      </div>
 
-                      {/* Per-Step Weight Mode Bar */}
-                      <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                            <Scale className="w-3.5 h-3.5 text-indigo-600" />
-                            Bobot per Langkah Games:
-                          </span>
-                          <div className="inline-flex flex-wrap rounded-lg bg-slate-200/70 p-0.5 border border-slate-200 max-w-full">
+                          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+                            <div className="px-3.5 py-2 rounded-xl bg-white/10 border border-white/15 flex items-center gap-2">
+                              <Timer className="w-4 h-4 text-amber-400" />
+                              <span className="font-mono text-xs sm:text-sm font-bold whitespace-nowrap">
+                                {gameSeconds} Detik
+                              </span>
+                            </div>
                             <button
                               type="button"
-                              onClick={() =>
-                                setModuleWeightMode(selectedModuleId, {
-                                  gamesMode: "auto",
-                                })
-                              }
-                              className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition whitespace-nowrap ${
-                                gamesMode === "auto"
+                              onClick={resetSopGame}
+                              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold whitespace-nowrap"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              Acak Ulang
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Per-Step Weight Mode Bar */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                              <Scale className="w-3.5 h-3.5 text-indigo-600" />
+                              Bobot per Langkah Games:
+                            </span>
+                            <div className="inline-flex flex-wrap rounded-lg bg-slate-200/70 p-0.5 border border-slate-200 max-w-full">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setModuleWeightMode(selectedModuleId, {
+                                    gamesMode: "auto",
+                                  })
+                                }
+                                className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition whitespace-nowrap ${gamesMode === "auto"
                                   ? "bg-indigo-600 text-white shadow-sm"
                                   : "text-slate-600 hover:text-slate-900"
-                              }`}
-                            >
-                              Otomatis ({pkgGame.orderedSteps.length} Langkah)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setModuleWeightMode(selectedModuleId, {
-                                  gamesMode: "manual",
-                                })
-                              }
-                              className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition whitespace-nowrap ${
-                                gamesMode === "manual"
+                                  }`}
+                              >
+                                Otomatis ({pkgGame.orderedSteps.length} Langkah)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setModuleWeightMode(selectedModuleId, {
+                                    gamesMode: "manual",
+                                  })
+                                }
+                                className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition whitespace-nowrap ${gamesMode === "manual"
                                   ? "bg-white text-slate-900 shadow-sm"
                                   : "text-slate-600 hover:text-slate-900"
-                              }`}
-                            >
-                              Manual per Langkah
-                            </button>
+                                  }`}
+                              >
+                                Manual per Langkah
+                              </button>
+                            </div>
                           </div>
-                        </div>
 
-                        {gamesMode === "auto" ? (
-                          <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-lg">
-                            @ {gamesAutoPerStepPct}% / langkah (Total 100%)
-                          </span>
-                        ) : (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={`text-[11px] font-extrabold px-2.5 py-1 rounded-lg border ${
-                                gamesManualTotalWeight === 100
+                          {gamesMode === "auto" ? (
+                            <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-lg">
+                              @ {gamesAutoPerStepPct}% / langkah (Total 100%)
+                            </span>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`text-[11px] font-extrabold px-2.5 py-1 rounded-lg border ${gamesManualTotalWeight === 100
                                   ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                                   : "bg-amber-50 text-amber-800 border-amber-200"
-                              }`}
+                                  }`}
+                              >
+                                Total: {gamesManualTotalWeight}% / 100%
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => equalizeSopGameWeights(pkgGame.id, "equal")}
+                                className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
+                              >
+                                Samakan Rata (100%)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  equalizeSopGameWeights(pkgGame.id, "normalize")
+                                }
+                                className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
+                              >
+                                Normalisasi 100%
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+                          {(workspaceTab === "all" || workspaceTab === "form") && (
+                            <form
+                              onSubmit={handleSubmitGamesForm}
+                              className={`${workspaceTab === "form" ? "xl:col-span-12" : "xl:col-span-7"
+                                } space-y-4 min-w-0`}
                             >
-                              Total: {gamesManualTotalWeight}% / 100%
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => equalizeSopGameWeights(pkgGame.id, "equal")}
-                              className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
-                            >
-                              Samakan Rata (100%)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                equalizeSopGameWeights(pkgGame.id, "normalize")
-                              }
-                              className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
-                            >
-                              Normalisasi 100%
-                            </button>
-                          </div>
-                        )}
-                      </div>
+                              <h3 className="text-base font-bold text-slate-900">
+                                Form Pengerjaan Games Urutan SOP
+                              </h3>
 
-                      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-                        {(workspaceTab === "all" || workspaceTab === "form") && (
-                          <form
-                            onSubmit={handleSubmitGamesForm}
-                            className={`${
-                              workspaceTab === "form" ? "xl:col-span-12" : "xl:col-span-7"
-                            } space-y-4 min-w-0`}
-                          >
-                            <h3 className="text-base font-bold text-slate-900">
-                              Form Pengerjaan Games Urutan SOP
-                            </h3>
+                              <RespondentIdentityPicker
+                                idPrefix="games"
+                                accentColor="indigo"
+                                value={gamesRespondent}
+                                onChange={setGamesRespondent}
+                                enrollments={enrollments}
+                                selectedModuleId={selectedModuleId}
+                                getPlacementName={getPlacementName}
+                                getCompanyName={getCompanyName}
+                              />
 
-                            <RespondentIdentityPicker
-                              idPrefix="games"
-                              accentColor="indigo"
-                              value={gamesRespondent}
-                              onChange={setGamesRespondent}
-                              enrollments={enrollments}
-                              selectedModuleId={selectedModuleId}
-                              getPlacementName={getPlacementName}
-                              getCompanyName={getCompanyName}
-                            />
+                              <SameLinkRemedialControl
+                                category="Games"
+                                moduleId={selectedModuleId}
+                                quizPackageId={activeQuizPackage.id}
+                                passingGrade={activeQuizPackage.passingGrade}
+                                respondent={gamesRespondent}
+                                enrollments={enrollments}
+                                submissions={assessmentSubmissions}
+                                value={gamesRemedial}
+                                onChange={setGamesRemedial}
+                              />
 
-                            <SameLinkRemedialControl
-                              category="Games"
-                              moduleId={selectedModuleId}
-                              quizPackageId={activeQuizPackage.id}
-                              passingGrade={activeQuizPackage.passingGrade}
-                              respondent={gamesRespondent}
-                              enrollments={enrollments}
-                              submissions={assessmentSubmissions}
-                              value={gamesRemedial}
-                              onChange={setGamesRemedial}
-                            />
-
-                            <div className="space-y-2.5">
-                              {gameSteps.map((step, index) => {
-                                const isCorrectSpot =
-                                  gameResultScore !== null &&
-                                  step === pkgGame.orderedSteps[index];
-                                return (
-                                  <div
-                                    key={`${step}-${index}`}
-                                    className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 transition ${
-                                      gameResultScore === null
+                              <div className="space-y-2.5">
+                                {gameSteps.map((step, index) => {
+                                  const isCorrectSpot =
+                                    gameResultScore !== null &&
+                                    step === pkgGame.orderedSteps[index];
+                                  return (
+                                    <div
+                                      key={`${step}-${index}`}
+                                      className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 transition ${gameResultScore === null
                                         ? "bg-white border-slate-200 hover:border-blue-200"
                                         : isCorrectSpot
-                                        ? "bg-emerald-50 border-emerald-200 text-emerald-900"
-                                        : "bg-rose-50 border-rose-200 text-rose-900"
-                                    }`}
-                                  >
-                                    <div className="flex items-start sm:items-center gap-3 min-w-0">
-                                      <span className="w-7 h-7 rounded-lg bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0">
-                                        #{index + 1}
-                                      </span>
-                                      <span className="text-xs sm:text-sm font-semibold leading-snug">
-                                        {step}
-                                      </span>
-                                    </div>
+                                          ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                                          : "bg-rose-50 border-rose-200 text-rose-900"
+                                        }`}
+                                    >
+                                      <div className="flex items-start sm:items-center gap-3 min-w-0">
+                                        <span className="w-7 h-7 rounded-lg bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                                          #{index + 1}
+                                        </span>
+                                        <span className="text-xs sm:text-sm font-semibold leading-snug">
+                                          {step}
+                                        </span>
+                                      </div>
 
-                                    <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-                                      <span className="px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-indigo-700 whitespace-nowrap">
-                                        Bobot: {getStepDisplayPct(step)}%
-                                      </span>
-                                      <div className="flex items-center gap-1">
-                                        <button
-                                          type="button"
-                                          onClick={() => moveStep(index, -1)}
-                                          disabled={index === 0}
-                                          className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 disabled:opacity-30"
-                                          title="Geser Naik"
-                                        >
-                                          <ArrowUp className="w-3.5 h-3.5" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => moveStep(index, 1)}
-                                          disabled={index === gameSteps.length - 1}
-                                          className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 disabled:opacity-30"
-                                          title="Geser Turun"
-                                        >
-                                          <ArrowDown className="w-3.5 h-3.5" />
-                                        </button>
+                                      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                                        <span className="px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-indigo-700 whitespace-nowrap">
+                                          Bobot: {getStepDisplayPct(step)}%
+                                        </span>
+                                        <div className="flex items-center gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => moveStep(index, -1)}
+                                            disabled={index === 0}
+                                            className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 disabled:opacity-30"
+                                            title="Geser Naik"
+                                          >
+                                            <ArrowUp className="w-3.5 h-3.5" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => moveStep(index, 1)}
+                                            disabled={index === gameSteps.length - 1}
+                                            className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 disabled:opacity-30"
+                                            title="Geser Turun"
+                                          >
+                                            <ArrowDown className="w-3.5 h-3.5" />
+                                          </button>
+                                        </div>
                                       </div>
                                     </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-
-                            {gameLastSubmitBanner && (
-                              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-2">
-                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                                <span>{gameLastSubmitBanner}</span>
+                                  );
+                                })}
                               </div>
-                            )}
 
-                            {lastGameSubmission && (() => {
-                              const gameAnalysis = analyzeSubmissionAnswers(
-                                lastGameSubmission.answers
-                              );
-                              return (
-                                <div
-                                  className={`p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
-                                    gameAnalysis.wrongEntries.length > 0
+                              {gameLastSubmitBanner && (
+                                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-2">
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                  <span>{gameLastSubmitBanner}</span>
+                                </div>
+                              )}
+
+                              {lastGameSubmission && (() => {
+                                const gameAnalysis = analyzeSubmissionAnswers(
+                                  lastGameSubmission.answers
+                                );
+                                return (
+                                  <div
+                                    className={`p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${gameAnalysis.wrongEntries.length > 0
                                       ? "bg-rose-50 border-rose-200 text-rose-900"
                                       : "bg-emerald-50 border-emerald-200 text-emerald-900"
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-2 font-bold">
-                                    {gameAnalysis.wrongEntries.length > 0 ? <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> : <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
-                                    <span>
-                                      {gameAnalysis.wrongEntries.length > 0
-                                        ? `Kesalahan urutan di nomor: ${gameAnalysis.wrongEntries
+                                      }`}
+                                  >
+                                    <div className="flex items-center gap-2 font-bold">
+                                      {gameAnalysis.wrongEntries.length > 0 ? <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> : <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                                      <span>
+                                        {gameAnalysis.wrongEntries.length > 0
+                                          ? `Kesalahan urutan di nomor: ${gameAnalysis.wrongEntries
                                             .map((w) => w.numberLabel)
                                             .join(", ")}`
-                                        : "Semua urutan langkah tepat (0 kesalahan)"}
-                                    </span>
+                                          : "Semua urutan langkah tepat (0 kesalahan)"}
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => setInspectedSubmission(lastGameSubmission)}
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-200 text-slate-800 font-bold text-[11px] transition"
+                                    >
+                                      <Eye className="w-3 h-3 text-blue-600" />
+                                      <span>Lihat Detail Games</span>
+                                    </button>
                                   </div>
+                                );
+                              })()}
+
+                              <div className="flex flex-wrap items-center gap-3 pt-1">
+                                <button
+                                  type="submit"
+                                  className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-5 py-2.5 rounded-xl shadow-sm transition"
+                                >
+                                  <Send className="w-3.5 h-3.5" />
+                                  <span>Submit Jawaban Form Games &amp; Catat Pengisi</span>
+                                </button>
+                                {can("manage_quiz") && (
                                   <button
                                     type="button"
-                                    onClick={() => setInspectedSubmission(lastGameSubmission)}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-200 text-slate-800 font-bold text-[11px] transition"
+                                    onClick={() => {
+                                      setGameSteps([...pkgGame.orderedSteps]);
+                                    }}
+                                    className="px-4 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-semibold"
                                   >
-                                    <Eye className="w-3 h-3 text-blue-600" />
-                                    <span>Lihat Detail Games</span>
+                                    Simulasi Urutan Kunci (Trainer Preview)
                                   </button>
-                                </div>
-                              );
-                            })()}
-
-                            <div className="flex flex-wrap items-center gap-3 pt-1">
-                              <button
-                                type="submit"
-                                className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-5 py-2.5 rounded-xl shadow-sm transition"
-                              >
-                                <Send className="w-3.5 h-3.5" />
-                                <span>Submit Jawaban Form Games &amp; Catat Pengisi</span>
-                              </button>
-                              {can("manage_quiz") && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setGameSteps([...pkgGame.orderedSteps]);
-                                  }}
-                                  className="px-4 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-semibold"
-                                >
-                                  Simulasi Urutan Kunci (Trainer Preview)
-                                </button>
-                              )}
-                              {gameResultScore !== null && (
-                                <div>
-                                  <div className="text-sm font-extrabold text-indigo-700">
-                                    Skor Games Tersimpan: {gameResultScore} / 100
-                                  </div>
-                                  {gameResultDetail && (
-                                    <div className="text-[11px] text-slate-600 font-medium">
-                                      {gameResultDetail}
+                                )}
+                                {gameResultScore !== null && (
+                                  <div>
+                                    <div className="text-sm font-extrabold text-indigo-700">
+                                      Skor Games Tersimpan: {gameResultScore} / 100
                                     </div>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          </form>
-                        )}
+                                    {gameResultDetail && (
+                                      <div className="text-[11px] text-slate-600 font-medium">
+                                        {gameResultDetail}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            </form>
+                          )}
 
-                        {(workspaceTab === "all" || workspaceTab === "builder") && (
-                          <div
-                            id="kelola-soal-builder-anchor"
-                            className={`${
-                              workspaceTab === "builder"
+                          {(workspaceTab === "all" || workspaceTab === "builder") && (
+                            <div
+                              id="kelola-soal-builder-anchor"
+                              className={`${workspaceTab === "builder"
                                 ? "xl:col-span-12"
                                 : "xl:col-span-5"
-                            } space-y-4 min-w-0`}
-                          >
-                            <form
-                              onSubmit={handleAddSopStep}
-                              className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3 text-xs"
+                                } space-y-4 min-w-0`}
                             >
-                              <div className="font-bold text-slate-900 uppercase flex items-center gap-1.5">
-                                <Plus className="w-3.5 h-3.5 text-indigo-600" />
-                                Form Builder Langkah SOP Baru (Tabel Input Trainer)
-                              </div>
-                              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                                <table className="w-full text-left border-collapse text-xs">
-                                  <tbody className="divide-y divide-slate-100">
-                                    <tr>
-                                      <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold w-40 align-top">
-                                        Deskripsi Langkah SOP
-                                      </th>
-                                      <td className="py-2 px-3">
-                                        <textarea
-                                          rows={3}
-                                          value={newSopStepText}
-                                          onChange={(e) => setNewSopStepText(e.target.value)}
-                                          placeholder="Contoh: 6. Dokumentasi foto geotagging roset & tutup tiket..."
-                                          className="w-full rounded-lg border border-slate-200 p-2 bg-white"
-                                          required
-                                        />
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold">
-                                        Bobot Langkah
-                                      </th>
-                                      <td className="py-2 px-3">
-                                        {gamesMode === "manual" ? (
-                                          <input
-                                            type="number"
-                                            min={0}
-                                            max={1000}
-                                            value={newSopStepWeight}
-                                            onChange={(e) =>
-                                              setNewSopStepWeight(Number(e.target.value))
-                                            }
-                                            className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white font-bold"
-                                          />
-                                        ) : (
-                                          <span className="text-[11px] font-semibold text-indigo-700">
-                                            Mode Otomatis aktif (dibagi rata{" "}
-                                            {pkgGame.orderedSteps.length + 1} langkah)
-                                          </span>
-                                        )}
-                                      </td>
-                                    </tr>
-                                  </tbody>
-                                </table>
-                              </div>
-                              <button
-                                type="submit"
-                                className="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2 rounded-lg"
+                              <form
+                                onSubmit={handleAddSopStep}
+                                className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3 text-xs"
                               >
-                                + Tambahkan Langkah ke Game SOP
-                              </button>
-                            </form>
-                          </div>
-                        )}
+                                <div className="font-bold text-slate-900 uppercase flex items-center gap-1.5">
+                                  <Plus className="w-3.5 h-3.5 text-indigo-600" />
+                                  Form Builder Langkah SOP Baru (Tabel Input Trainer)
+                                </div>
+                                <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                                  <table className="w-full text-left border-collapse text-xs">
+                                    <tbody className="divide-y divide-slate-100">
+                                      <tr>
+                                        <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold w-40 align-top">
+                                          Deskripsi Langkah SOP
+                                        </th>
+                                        <td className="py-2 px-3">
+                                          <textarea
+                                            rows={3}
+                                            value={newSopStepText}
+                                            onChange={(e) => setNewSopStepText(e.target.value)}
+                                            placeholder="Contoh: 6. Dokumentasi foto geotagging roset & tutup tiket..."
+                                            className="w-full rounded-lg border border-slate-200 p-2 bg-white"
+                                            required
+                                          />
+                                        </td>
+                                      </tr>
+                                      <tr>
+                                        <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold">
+                                          Bobot Langkah
+                                        </th>
+                                        <td className="py-2 px-3">
+                                          {gamesMode === "manual" ? (
+                                            <input
+                                              type="number"
+                                              min={0}
+                                              max={1000}
+                                              value={newSopStepWeight}
+                                              onChange={(e) =>
+                                                setNewSopStepWeight(Number(e.target.value))
+                                              }
+                                              className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white font-bold"
+                                            />
+                                          ) : (
+                                            <span className="text-[11px] font-semibold text-indigo-700">
+                                              Mode Otomatis aktif (dibagi rata{" "}
+                                              {pkgGame.orderedSteps.length + 1} langkah)
+                                            </span>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    </tbody>
+                                  </table>
+                                </div>
+                                <button
+                                  type="submit"
+                                  className="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2 rounded-lg"
+                                >
+                                  + Tambahkan Langkah ke Game SOP
+                                </button>
+                              </form>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
                 </>
               )}
             </>
@@ -3205,247 +2785,244 @@ export default function QuizDetailPage() {
               {(workspaceTab === "all" ||
                 workspaceTab === "form" ||
                 workspaceTab === "builder") && (
-                <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-                  {(workspaceTab === "all" || workspaceTab === "form") && (
-                    <form
-                      onSubmit={handleSaveEssayForm}
-                      className={`${
-                        workspaceTab === "form" ? "xl:col-span-12" : "xl:col-span-7"
-                      } space-y-4 min-w-0`}
-                    >
-                      <RespondentIdentityPicker
-                        idPrefix="essay"
-                        accentColor="sky"
-                        value={essayRespondent}
-                        onChange={setEssayRespondent}
-                        enrollments={enrollments}
-                        selectedModuleId={selectedModuleId}
-                        getPlacementName={getPlacementName}
-                        getCompanyName={getCompanyName}
-                      />
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+                    {(workspaceTab === "all" || workspaceTab === "form") && (
+                      <form
+                        onSubmit={handleSaveEssayForm}
+                        className={`${workspaceTab === "form" ? "xl:col-span-12" : "xl:col-span-7"
+                          } space-y-4 min-w-0`}
+                      >
+                        <RespondentIdentityPicker
+                          idPrefix="essay"
+                          accentColor="sky"
+                          value={essayRespondent}
+                          onChange={setEssayRespondent}
+                          enrollments={enrollments}
+                          selectedModuleId={selectedModuleId}
+                          getPlacementName={getPlacementName}
+                          getCompanyName={getCompanyName}
+                        />
 
-                      <SameLinkRemedialControl
-                        category="Esay"
-                        moduleId={selectedModuleId}
-                        quizPackageId={activeQuizPackage.id}
-                        passingGrade={activeQuizPackage.passingGrade}
-                        respondent={essayRespondent}
-                        enrollments={enrollments}
-                        submissions={assessmentSubmissions}
-                        value={essayRemedial}
-                        onChange={setEssayRemedial}
-                      />
+                        <SameLinkRemedialControl
+                          category="Esay"
+                          moduleId={selectedModuleId}
+                          quizPackageId={activeQuizPackage.id}
+                          passingGrade={activeQuizPackage.passingGrade}
+                          respondent={essayRespondent}
+                          enrollments={enrollments}
+                          submissions={assessmentSubmissions}
+                          value={essayRemedial}
+                          onChange={setEssayRemedial}
+                        />
 
-                      {pkgEssays.length > 1 && (
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                            Pilih Soal Esay pada Quiz Ini:
-                          </label>
-                          <select
-                            value={activeEssayPrompt?.id || ""}
-                            onChange={(e) => setSelectedEssayId(Number(e.target.value))}
-                            className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold bg-white"
-                          >
-                            {pkgEssays.map((p, idx) => (
-                              <option key={p.id} value={p.id}>
-                                Soal #{idx + 1}: {p.title}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-
-                      {!activeEssayPrompt ? (
-                        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                          Belum ada soal esay pada Quiz ini. Gunakan{" "}
-                          <strong>Form Builder Soal Esay (Trainer)</strong> untuk
-                          menambahkan soal uraian &amp; kata kunci rubrik.
-                        </div>
-                      ) : (
-                        <>
-                          <div className="p-4 rounded-xl bg-blue-50 border border-blue-200">
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <div className="text-xs font-bold uppercase text-blue-700">
-                                  Soal Uraian Analitis
-                                </div>
-                                <h2 className="text-base font-bold text-slate-900 mt-1">
-                                  {activeEssayPrompt.title}
-                                </h2>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => deleteEssayPrompt(activeEssayPrompt.id)}
-                                className="p-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 shrink-0"
-                                title="Hapus Soal Esay Ini"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                            <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">
-                              {activeEssayPrompt.prompt}
-                            </p>
-                          </div>
-
+                        {pkgEssays.length > 1 && (
                           <div>
-                            <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                              Form Jawaban Analitis
+                            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                              Pilih Soal Esay pada Quiz Ini:
                             </label>
-                            <textarea
-                              rows={5}
-                              value={essayAnswer}
-                              onChange={(e) => setEssayAnswer(e.target.value)}
-                              required
-                              className="w-full rounded-xl border border-slate-200 p-3 text-xs leading-relaxed"
-                            />
+                            <select
+                              value={activeEssayPrompt?.id || ""}
+                              onChange={(e) => setSelectedEssayId(Number(e.target.value))}
+                              className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold bg-white"
+                            >
+                              {pkgEssays.map((p, idx) => (
+                                <option key={p.id} value={p.id}>
+                                  Soal #{idx + 1}: {p.title}
+                                </option>
+                              ))}
+                            </select>
                           </div>
+                        )}
 
-                          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                            <div className="text-xs text-slate-600">
-                              Deteksi Kata Kunci Teknis Otomatis ({matchedKeywords.length}
-                              /{activeEssayPrompt.rubricKeywords.length}):
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {activeEssayPrompt.rubricKeywords.map((kw) => {
-                                const hit = matchedKeywords.includes(kw);
-                                return (
-                                  <span
-                                    key={kw}
-                                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                                      hit
-                                        ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
-                                        : "bg-slate-200 text-slate-600"
-                                    }`}
-                                  >
-                                    {hit ? "✓ " : ""}
-                                    {kw}
-                                  </span>
-                                );
-                              })}
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end pt-1">
-                              <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1">
-                                  Input Skor Esay (0 - 100)
-                                </label>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={100}
-                                  value={essayScoreInput}
-                                  onChange={(e) =>
-                                    setEssayScoreInput(Number(e.target.value))
-                                  }
-                                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-base font-extrabold bg-white"
-                                  required
-                                />
-                              </div>
-                              <button
-                                type="submit"
-                                className="w-full bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold py-2.5 px-4 rounded-xl shadow-sm transition inline-flex items-center justify-center gap-2"
-                              >
-                                <Send className="w-3.5 h-3.5" />
-                                <span>Submit Form Esay &amp; Catat Pengisi</span>
-                              </button>
-                            </div>
+                        {!activeEssayPrompt ? (
+                          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                            Belum ada soal esay pada Quiz ini. Gunakan{" "}
+                            <strong>Form Builder Soal Esay (Trainer)</strong> untuk
+                            menambahkan soal uraian &amp; kata kunci rubrik.
                           </div>
-
-                          {essayBanner && (
-                            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                                <span>{essayBanner}</span>
-                              </div>
-                              {lastEssaySubmission && (
+                        ) : (
+                          <>
+                            <div className="p-4 rounded-xl bg-blue-50 border border-blue-200">
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <div className="text-xs font-bold uppercase text-blue-700">
+                                    Soal Uraian Analitis
+                                  </div>
+                                  <h2 className="text-base font-bold text-slate-900 mt-1">
+                                    {activeEssayPrompt.title}
+                                  </h2>
+                                </div>
                                 <button
                                   type="button"
-                                  onClick={() => setInspectedSubmission(lastEssaySubmission)}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-sky-400 text-slate-800 font-bold text-[11px] transition"
+                                  onClick={() => deleteEssayPrompt(activeEssayPrompt.id)}
+                                  className="p-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 shrink-0"
+                                  title="Hapus Soal Esay Ini"
                                 >
-                                  <Eye className="w-3 h-3 text-sky-600" />
-                                  <span>Lihat Detail Esay</span>
+                                  <Trash2 className="w-3.5 h-3.5" />
                                 </button>
-                              )}
+                              </div>
+                              <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">
+                                {activeEssayPrompt.prompt}
+                              </p>
                             </div>
-                          )}
-                        </>
-                      )}
-                    </form>
-                  )}
 
-                  {(workspaceTab === "all" || workspaceTab === "builder") && (
-                    <form
-                      id="kelola-soal-builder-anchor"
-                      onSubmit={handleCreateEssayPrompt}
-                      className={`${
-                        workspaceTab === "builder" ? "xl:col-span-12" : "xl:col-span-5"
-                      } bg-slate-50 p-4 sm:p-5 rounded-xl border border-slate-200 space-y-3 text-xs h-fit`}
-                    >
-                      <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                        <Plus className="w-3.5 h-3.5 text-sky-600" />
-                        Form Builder Soal Esay (Tabel Input Trainer)
-                      </h2>
-                      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                        <table className="w-full text-left border-collapse text-xs">
-                          <tbody className="divide-y divide-slate-100">
-                            <tr>
-                              <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold w-36">
-                                Judul Soal Esay
-                              </th>
-                              <td className="py-2 px-3">
-                                <input
-                                  type="text"
-                                  value={newEssayTitle}
-                                  onChange={(e) => setNewEssayTitle(e.target.value)}
-                                  placeholder="Contoh: Analisa Redaman Tinggi Jalur ODP"
-                                  className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
-                                  required
-                                />
-                              </td>
-                            </tr>
-                            <tr>
-                              <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold align-top">
-                                Pertanyaan / Skenario
-                              </th>
-                              <td className="py-2 px-3">
-                                <textarea
-                                  rows={3}
-                                  value={newEssayPromptBody}
-                                  onChange={(e) => setNewEssayPromptBody(e.target.value)}
-                                  placeholder="Tuliskan instruksi soal uraian..."
-                                  className="w-full rounded-lg border border-slate-200 p-2 bg-white"
-                                  required
-                                />
-                              </td>
-                            </tr>
-                            <tr>
-                              <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold">
-                                Kata Kunci Rubrik
-                              </th>
-                              <td className="py-2 px-3">
-                                <input
-                                  type="text"
-                                  value={newEssayKeywordsInput}
-                                  onChange={(e) => setNewEssayKeywordsInput(e.target.value)}
-                                  placeholder="OPM, VFL, fast connector, -22 dBm"
-                                  className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
-                                />
-                              </td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                      <button
-                        type="submit"
-                        className="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2 rounded-lg"
+                            <div>
+                              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                                Form Jawaban Analitis
+                              </label>
+                              <textarea
+                                rows={5}
+                                value={essayAnswer}
+                                onChange={(e) => setEssayAnswer(e.target.value)}
+                                required
+                                className="w-full rounded-xl border border-slate-200 p-3 text-xs leading-relaxed"
+                              />
+                            </div>
+
+                            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                              <div className="text-xs text-slate-600">
+                                Deteksi Kata Kunci Teknis Otomatis ({matchedKeywords.length}
+                                /{activeEssayPrompt.rubricKeywords.length}):
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {activeEssayPrompt.rubricKeywords.map((kw) => {
+                                  const hit = matchedKeywords.includes(kw);
+                                  return (
+                                    <span
+                                      key={kw}
+                                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${hit
+                                        ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                        : "bg-slate-200 text-slate-600"
+                                        }`}
+                                    >
+                                      {hit ? "✓ " : ""}
+                                      {kw}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end pt-1">
+                                <div>
+                                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                                    Input Skor Esay (0 - 100)
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    value={essayScoreInput}
+                                    onChange={(e) =>
+                                      setEssayScoreInput(Number(e.target.value))
+                                    }
+                                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-base font-extrabold bg-white"
+                                    required
+                                  />
+                                </div>
+                                <button
+                                  type="submit"
+                                  className="w-full bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold py-2.5 px-4 rounded-xl shadow-sm transition inline-flex items-center justify-center gap-2"
+                                >
+                                  <Send className="w-3.5 h-3.5" />
+                                  <span>Submit Form Esay &amp; Catat Pengisi</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            {essayBanner && (
+                              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                  <span>{essayBanner}</span>
+                                </div>
+                                {lastEssaySubmission && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setInspectedSubmission(lastEssaySubmission)}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-sky-400 text-slate-800 font-bold text-[11px] transition"
+                                  >
+                                    <Eye className="w-3 h-3 text-sky-600" />
+                                    <span>Lihat Detail Esay</span>
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </form>
+                    )}
+
+                    {(workspaceTab === "all" || workspaceTab === "builder") && (
+                      <form
+                        id="kelola-soal-builder-anchor"
+                        onSubmit={handleCreateEssayPrompt}
+                        className={`${workspaceTab === "builder" ? "xl:col-span-12" : "xl:col-span-5"
+                          } bg-slate-50 p-4 sm:p-5 rounded-xl border border-slate-200 space-y-3 text-xs h-fit`}
                       >
-                        + Tambahkan Soal Esay ke Quiz Ini
-                      </button>
-                    </form>
-                  )}
-                </div>
-              )}
+                        <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                          <Plus className="w-3.5 h-3.5 text-sky-600" />
+                          Form Builder Soal Esay (Tabel Input Trainer)
+                        </h2>
+                        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                          <table className="w-full text-left border-collapse text-xs">
+                            <tbody className="divide-y divide-slate-100">
+                              <tr>
+                                <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold w-36">
+                                  Judul Soal Esay
+                                </th>
+                                <td className="py-2 px-3">
+                                  <input
+                                    type="text"
+                                    value={newEssayTitle}
+                                    onChange={(e) => setNewEssayTitle(e.target.value)}
+                                    placeholder="Contoh: Analisa Redaman Tinggi Jalur ODP"
+                                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
+                                    required
+                                  />
+                                </td>
+                              </tr>
+                              <tr>
+                                <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold align-top">
+                                  Pertanyaan / Skenario
+                                </th>
+                                <td className="py-2 px-3">
+                                  <textarea
+                                    rows={3}
+                                    value={newEssayPromptBody}
+                                    onChange={(e) => setNewEssayPromptBody(e.target.value)}
+                                    placeholder="Tuliskan instruksi soal uraian..."
+                                    className="w-full rounded-lg border border-slate-200 p-2 bg-white"
+                                    required
+                                  />
+                                </td>
+                              </tr>
+                              <tr>
+                                <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold">
+                                  Kata Kunci Rubrik
+                                </th>
+                                <td className="py-2 px-3">
+                                  <input
+                                    type="text"
+                                    value={newEssayKeywordsInput}
+                                    onChange={(e) => setNewEssayKeywordsInput(e.target.value)}
+                                    placeholder="OPM, VFL, fast connector, -22 dBm"
+                                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
+                                  />
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                        <button
+                          type="submit"
+                          className="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2 rounded-lg"
+                        >
+                          + Tambahkan Soal Esay ke Quiz Ini
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                )}
             </>
           )}
 
@@ -3455,271 +3032,269 @@ export default function QuizDetailPage() {
               {(workspaceTab === "all" ||
                 workspaceTab === "form" ||
                 workspaceTab === "builder") && (
-                <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-                  {(workspaceTab === "all" || workspaceTab === "form") && (
-                    <form
-                      onSubmit={handleSaveTaskForm}
-                      className={`${
-                        workspaceTab === "form" ? "xl:col-span-12" : "xl:col-span-7"
-                      } space-y-4 min-w-0`}
-                    >
-                      <RespondentIdentityPicker
-                        idPrefix="task"
-                        accentColor="amber"
-                        value={taskRespondent}
-                        onChange={setTaskRespondent}
-                        enrollments={enrollments}
-                        selectedModuleId={selectedModuleId}
-                        getPlacementName={getPlacementName}
-                        getCompanyName={getCompanyName}
-                      />
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+                    {(workspaceTab === "all" || workspaceTab === "form") && (
+                      <form
+                        onSubmit={handleSaveTaskForm}
+                        className={`${workspaceTab === "form" ? "xl:col-span-12" : "xl:col-span-7"
+                          } space-y-4 min-w-0`}
+                      >
+                        <RespondentIdentityPicker
+                          idPrefix="task"
+                          accentColor="amber"
+                          value={taskRespondent}
+                          onChange={setTaskRespondent}
+                          enrollments={enrollments}
+                          selectedModuleId={selectedModuleId}
+                          getPlacementName={getPlacementName}
+                          getCompanyName={getCompanyName}
+                        />
 
-                      <SameLinkRemedialControl
-                        category="Tugas"
-                        moduleId={selectedModuleId}
-                        quizPackageId={activeQuizPackage.id}
-                        passingGrade={activeQuizPackage.passingGrade}
-                        respondent={taskRespondent}
-                        enrollments={enrollments}
-                        submissions={assessmentSubmissions}
-                        value={taskRemedial}
-                        onChange={setTaskRemedial}
-                      />
+                        <SameLinkRemedialControl
+                          category="Tugas"
+                          moduleId={selectedModuleId}
+                          quizPackageId={activeQuizPackage.id}
+                          passingGrade={activeQuizPackage.passingGrade}
+                          respondent={taskRespondent}
+                          enrollments={enrollments}
+                          submissions={assessmentSubmissions}
+                          value={taskRemedial}
+                          onChange={setTaskRemedial}
+                        />
 
-                      {pkgTasks.length > 1 && (
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                            Pilih Tugas Studi Kasus pada Quiz Ini:
-                          </label>
-                          <select
-                            value={activeCaseTask?.id || ""}
-                            onChange={(e) => setSelectedTaskId(Number(e.target.value))}
-                            className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold bg-white"
-                          >
-                            {pkgTasks.map((t, idx) => (
-                              <option key={t.id} value={t.id}>
-                                Tugas #{idx + 1}: {t.title}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
+                        {pkgTasks.length > 1 && (
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                              Pilih Tugas Studi Kasus pada Quiz Ini:
+                            </label>
+                            <select
+                              value={activeCaseTask?.id || ""}
+                              onChange={(e) => setSelectedTaskId(Number(e.target.value))}
+                              className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold bg-white"
+                            >
+                              {pkgTasks.map((t, idx) => (
+                                <option key={t.id} value={t.id}>
+                                  Tugas #{idx + 1}: {t.title}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
 
-                      {!activeCaseTask ? (
-                        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                          Belum ada tugas studi kasus pada Quiz ini. Gunakan{" "}
-                          <strong>Form Builder Tugas Studi Kasus (Trainer)</strong> untuk
-                          menambahkan instruksi tugas &amp; deliverables.
-                        </div>
-                      ) : (
-                        <>
-                          <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
-                            <div className="flex items-start justify-between gap-2">
+                        {!activeCaseTask ? (
+                          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                            Belum ada tugas studi kasus pada Quiz ini. Gunakan{" "}
+                            <strong>Form Builder Tugas Studi Kasus (Trainer)</strong> untuk
+                            menambahkan instruksi tugas &amp; deliverables.
+                          </div>
+                        ) : (
+                          <>
+                            <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <span className="text-xs font-bold uppercase text-amber-800">
+                                    Instruksi Tugas Lapangan / Studi Kasus
+                                  </span>
+                                  <h2 className="text-base font-bold text-slate-900 mt-0.5">
+                                    {activeCaseTask.title}
+                                  </h2>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteCaseTask(activeCaseTask.id)}
+                                  className="p-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 shrink-0"
+                                  title="Hapus Tugas Ini"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              <p className="text-xs text-slate-700">
+                                {activeCaseTask.scenario}
+                              </p>
+                              <div className="pt-1">
+                                <div className="text-xs font-bold text-slate-800 mb-1">
+                                  Deliverables Wajib:
+                                </div>
+                                <ul className="list-disc list-inside text-xs text-slate-700 space-y-1">
+                                  {activeCaseTask.deliverables.map((d, i) => (
+                                    <li key={i}>{d}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            </div>
+
+                            <div className="space-y-2.5">
+                              <MaterialFileDropzone
+                                mode="quiz_attachment"
+                                compact
+                                currentUrl={taskUrl}
+                                onUploaded={(info) => setTaskUrl(info.url)}
+                              />
                               <div>
-                                <span className="text-xs font-bold uppercase text-amber-800">
-                                  Instruksi Tugas Lapangan / Studi Kasus
-                                </span>
-                                <h2 className="text-base font-bold text-slate-900 mt-0.5">
-                                  {activeCaseTask.title}
-                                </h2>
+                                <div className="flex items-center justify-between gap-2 mb-1">
+                                  <label className="block text-xs font-bold text-slate-700 uppercase">
+                                    Tautan Dokumen / Eviden Pengumpulan Tugas
+                                  </label>
+                                  {taskUrl.trim() && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPreviewTaskResource({
+                                          url: taskUrl.trim(),
+                                          title: `Lampiran Tugas — ${activeCaseTask.title}`,
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline"
+                                    >
+                                      <Eye className="w-3 h-3" />
+                                      <span>Pratinjau Di Halaman</span>
+                                    </button>
+                                  )}
+                                </div>
+                                <input
+                                  type="text"
+                                  value={taskUrl}
+                                  onChange={(e) => setTaskUrl(e.target.value)}
+                                  required
+                                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                                    Nilai Tugas Praktik (0 - 100)
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    value={taskScoreInput}
+                                    onChange={(e) =>
+                                      setTaskScoreInput(Number(e.target.value))
+                                    }
+                                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-base font-extrabold bg-white"
+                                    required
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                                    Catatan Feedback Trainer
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={taskFeedbackInput}
+                                    onChange={(e) => setTaskFeedbackInput(e.target.value)}
+                                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white"
+                                  />
+                                </div>
                               </div>
                               <button
-                                type="button"
-                                onClick={() => deleteCaseTask(activeCaseTask.id)}
-                                className="p-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 shrink-0"
-                                title="Hapus Tugas Ini"
+                                type="submit"
+                                className="w-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold py-2.5 rounded-xl shadow-sm transition inline-flex items-center justify-center gap-2"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Send className="w-3.5 h-3.5" />
+                                <span>Submit Form Tugas &amp; Catat Data Pengisi</span>
                               </button>
                             </div>
-                            <p className="text-xs text-slate-700">
-                              {activeCaseTask.scenario}
-                            </p>
-                            <div className="pt-1">
-                              <div className="text-xs font-bold text-slate-800 mb-1">
-                                Deliverables Wajib:
-                              </div>
-                              <ul className="list-disc list-inside text-xs text-slate-700 space-y-1">
-                                {activeCaseTask.deliverables.map((d, i) => (
-                                  <li key={i}>{d}</li>
-                                ))}
-                              </ul>
-                            </div>
-                          </div>
 
-                          <div className="space-y-2.5">
-                            <MaterialFileDropzone
-                              mode="quiz_attachment"
-                              compact
-                              currentUrl={taskUrl}
-                              onUploaded={(info) => setTaskUrl(info.url)}
-                            />
-                            <div>
-                              <div className="flex items-center justify-between gap-2 mb-1">
-                                <label className="block text-xs font-bold text-slate-700 uppercase">
-                                  Tautan Dokumen / Eviden Pengumpulan Tugas
-                                </label>
-                                {taskUrl.trim() && (
+                            {taskBanner && (
+                              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                  <span>{taskBanner}</span>
+                                </div>
+                                {lastTaskSubmission && (
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      setPreviewTaskResource({
-                                        url: taskUrl.trim(),
-                                        title: `Lampiran Tugas — ${activeCaseTask.title}`,
-                                      })
-                                    }
-                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline"
+                                    onClick={() => setInspectedSubmission(lastTaskSubmission)}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-amber-200 text-slate-800 font-bold text-[11px] transition"
                                   >
-                                    <Eye className="w-3 h-3" />
-                                    <span>Pratinjau Di Halaman</span>
+                                    <Eye className="w-3 h-3 text-amber-600" />
+                                    <span>Lihat Detail Tugas</span>
                                   </button>
                                 )}
                               </div>
-                              <input
-                                type="text"
-                                value={taskUrl}
-                                onChange={(e) => setTaskUrl(e.target.value)}
-                                required
-                                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                              />
-                            </div>
-                          </div>
+                            )}
+                          </>
+                        )}
+                      </form>
+                    )}
 
-                          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1">
-                                  Nilai Tugas Praktik (0 - 100)
-                                </label>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={100}
-                                  value={taskScoreInput}
-                                  onChange={(e) =>
-                                    setTaskScoreInput(Number(e.target.value))
-                                  }
-                                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-base font-extrabold bg-white"
-                                  required
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1">
-                                  Catatan Feedback Trainer
-                                </label>
-                                <input
-                                  type="text"
-                                  value={taskFeedbackInput}
-                                  onChange={(e) => setTaskFeedbackInput(e.target.value)}
-                                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white"
-                                />
-                              </div>
-                            </div>
-                            <button
-                              type="submit"
-                              className="w-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold py-2.5 rounded-xl shadow-sm transition inline-flex items-center justify-center gap-2"
-                            >
-                              <Send className="w-3.5 h-3.5" />
-                              <span>Submit Form Tugas &amp; Catat Data Pengisi</span>
-                            </button>
-                          </div>
-
-                          {taskBanner && (
-                            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                                <span>{taskBanner}</span>
-                              </div>
-                              {lastTaskSubmission && (
-                                <button
-                                  type="button"
-                                  onClick={() => setInspectedSubmission(lastTaskSubmission)}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-amber-200 text-slate-800 font-bold text-[11px] transition"
-                                >
-                                  <Eye className="w-3 h-3 text-amber-600" />
-                                  <span>Lihat Detail Tugas</span>
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </form>
-                  )}
-
-                  {(workspaceTab === "all" || workspaceTab === "builder") && (
-                    <form
-                      id="kelola-soal-builder-anchor"
-                      onSubmit={handleCreateTask}
-                      className={`${
-                        workspaceTab === "builder" ? "xl:col-span-12" : "xl:col-span-5"
-                      } bg-slate-50 p-4 sm:p-5 rounded-xl border border-slate-200 space-y-3 text-xs h-fit`}
-                    >
-                      <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                        <Plus className="w-3.5 h-3.5 text-amber-600" />
-                        Form Builder Tugas Studi Kasus (Tabel Input Trainer)
-                      </h2>
-                      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                        <table className="w-full text-left border-collapse text-xs">
-                          <tbody className="divide-y divide-slate-100">
-                            <tr>
-                              <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold w-36">
-                                Judul Tugas Praktik
-                              </th>
-                              <td className="py-2 px-3">
-                                <input
-                                  type="text"
-                                  value={newTaskTitle}
-                                  onChange={(e) => setNewTaskTitle(e.target.value)}
-                                  placeholder="Contoh: Praktik Uji Redaman & Eviden Geotagging"
-                                  className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
-                                  required
-                                />
-                              </td>
-                            </tr>
-                            <tr>
-                              <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold align-top">
-                                Skenario &amp; Instruksi
-                              </th>
-                              <td className="py-2 px-3">
-                                <textarea
-                                  rows={3}
-                                  value={newTaskScenario}
-                                  onChange={(e) => setNewTaskScenario(e.target.value)}
-                                  placeholder="Jelaskan tugas lapangan/studi kasus..."
-                                  className="w-full rounded-lg border border-slate-200 p-2 bg-white"
-                                  required
-                                />
-                              </td>
-                            </tr>
-                            <tr>
-                              <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold align-top">
-                                Deliverables Wajib
-                              </th>
-                              <td className="py-2 px-3">
-                                <textarea
-                                  rows={3}
-                                  value={newTaskDeliverablesInput}
-                                  onChange={(e) =>
-                                    setNewTaskDeliverablesInput(e.target.value)
-                                  }
-                                  className="w-full rounded-lg border border-slate-200 p-2 bg-white"
-                                />
-                              </td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                      <button
-                        type="submit"
-                        className="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2 rounded-lg"
+                    {(workspaceTab === "all" || workspaceTab === "builder") && (
+                      <form
+                        id="kelola-soal-builder-anchor"
+                        onSubmit={handleCreateTask}
+                        className={`${workspaceTab === "builder" ? "xl:col-span-12" : "xl:col-span-5"
+                          } bg-slate-50 p-4 sm:p-5 rounded-xl border border-slate-200 space-y-3 text-xs h-fit`}
                       >
-                        + Tambahkan Tugas ke Quiz Ini
-                      </button>
-                    </form>
-                  )}
-                </div>
-              )}
+                        <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                          <Plus className="w-3.5 h-3.5 text-amber-600" />
+                          Form Builder Tugas Studi Kasus (Tabel Input Trainer)
+                        </h2>
+                        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                          <table className="w-full text-left border-collapse text-xs">
+                            <tbody className="divide-y divide-slate-100">
+                              <tr>
+                                <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold w-36">
+                                  Judul Tugas Praktik
+                                </th>
+                                <td className="py-2 px-3">
+                                  <input
+                                    type="text"
+                                    value={newTaskTitle}
+                                    onChange={(e) => setNewTaskTitle(e.target.value)}
+                                    placeholder="Contoh: Praktik Uji Redaman & Eviden Geotagging"
+                                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 bg-white"
+                                    required
+                                  />
+                                </td>
+                              </tr>
+                              <tr>
+                                <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold align-top">
+                                  Skenario &amp; Instruksi
+                                </th>
+                                <td className="py-2 px-3">
+                                  <textarea
+                                    rows={3}
+                                    value={newTaskScenario}
+                                    onChange={(e) => setNewTaskScenario(e.target.value)}
+                                    placeholder="Jelaskan tugas lapangan/studi kasus..."
+                                    className="w-full rounded-lg border border-slate-200 p-2 bg-white"
+                                    required
+                                  />
+                                </td>
+                              </tr>
+                              <tr>
+                                <th className="py-2.5 px-3 bg-slate-50/80 text-slate-700 font-semibold align-top">
+                                  Deliverables Wajib
+                                </th>
+                                <td className="py-2 px-3">
+                                  <textarea
+                                    rows={3}
+                                    value={newTaskDeliverablesInput}
+                                    onChange={(e) =>
+                                      setNewTaskDeliverablesInput(e.target.value)
+                                    }
+                                    className="w-full rounded-lg border border-slate-200 p-2 bg-white"
+                                  />
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                        <button
+                          type="submit"
+                          className="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2 rounded-lg"
+                        >
+                          + Tambahkan Tugas ke Quiz Ini
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                )}
             </>
           )}
         </div>
@@ -3796,51 +3371,71 @@ export default function QuizDetailPage() {
                 </div>
               </div>
 
+              <QuizAttemptLimitField
+                compact
+                value={draftEditAttemptLimit}
+                onChange={setDraftEditAttemptLimit}
+              />
+
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <label className="font-bold text-slate-700 uppercase text-[11px]">
-                    Pilih Modul Terkait (Min. 1 Modul):
+                    Pilih Modul Terkait (Opsional):
                   </label>
-                  <span className="text-[11px] font-bold text-blue-700">
-                    {draftLinkedModIds.length} Modul Terpilih
+                  <span
+                    className={`text-[11px] font-bold ${draftLinkedModIds.length === 0 ? "text-emerald-700" : "text-blue-700"
+                      }`}
+                  >
+                    {draftLinkedModIds.length === 0
+                      ? "Mandiri (Tanpa Modul)"
+                      : `${draftLinkedModIds.length} Modul Terpilih`}
                   </span>
                 </div>
-                <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
-                  {modules.map((m) => {
-                    const checked = draftLinkedModIds.includes(m.id);
-                    return (
-                      <label
-                        key={m.id}
-                        className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition ${
-                          checked
+                <p className="text-[11px] text-slate-500">
+                  Kosongkan semua pilihan jika ingin menjadikan quiz ini Mandiri (Tanpa Modul).
+                </p>
+                {modules.length === 0 ? (
+                  <div className="p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-[11px] text-slate-600">
+                    Belum ada modul pembelajaran. Quiz tetap aktif sebagai{" "}
+                    <strong>Mandiri (Tanpa Modul)</strong>.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                    {modules.map((m) => {
+                      const checked = draftLinkedModIds.includes(m.id);
+                      return (
+                        <label
+                          key={m.id}
+                          className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition ${checked
                             ? "bg-blue-50 border-blue-200"
                             : "bg-slate-50 border-slate-200 hover:bg-white"
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            toggleLinkedModInList(
-                              draftLinkedModIds,
-                              setDraftLinkedModIds,
-                              m.id
-                            )
-                          }
-                          className="mt-0.5"
-                        />
-                        <div className="min-w-0">
-                          <span className="font-mono text-[10px] font-black text-blue-700 mr-1.5">
-                            {m.moduleCode}
-                          </span>
-                          <span className="font-semibold text-slate-900">
-                            {m.moduleTitle}
-                          </span>
-                        </div>
-                      </label>
-                    );
-                  })}
-                </div>
+                            }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              toggleLinkedModInList(
+                                draftLinkedModIds,
+                                setDraftLinkedModIds,
+                                m.id
+                              )
+                            }
+                            className="mt-0.5"
+                          />
+                          <div className="min-w-0">
+                            <span className="font-mono text-[10px] font-black text-blue-700 mr-1.5">
+                              {m.moduleCode}
+                            </span>
+                            <span className="font-semibold text-slate-900">
+                              {m.moduleTitle}
+                            </span>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -3874,11 +3469,20 @@ export default function QuizDetailPage() {
         onClose={() => setInspectedSubmission(null)}
       />
 
-      <InAppResourceModal
-        resource={previewTaskResource}
-        userId={currentUser?.id}
-        onClose={() => setPreviewTaskResource(null)}
-      />
+      {previewTaskResource && (
+        <InAppResourceModal
+          resource={previewTaskResource}
+          userId={currentUser?.id}
+          onClose={() => setPreviewTaskResource(null)}
+        />
+      )}
+
+      {shareModalOpen && (
+        <QuizShareModal
+          pkg={activeQuizPackage}
+          onClose={() => setShareModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

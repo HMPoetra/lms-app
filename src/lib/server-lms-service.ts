@@ -1,16 +1,13 @@
 import { LMSStoreSnapshot, UserAccount } from "./lms-types";
-import { buildInitialSeedSnapshot } from "./lms-seed";
-import { hasPermission } from "./lms-rbac";
 import { formatDateTimeNow } from "./lms-engine";
 import {
   appendSingleAuditEntryInDb,
   commitSnapshotCache,
+  createCertSeqAllocatorFromSnapshot,
   getDbUserWithHashByEmail,
   getDbUserWithHashById,
   getPasswordHashMapFromDb,
-  getServerDb,
   isTokenRevokedInDb,
-  nextMonotonicCertSeq,
   readFullSnapshotFromDb,
   revokeTokenInDb,
   withDbTransaction,
@@ -24,13 +21,14 @@ import {
   verifySessionToken,
 } from "./server-security";
 import {
-  appendAuditInSnapshot,
   buildScopedSnapshotForSession,
   ServerActionOutcome,
   stripUserSecrets,
 } from "./server-reconcile";
 import { handleCurriculumAndMasterAction } from "./server-actions-curriculum";
 import { handleOperationsAction } from "./server-actions-operations";
+import { markLiveQuizParticipantFinished } from "./server-live-quiz-service";
+import type { AssessmentSubmissionRecord } from "./lms-types";
 
 export const SESSION_COOKIE_NAME = "lms_session";
 
@@ -42,13 +40,13 @@ const PASSWORD_HASH_ACTIONS = new Set([
   "CHANGE_PASSWORD",
 ]);
 const EMPTY_PASSWORD_HASH_MAP = new Map<string, string>();
-let dummyScryptHashCache: string | null = null;
+let constantTimeCompareHashCache: string | null = null;
 
-function getDummyScryptHash(): string {
-  if (!dummyScryptHashCache) {
-    dummyScryptHashCache = hashPasswordScrypt("constant-time-dummy-megavision-lms");
+function getConstantTimeCompareHash(): string {
+  if (!constantTimeCompareHashCache) {
+    constantTimeCompareHashCache = hashPasswordScrypt("constant-time-verify-megavision-lms");
   }
-  return dummyScryptHashCache;
+  return constantTimeCompareHashCache;
 }
 
 function extractSessionToken(request: Request): string {
@@ -80,34 +78,30 @@ function getCookieFromHeader(cookieHeader: string | null, name: string): string 
   return null;
 }
 
-export function resolveAuthenticatedUserFromRequest(
+export async function resolveAuthenticatedUserFromRequest(
   request: Request
-): UserAccount | null {
-  const cookieToken = getCookieFromHeader(
-    request.headers.get("cookie"),
-    SESSION_COOKIE_NAME
-  );
-  const bearerHeader = request.headers.get("authorization");
-  const bearerToken = bearerHeader?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || "";
-  const token = cookieToken || bearerToken;
+): Promise<UserAccount | null> {
+  const token = extractSessionToken(request);
   if (!token) return null;
   const claims = verifySessionToken(token);
   if (!claims) return null;
-  if (isTokenRevokedInDb(token)) return null;
 
-  const dbUser = getDbUserWithHashById(claims.sub);
-  if (!dbUser || !dbUser.isActive) return null;
+  const [revoked, dbUser] = await Promise.all([
+    isTokenRevokedInDb(token),
+    getDbUserWithHashById(claims.sub),
+  ]);
+  if (revoked || !dbUser || !dbUser.isActive) return null;
   const { passwordHash: _ignored, ...safeUser } = dbUser;
   void _ignored;
   return safeUser;
 }
 
-export function revokeSessionTokenFromRequest(request: Request): void {
+export async function revokeSessionTokenFromRequest(request: Request): Promise<void> {
   const token = extractSessionToken(request);
   if (!token) return;
   const claims = verifySessionToken(token);
   if (!claims) return;
-  revokeTokenInDb(token, claims.exp);
+  await revokeTokenInDb(token, claims.exp);
 }
 
 export async function authenticateUserCredentialsOnServer(params: {
@@ -121,8 +115,8 @@ export async function authenticateUserCredentialsOnServer(params: {
   user?: UserAccount;
   token?: string;
 }> {
-  const dbUser = getDbUserWithHashByEmail(params.email);
-  const hashToVerify = dbUser?.passwordHash || getDummyScryptHash();
+  const dbUser = await getDbUserWithHashByEmail(params.email);
+  const hashToVerify = dbUser?.passwordHash || getConstantTimeCompareHash();
   const passwordValid =
     Boolean(params.password) &&
     (await verifyPasswordScryptAsync(params.password, hashToVerify));
@@ -135,7 +129,9 @@ export async function authenticateUserCredentialsOnServer(params: {
     return {
       ok: false,
       status: 401,
-      error: "Email, kata sandi, atau role akun tidak cocok.",
+      error: params.requestedRole
+        ? "Email, kata sandi, atau role akun tidak cocok."
+        : "Email atau kata sandi salah.",
     };
   }
   if (!dbUser.isActive) {
@@ -154,10 +150,9 @@ export async function authenticateUserCredentialsOnServer(params: {
     email: safeUser.email,
   });
 
-  // Record audit login atomically via single-row append (no 24-table snapshot rewrite)
   try {
     const nowStr = formatDateTimeNow();
-    appendSingleAuditEntryInDb({
+    await appendSingleAuditEntryInDb({
       id: 0,
       userId: safeUser.id,
       userName: safeUser.fullName,
@@ -180,17 +175,15 @@ export async function authenticateUserCredentialsOnServer(params: {
   return { ok: true, status: 200, user: safeUser, token };
 }
 
-export function getFullServerSnapshot(): LMSStoreSnapshot {
-  const db = getServerDb();
-  return readFullSnapshotFromDb(db);
+export async function getFullServerSnapshot(): Promise<LMSStoreSnapshot> {
+  return readFullSnapshotFromDb();
 }
 
-export function getScopedStateForUser(sessionUser: UserAccount): {
+export async function getScopedStateForUser(sessionUser: UserAccount): Promise<{
   user: UserAccount;
   snapshot: LMSStoreSnapshot;
-} {
-  const db = getServerDb();
-  const fullSnap = readFullSnapshotFromDb(db);
+}> {
+  const fullSnap = await readFullSnapshotFromDb();
   const freshActor =
     fullSnap.users.find((u) => u.id === sessionUser.id) || sessionUser;
   const scoped = buildScopedSnapshotForSession(fullSnap, freshActor);
@@ -210,16 +203,16 @@ export interface DispatchActionResult {
   snapshot?: LMSStoreSnapshot;
 }
 
-export function executeLmsServerAction(params: {
+export async function executeLmsServerAction(params: {
   actor: UserAccount;
   action: string;
   payload?: Record<string, unknown>;
-}): DispatchActionResult {
+}): Promise<DispatchActionResult> {
   const { actor, action, payload = {} } = params;
 
   try {
-    return withDbTransaction((db) => {
-      const snap = readFullSnapshotFromDb(db);
+    return await withDbTransaction(async () => {
+      const snap = await readFullSnapshotFromDb({ forceFresh: true });
       const currentActor = snap.users.find((u) => u.id === actor.id);
       if (!currentActor || !currentActor.isActive) {
         return {
@@ -230,46 +223,9 @@ export function executeLmsServerAction(params: {
       }
 
       const passwordHashes = PASSWORD_HASH_ACTIONS.has(action)
-        ? getPasswordHashMapFromDb(db)
+        ? await getPasswordHashMapFromDb()
         : EMPTY_PASSWORD_HASH_MAP;
-      const allocateCertSeq = () => nextMonotonicCertSeq(db);
-
-      if (action === "RESET_DEMO_DATA") {
-        if (!hasPermission(currentActor.role, "reset_demo_data")) {
-          return {
-            ok: false,
-            status: 403,
-            error: "Hanya Kepala Admin yang berwenang mereset database demo.",
-          };
-        }
-        const seedSnap = buildInitialSeedSnapshot();
-        const resetAudit = appendAuditInSnapshot(
-          seedSnap,
-          currentActor,
-          "RESET_SYSTEM_SEED",
-          "system_store",
-          {},
-          { resetAt: formatDateTimeNow(), totalUsers: seedSnap.users.length }
-        );
-        const nextSnap: LMSStoreSnapshot = { ...seedSnap, auditLogs: resetAudit };
-        writeSnapshotIntoDb(db, nextSnap);
-        commitSnapshotCache(db, nextSnap);
-        db.prepare(
-          "INSERT OR REPLACE INTO system_meta (meta_key, meta_value, updated_at) VALUES (?, ?, ?)"
-        ).run("cert_serial_seq", "10", formatDateTimeNow());
-        serverCache.invalidatePrefix("cert:");
-        serverCache.invalidatePrefix("analytics:");
-
-        const freshActor =
-          nextSnap.users.find((u) => u.id === currentActor.id) || currentActor;
-        return {
-          ok: true,
-          status: 200,
-          data: { reset: true },
-          user: stripUserSecrets(freshActor),
-          snapshot: buildScopedSnapshotForSession(nextSnap, freshActor),
-        };
-      }
+      const certAlloc = createCertSeqAllocatorFromSnapshot(snap);
 
       let outcome: ServerActionOutcome | null =
         handleCurriculumAndMasterAction({
@@ -278,7 +234,7 @@ export function executeLmsServerAction(params: {
           snap,
           actor: currentActor,
           passwordHashes,
-          allocateCertSeq,
+          allocateCertSeq: certAlloc.next,
         });
 
       if (!outcome) {
@@ -287,7 +243,7 @@ export function executeLmsServerAction(params: {
           payload,
           snap,
           actor: currentActor,
-          allocateCertSeq,
+          allocateCertSeq: certAlloc.next,
         });
       }
 
@@ -308,10 +264,54 @@ export function executeLmsServerAction(params: {
       }
 
       const finalSnap = outcome.nextSnap || snap;
-      writeSnapshotIntoDb(db, finalSnap, outcome.passwordHashes, snap);
-      commitSnapshotCache(db, finalSnap);
+      await writeSnapshotIntoDb(finalSnap, outcome.passwordHashes, snap);
+      if (certAlloc.hasAllocated()) {
+        await certAlloc.persist();
+      }
+      commitSnapshotCache(finalSnap);
       serverCache.invalidatePrefix("cert:");
       serverCache.invalidatePrefix("analytics:");
+
+      if (
+        action === "SUBMIT_QUIZ_ATTEMPT" &&
+        outcome.data &&
+        typeof outcome.data === "object" &&
+        "submission" in (outcome.data as Record<string, unknown>)
+      ) {
+        const subObj = (
+          outcome.data as {
+            submission?: AssessmentSubmissionRecord;
+            passed?: boolean;
+          }
+        ).submission;
+        if (subObj?.quizPackageId) {
+          try {
+            const ansArr = Array.isArray(subObj.answers) ? subObj.answers : [];
+            await markLiveQuizParticipantFinished({
+              quizPackageId: subObj.quizPackageId,
+              participantKey: subObj.enrollmentId
+                ? `enr_${subObj.enrollmentId}`
+                : `usr_${currentActor.id}`,
+              participantName: subObj.participantName,
+              participantUnit: subObj.participantUnit,
+              finalScore: subObj.score,
+              passed:
+                subObj.reviewStatus === "pending_review"
+                  ? null
+                  : Boolean(
+                      (outcome.data as { passed?: boolean }).passed
+                    ),
+              correctCount: ansArr.filter((a) => a.isCorrect).length,
+              totalCount: ansArr.length || 1,
+              durationSeconds: subObj.durationSeconds,
+              submissionId: subObj.id,
+              answers: ansArr,
+            });
+          } catch {
+            // Non-fatal live sync
+          }
+        }
+      }
 
       const refreshedActor =
         finalSnap.users.find((u) => u.id === currentActor.id) || currentActor;
@@ -358,26 +358,22 @@ export function executeLmsServerAction(params: {
     return {
       ok: false,
       status: 500,
-      error: "Terjadi kesalahan internal saat memproses transaksi ke database.",
+      error: "Terjadi kesalahan internal saat memproses transaksi ke Supabase.",
     };
   }
 }
 
-/**
- * Verifies whether an authenticated user is authorized to read or preview
- * a specific uploaded filename (prevents trainee IDOR across drafts or peers).
- */
-export function canActorAccessUploadedFile(
+export async function canActorAccessUploadedFile(
   actor: UserAccount,
   safeFilename: string,
   uploadedBy?: string | number
-): boolean {
+): Promise<boolean> {
   if (actor.role !== "trainee") return true;
   if (uploadedBy !== undefined && String(uploadedBy) === String(actor.id)) {
     return true;
   }
 
-  const state = getScopedStateForUser(actor).snapshot;
+  const state = (await getScopedStateForUser(actor)).snapshot;
   const targets = [
     `/api/materials/file/${safeFilename}`,
     `/api/materials/file/${encodeURIComponent(safeFilename)}`,

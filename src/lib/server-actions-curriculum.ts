@@ -25,6 +25,7 @@ import {
   computeModuleCategoryCounts,
   DEFAULT_MODULE_WEIGHT_CONFIG,
   DEFAULT_ZERO_WEIGHTS,
+  deriveQuizShareCode,
   distributeWeightsTo100,
   formatDateTimeNow,
   normalizeTieredProgramSessions,
@@ -33,6 +34,8 @@ import {
 } from "./lms-engine";
 import {
   ALLOWED_USER_ROLES,
+  appendDefaultEmailDomain,
+  buildAutoEmailFromName,
   sanitizePlainText,
   validateApprovalStatus,
   validateEmail,
@@ -75,6 +78,59 @@ function canManageCurriculumForModule(
     return false;
   }
   return mod.ownerTrainerId === actor.id || mod.createdBy === actor.id;
+}
+
+function normalizeOptionalModuleId(raw: unknown): number {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : 0;
+}
+
+function resolveQuizItemModuleId(
+  snap: LMSStoreSnapshot,
+  rawModuleId: unknown,
+  quizPackageId?: string
+): number {
+  const pkg = quizPackageId
+    ? snap.quizPackages.find((x) => x.id === quizPackageId)
+    : undefined;
+  if (pkg) {
+    const cleanLinked = (pkg.linkedModuleIds || []).filter((id) => id > 0);
+    if (cleanLinked.length === 0 && pkg.moduleId <= 0) return 0;
+    const candidate = normalizeOptionalModuleId(rawModuleId);
+    if (candidate > 0 && (candidate === pkg.moduleId || cleanLinked.includes(candidate))) {
+      return candidate;
+    }
+    return pkg.moduleId > 0 ? pkg.moduleId : cleanLinked[0] || 0;
+  }
+  return normalizeOptionalModuleId(rawModuleId);
+}
+
+function canManageQuizItemScope(
+  actor: UserAccount,
+  snap: LMSStoreSnapshot,
+  moduleId: number,
+  quizPackageId?: string
+): boolean {
+  if (actor.role === "kepala_admin") return true;
+  if (!hasPermission(actor.role, "manage_quiz")) return false;
+  const pkg = quizPackageId
+    ? snap.quizPackages.find((x) => x.id === quizPackageId)
+    : undefined;
+  if (pkg) {
+    if (pkg.createdBy === actor.id) return true;
+    const linked = (pkg.linkedModuleIds || []).filter((id) => id > 0);
+    if (linked.length > 0) {
+      return linked.some((mid) => canManageCurriculumForModule(actor, snap, mid));
+    }
+    if (pkg.moduleId > 0) {
+      return canManageCurriculumForModule(actor, snap, pkg.moduleId);
+    }
+    return false;
+  }
+  if (!Number.isInteger(moduleId) || moduleId <= 0) {
+    return true;
+  }
+  return canManageCurriculumForModule(actor, snap, moduleId);
 }
 
 function parseFinitePositiveWeight(raw: unknown): number | null {
@@ -245,6 +301,287 @@ function cleanupDeletedUsersFromSnapshot(
       reports: nextReports,
     },
     removedEnrollments: removedEnrollmentIds.size,
+  };
+}
+
+type MasterCategoryKey =
+  | "companies"
+  | "placements"
+  | "positions"
+  | "levels"
+  | "programs";
+
+interface MasterCategoryDescriptor {
+  label: string;
+  table: string;
+  auditTag: string;
+}
+
+const MASTER_CATEGORY_META: Record<MasterCategoryKey, MasterCategoryDescriptor> = {
+  companies: {
+    label: "Perusahaan",
+    table: "master_companies",
+    auditTag: "COMPANY",
+  },
+  placements: {
+    label: "Lokasi Penempatan",
+    table: "master_placements",
+    auditTag: "PLACEMENT",
+  },
+  positions: {
+    label: "Jabatan",
+    table: "master_positions",
+    auditTag: "POSITION",
+  },
+  levels: {
+    label: "Level Jabatan",
+    table: "master_levels",
+    auditTag: "LEVEL",
+  },
+  programs: {
+    label: "Program Pelatihan",
+    table: "master_training_names",
+    auditTag: "TRAINING_NAME",
+  },
+};
+
+function parseMasterCategory(raw: unknown): MasterCategoryKey | null {
+  const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (
+    s === "companies" ||
+    s === "placements" ||
+    s === "positions" ||
+    s === "levels" ||
+    s === "programs"
+  ) {
+    return s;
+  }
+  return null;
+}
+
+function getMasterListByCategory(
+  snap: LMSStoreSnapshot,
+  category: MasterCategoryKey
+): Array<{ id: number; isActive: boolean }> {
+  if (category === "companies") return snap.companies;
+  if (category === "placements") return snap.placements;
+  if (category === "positions") return snap.jobPositions;
+  if (category === "levels") return snap.jobLevels;
+  return snap.trainingNames;
+}
+
+function countMasterReferences(
+  snap: LMSStoreSnapshot,
+  category: MasterCategoryKey,
+  idSet: Set<number>
+): number {
+  let total = 0;
+  if (category === "companies") {
+    total += snap.users.filter((u) => idSet.has(u.companyId)).length;
+    total += snap.enrollments.filter((e) => idSet.has(e.companyId)).length;
+  } else if (category === "placements") {
+    total += snap.users.filter((u) => idSet.has(u.placementId)).length;
+    total += snap.schedules.filter((s) => idSet.has(s.placementId)).length;
+    total += snap.enrollments.filter((e) => idSet.has(e.placementId)).length;
+  } else if (category === "positions") {
+    total += snap.users.filter((u) => idSet.has(u.jobPositionId)).length;
+    total += snap.enrollments.filter((e) => idSet.has(e.jobPositionId)).length;
+  } else if (category === "levels") {
+    total += snap.users.filter((u) => idSet.has(u.jobLevelId)).length;
+    total += snap.enrollments.filter((e) => idSet.has(e.jobLevelId)).length;
+  } else {
+    total += snap.modules.filter((m) => idSet.has(m.trainingNameId)).length;
+    total += snap.schedules.filter((s) => idSet.has(s.trainingNameId)).length;
+    total += snap.enrollments.filter((e) => idSet.has(e.trainingNameId)).length;
+  }
+  return total;
+}
+
+function reassignMasterReferencesInSnapshot(
+  snap: LMSStoreSnapshot,
+  category: MasterCategoryKey,
+  deletedIds: Set<number>,
+  reassignToId: number
+): LMSStoreSnapshot {
+  if (category === "companies") {
+    return {
+      ...snap,
+      users: snap.users.map((u) =>
+        deletedIds.has(u.companyId) ? { ...u, companyId: reassignToId } : u
+      ),
+      enrollments: snap.enrollments.map((e) =>
+        deletedIds.has(e.companyId) ? { ...e, companyId: reassignToId } : e
+      ),
+    };
+  }
+  if (category === "placements") {
+    return {
+      ...snap,
+      users: snap.users.map((u) =>
+        deletedIds.has(u.placementId) ? { ...u, placementId: reassignToId } : u
+      ),
+      schedules: snap.schedules.map((s) =>
+        deletedIds.has(s.placementId) ? { ...s, placementId: reassignToId } : s
+      ),
+      enrollments: snap.enrollments.map((e) =>
+        deletedIds.has(e.placementId) ? { ...e, placementId: reassignToId } : e
+      ),
+    };
+  }
+  if (category === "positions") {
+    return {
+      ...snap,
+      users: snap.users.map((u) =>
+        deletedIds.has(u.jobPositionId) ? { ...u, jobPositionId: reassignToId } : u
+      ),
+      enrollments: snap.enrollments.map((e) =>
+        deletedIds.has(e.jobPositionId) ? { ...e, jobPositionId: reassignToId } : e
+      ),
+    };
+  }
+  if (category === "levels") {
+    return {
+      ...snap,
+      users: snap.users.map((u) =>
+        deletedIds.has(u.jobLevelId) ? { ...u, jobLevelId: reassignToId } : u
+      ),
+      enrollments: snap.enrollments.map((e) =>
+        deletedIds.has(e.jobLevelId) ? { ...e, jobLevelId: reassignToId } : e
+      ),
+    };
+  }
+  return {
+    ...snap,
+    modules: snap.modules.map((m) =>
+      deletedIds.has(m.trainingNameId) ? { ...m, trainingNameId: reassignToId } : m
+    ),
+    schedules: snap.schedules.map((s) =>
+      deletedIds.has(s.trainingNameId) ? { ...s, trainingNameId: reassignToId } : s
+    ),
+    enrollments: snap.enrollments.map((e) =>
+      deletedIds.has(e.trainingNameId) ? { ...e, trainingNameId: reassignToId } : e
+    ),
+  };
+}
+
+/**
+ * Deletes one or more master records safely, reassigning active FK references if requested by Kepala Admin.
+ */
+function deleteMasterRecordsInSnapshot(params: {
+  snap: LMSStoreSnapshot;
+  actor: UserAccount;
+  category: MasterCategoryKey;
+  rawIds: number[];
+  reassignToId?: number;
+}): ServerActionOutcome {
+  const { snap, actor, category, rawIds, reassignToId } = params;
+  if (!hasPermission(actor.role, "delete_master_data")) {
+    return fail("Hanya Kepala Admin yang berwenang menghapus permanen Master Data.");
+  }
+
+  const meta = MASTER_CATEGORY_META[category];
+  const currentList = getMasterListByCategory(snap, category);
+  const existingMap = new Map(currentList.map((item) => [item.id, item]));
+  const deletedIdSet = new Set(
+    rawIds.map((n) => Number(n)).filter((n) => Number.isFinite(n) && existingMap.has(n))
+  );
+
+  if (deletedIdSet.size === 0) {
+    return fail(`Data ${meta.label} yang akan dihapus tidak ditemukan.`);
+  }
+
+  const remaining = currentList.filter((item) => !deletedIdSet.has(item.id));
+  if (remaining.length === 0) {
+    return fail(
+      `Minimal harus tersisa 1 data ${meta.label} agar integritas relasi pengguna, jadwal, dan modul tetap terjaga.`
+    );
+  }
+
+  const refCount = countMasterReferences(snap, category, deletedIdSet);
+  let nextSnap = snap;
+  let resolvedReassignId: number | undefined;
+
+  if (refCount > 0) {
+    const candidateId = Number(reassignToId);
+    const validTarget = remaining.find((item) => item.id === candidateId);
+    if (!validTarget) {
+      return fail(
+        `Data ini masih digunakan oleh ${refCount} relasi aktif/historis. Pilih data ${meta.label} pengganti terlebih dahulu sebelum menghapus permanen.`
+      );
+    }
+    resolvedReassignId = validTarget.id;
+    nextSnap = reassignMasterReferencesInSnapshot(
+      nextSnap,
+      category,
+      deletedIdSet,
+      resolvedReassignId
+    );
+  }
+
+  const removedItems = currentList.filter((item) => deletedIdSet.has(item.id));
+  if (category === "companies") {
+    nextSnap = {
+      ...nextSnap,
+      companies: nextSnap.companies.filter((c) => !deletedIdSet.has(c.id)),
+    };
+  } else if (category === "placements") {
+    nextSnap = {
+      ...nextSnap,
+      placements: nextSnap.placements.filter((p) => !deletedIdSet.has(p.id)),
+    };
+  } else if (category === "positions") {
+    nextSnap = {
+      ...nextSnap,
+      jobPositions: nextSnap.jobPositions.filter((p) => !deletedIdSet.has(p.id)),
+    };
+  } else if (category === "levels") {
+    nextSnap = {
+      ...nextSnap,
+      jobLevels: nextSnap.jobLevels.filter((l) => !deletedIdSet.has(l.id)),
+    };
+  } else {
+    nextSnap = {
+      ...nextSnap,
+      trainingNames: nextSnap.trainingNames.filter((t) => !deletedIdSet.has(t.id)),
+    };
+  }
+
+  const actionType =
+    deletedIdSet.size > 1
+      ? `BULK_DELETE_MASTER_${meta.auditTag}`
+      : `DELETE_MASTER_${meta.auditTag}`;
+  const entityId =
+    deletedIdSet.size === 1
+      ? String(Array.from(deletedIdSet)[0])
+      : Array.from(deletedIdSet).join(",");
+
+  nextSnap = {
+    ...nextSnap,
+    auditLogs: appendAuditInSnapshot(
+      nextSnap,
+      actor,
+      actionType,
+      meta.table,
+      removedItems.length === 1
+        ? (removedItems[0] as unknown as Record<string, unknown>)
+        : { deletedItems: removedItems },
+      {
+        deletedCount: removedItems.length,
+        reassignedToId: resolvedReassignId ?? null,
+        reassignedCount: refCount,
+      },
+      entityId
+    ),
+  };
+
+  return {
+    ok: true,
+    data: {
+      deletedCount: removedItems.length,
+      reassignedCount: refCount,
+      reassignedToId: resolvedReassignId ?? null,
+    },
+    nextSnap,
   };
 }
 
@@ -496,11 +833,317 @@ export function handleCurriculumAndMasterAction(params: {
       nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "TOGGLE_TRAINING_NAME", "master_training_names", existing as unknown as Record<string, unknown>, updated as unknown as Record<string, unknown>, String(id)) };
       return { ok: true, data: updated, nextSnap };
     }
+    case "DELETE_COMPANY":
+    case "DELETE_PLACEMENT":
+    case "DELETE_POSITION":
+    case "DELETE_LEVEL":
+    case "DELETE_TRAINING_NAME":
+    case "DELETE_MASTER_ITEM": {
+      const fallbackCatByAction: Record<string, MasterCategoryKey> = {
+        DELETE_COMPANY: "companies",
+        DELETE_PLACEMENT: "placements",
+        DELETE_POSITION: "positions",
+        DELETE_LEVEL: "levels",
+        DELETE_TRAINING_NAME: "programs",
+      };
+      const category = parseMasterCategory(p.category) || fallbackCatByAction[action];
+      if (!category) return fail("Kategori Master Data tidak valid.");
+      const id = Number(p.id);
+      const reassignToId = p.reassignToId !== undefined && p.reassignToId !== null ? Number(p.reassignToId) : undefined;
+      return deleteMasterRecordsInSnapshot({
+        snap,
+        actor,
+        category,
+        rawIds: [id],
+        reassignToId,
+      });
+    }
+    case "BULK_DELETE_MASTER_ITEMS": {
+      const category = parseMasterCategory(p.category);
+      if (!category) return fail("Kategori Master Data tidak valid.");
+      const rawIds = Array.isArray(p.ids) ? p.ids.map((v) => Number(v)) : [];
+      const reassignToId = p.reassignToId !== undefined && p.reassignToId !== null ? Number(p.reassignToId) : undefined;
+      return deleteMasterRecordsInSnapshot({
+        snap,
+        actor,
+        category,
+        rawIds,
+        reassignToId,
+      });
+    }
+    case "BULK_TOGGLE_MASTER_STATUS": {
+      const category = parseMasterCategory(p.category);
+      if (!category) return fail("Kategori Master Data tidak valid.");
+      const canManage =
+        category === "programs"
+          ? hasPermission(actor.role, "manage_master_data") || hasPermission(actor.role, "manage_training_programs")
+          : hasPermission(actor.role, "manage_master_data");
+      if (!canManage) return fail("Anda tidak memiliki izin mengubah status Master Data.");
+      const rawIds = Array.isArray(p.ids) ? p.ids.map((v) => Number(v)) : [];
+      const idSet = new Set(rawIds.filter((n) => Number.isFinite(n)));
+      if (idSet.size === 0) return fail("Pilih minimal 1 data yang akan diperbarui.");
+      const targetActive = Boolean(p.isActive);
+      const meta = MASTER_CATEGORY_META[category];
+
+      let updatedCount = 0;
+      let nextSnap = snap;
+      const updateStatus = <T extends { id: number; isActive: boolean }>(list: T[]): T[] =>
+        list.map((item) => {
+          if (!idSet.has(item.id)) return item;
+          if (item.isActive !== targetActive) updatedCount += 1;
+          return { ...item, isActive: targetActive };
+        });
+
+      if (category === "companies") nextSnap = { ...snap, companies: updateStatus(snap.companies) };
+      else if (category === "placements") nextSnap = { ...snap, placements: updateStatus(snap.placements) };
+      else if (category === "positions") nextSnap = { ...snap, jobPositions: updateStatus(snap.jobPositions) };
+      else if (category === "levels") nextSnap = { ...snap, jobLevels: updateStatus(snap.jobLevels) };
+      else nextSnap = { ...snap, trainingNames: updateStatus(snap.trainingNames) };
+
+      nextSnap = {
+        ...nextSnap,
+        auditLogs: audit(
+          nextSnap,
+          `BULK_STATUS_MASTER_${meta.auditTag}`,
+          meta.table,
+          { targetCount: idSet.size },
+          { isActive: targetActive, updatedCount },
+          Array.from(idSet).join(",")
+        ),
+      };
+      return { ok: true, data: { updatedCount, totalSelected: idSet.size }, nextSnap };
+    }
+    case "IMPORT_MASTER_BATCH": {
+      const category = parseMasterCategory(p.category);
+      if (!category) return fail("Kategori Master Data tidak valid.");
+      const canManage =
+        category === "programs"
+          ? hasPermission(actor.role, "manage_master_data") || hasPermission(actor.role, "manage_training_programs")
+          : hasPermission(actor.role, "manage_master_data");
+      if (!canManage) return fail("Anda tidak memiliki izin mengimpor Master Data.");
+      const rawRows = Array.isArray(p.rows) ? p.rows : [];
+      if (rawRows.length === 0) return fail("Daftar baris impor masih kosong.");
+      if (rawRows.length > 250) return fail("Maksimal 250 baris per batch impor Master Data.");
+
+      const meta = MASTER_CATEGORY_META[category];
+      const warnings: string[] = [];
+      let importedCount = 0;
+      let skippedCount = 0;
+
+      let nextSnap = snap;
+      if (category === "companies") {
+        const list = [...snap.companies];
+        const codeSet = new Set(list.map((c) => c.companyCode.toUpperCase()));
+        let nextId = list.reduce((mx, c) => Math.max(mx, c.id), 0) + 1;
+        rawRows.forEach((raw, idx) => {
+          const item = (raw || {}) as Record<string, unknown>;
+          const companyCode = sanitizePlainText(item.field1, 32).toUpperCase();
+          const companyName = sanitizePlainText(item.field2, 160);
+          const isActive = item.isActive === undefined ? true : Boolean(item.isActive);
+          if (!companyCode || !companyName) {
+            skippedCount += 1;
+            warnings.push(`Baris ${idx + 1}: kode & nama perusahaan wajib diisi.`);
+            return;
+          }
+          if (codeSet.has(companyCode)) {
+            skippedCount += 1;
+            warnings.push(`Baris ${idx + 1}: kode "${companyCode}" sudah terdaftar.`);
+            return;
+          }
+          codeSet.add(companyCode);
+          list.push({ id: nextId++, companyCode, companyName, isActive });
+          importedCount += 1;
+        });
+        nextSnap = { ...nextSnap, companies: list };
+      } else if (category === "placements") {
+        const list = [...snap.placements];
+        const keySet = new Set(
+          list.map((x) => `${x.placementName.toLowerCase()}|${x.region.toLowerCase()}`)
+        );
+        let nextId = list.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
+        rawRows.forEach((raw, idx) => {
+          const item = (raw || {}) as Record<string, unknown>;
+          const placementName = sanitizePlainText(item.field1, 160);
+          const region = sanitizePlainText(item.field2, 120) || "Indonesia";
+          const isActive = item.isActive === undefined ? true : Boolean(item.isActive);
+          if (!placementName) {
+            skippedCount += 1;
+            warnings.push(`Baris ${idx + 1}: nama lokasi penempatan wajib diisi.`);
+            return;
+          }
+          const dupKey = `${placementName.toLowerCase()}|${region.toLowerCase()}`;
+          if (keySet.has(dupKey)) {
+            skippedCount += 1;
+            warnings.push(`Baris ${idx + 1}: lokasi "${placementName} (${region})" sudah terdaftar.`);
+            return;
+          }
+          keySet.add(dupKey);
+          list.push({ id: nextId++, placementName, region, isActive });
+          importedCount += 1;
+        });
+        nextSnap = { ...nextSnap, placements: list };
+      } else if (category === "positions") {
+        const list = [...snap.jobPositions];
+        const keySet = new Set(
+          list.map((x) => `${x.positionName.toLowerCase()}|${x.department.toLowerCase()}`)
+        );
+        let nextId = list.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
+        rawRows.forEach((raw, idx) => {
+          const item = (raw || {}) as Record<string, unknown>;
+          const positionName = sanitizePlainText(item.field1, 160);
+          const department = sanitizePlainText(item.field2, 120) || "Technical Operations";
+          const isActive = item.isActive === undefined ? true : Boolean(item.isActive);
+          if (!positionName) {
+            skippedCount += 1;
+            warnings.push(`Baris ${idx + 1}: nama jabatan wajib diisi.`);
+            return;
+          }
+          const dupKey = `${positionName.toLowerCase()}|${department.toLowerCase()}`;
+          if (keySet.has(dupKey)) {
+            skippedCount += 1;
+            warnings.push(`Baris ${idx + 1}: jabatan "${positionName}" sudah terdaftar.`);
+            return;
+          }
+          keySet.add(dupKey);
+          list.push({ id: nextId++, positionName, department, isActive });
+          importedCount += 1;
+        });
+        nextSnap = { ...nextSnap, jobPositions: list };
+      } else if (category === "levels") {
+        const list = [...snap.jobLevels];
+        const nameSet = new Set(list.map((x) => x.levelName.toLowerCase()));
+        let nextId = list.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
+        rawRows.forEach((raw, idx) => {
+          const item = (raw || {}) as Record<string, unknown>;
+          const levelRank = Number(item.field1);
+          const levelName = sanitizePlainText(item.field2, 120);
+          const isActive = item.isActive === undefined ? true : Boolean(item.isActive);
+          if (!levelName || !Number.isFinite(levelRank) || levelRank < 1) {
+            skippedCount += 1;
+            warnings.push(`Baris ${idx + 1}: rank (>= 1) & nama level wajib valid.`);
+            return;
+          }
+          if (nameSet.has(levelName.toLowerCase())) {
+            skippedCount += 1;
+            warnings.push(`Baris ${idx + 1}: level "${levelName}" sudah terdaftar.`);
+            return;
+          }
+          nameSet.add(levelName.toLowerCase());
+          list.push({ id: nextId++, levelRank, levelName, isActive });
+          importedCount += 1;
+        });
+        nextSnap = { ...nextSnap, jobLevels: list };
+      } else {
+        const list = [...snap.trainingNames];
+        const codeSet = new Set(list.map((x) => x.trainingCode.toUpperCase()));
+        let nextId = list.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
+        rawRows.forEach((raw, idx) => {
+          const item = (raw || {}) as Record<string, unknown>;
+          const trainingCode = sanitizePlainText(item.field1, 32).toUpperCase();
+          const trainingTitle = sanitizePlainText(item.field2, 200);
+          const rawMethod = String(item.method || "Offline").trim();
+          const defaultMethod: TrainingMethod =
+            rawMethod === "Online" || rawMethod === "Hybrid" ? rawMethod : "Offline";
+          const isActive = item.isActive === undefined ? true : Boolean(item.isActive);
+          if (!trainingCode || !trainingTitle) {
+            skippedCount += 1;
+            warnings.push(`Baris ${idx + 1}: kode & judul program wajib diisi.`);
+            return;
+          }
+          if (codeSet.has(trainingCode)) {
+            skippedCount += 1;
+            warnings.push(`Baris ${idx + 1}: kode program "${trainingCode}" sudah terdaftar.`);
+            return;
+          }
+          codeSet.add(trainingCode);
+          list.push({ id: nextId++, trainingCode, trainingTitle, defaultMethod, isActive });
+          importedCount += 1;
+        });
+        nextSnap = { ...nextSnap, trainingNames: list };
+      }
+
+      if (importedCount === 0) {
+        return {
+          ok: false,
+          error: warnings[0] || "Tidak ada baris Master Data yang valid untuk diimpor.",
+          warnings,
+        };
+      }
+
+      nextSnap = {
+        ...nextSnap,
+        auditLogs: audit(
+          nextSnap,
+          `IMPORT_MASTER_${meta.auditTag}`,
+          meta.table,
+          {},
+          { importedCount, skippedCount },
+          undefined,
+          `Bulk import ${importedCount} ${meta.label}`
+        ),
+      };
+
+      return {
+        ok: true,
+        data: { importedCount, skippedCount },
+        warnings: warnings.length > 0 ? warnings : undefined,
+        nextSnap,
+      };
+    }
 
     /* ------------------- USERS & PROFILE ------------------- */
     case "UPDATE_OWN_PROFILE": {
       const validated = validateProfileUpdateInput(p);
       if (!validated.ok || !validated.data) return fail(validated.error || "Data profil tidak valid.");
+
+      const existingActor = snap.users.find((u) => u.id === actor.id);
+      if (!existingActor) return fail("Akun pengguna tidak ditemukan.");
+
+      let nextCompanyId = existingActor.companyId;
+      if (p.companyId !== undefined && p.companyId !== null && p.companyId !== "") {
+        const cid = Number(p.companyId);
+        if (!snap.companies.some((c) => c.id === cid)) {
+          return fail("Perusahaan yang dipilih tidak ditemukan di master data.");
+        }
+        nextCompanyId = cid;
+      }
+
+      let nextPlacementId = existingActor.placementId;
+      if (p.placementId !== undefined && p.placementId !== null && p.placementId !== "") {
+        const pid = Number(p.placementId);
+        if (!snap.placements.some((pl) => pl.id === pid)) {
+          return fail("Lokasi penempatan yang dipilih tidak ditemukan di master data.");
+        }
+        nextPlacementId = pid;
+      }
+
+      let nextPositionId = existingActor.jobPositionId;
+      if (p.jobPositionId !== undefined && p.jobPositionId !== null && p.jobPositionId !== "") {
+        const jid = Number(p.jobPositionId);
+        if (!snap.jobPositions.some((jp) => jp.id === jid)) {
+          return fail("Jabatan yang dipilih tidak ditemukan di master data.");
+        }
+        nextPositionId = jid;
+      }
+
+      let nextLevelId = existingActor.jobLevelId;
+      if (p.jobLevelId !== undefined && p.jobLevelId !== null && p.jobLevelId !== "") {
+        const lid = Number(p.jobLevelId);
+        if (!snap.jobLevels.some((jl) => jl.id === lid)) {
+          return fail("Job Level yang dipilih tidak ditemukan di master data.");
+        }
+        nextLevelId = lid;
+      }
+
+      const nextDivision =
+        validated.data.division !== undefined
+          ? validated.data.division.trim() || undefined
+          : existingActor.division;
+      const nextGender =
+        p.gender === "Male" || p.gender === "Female"
+          ? (p.gender as UserAccount["gender"])
+          : existingActor.gender;
+
       const nextHashes = new Map<string, string>();
       if (validated.data.password) {
         nextHashes.set(actor.id, hashPasswordScrypt(validated.data.password));
@@ -511,7 +1154,12 @@ export function handleCurriculumAndMasterAction(params: {
             ...u,
             fullName: validated.data!.fullName,
             phoneNumber: validated.data!.phoneNumber,
-            gender: (p.gender as UserAccount["gender"]) || u.gender,
+            gender: nextGender,
+            companyId: nextCompanyId,
+            placementId: nextPlacementId,
+            jobPositionId: nextPositionId,
+            jobLevelId: nextLevelId,
+            division: nextDivision,
           }
           : u
       );
@@ -521,7 +1169,11 @@ export function handleCurriculumAndMasterAction(params: {
             ...enr,
             fullName: validated.data!.fullName,
             phoneNumber: validated.data!.phoneNumber,
-            gender: (p.gender as UserAccount["gender"]) || enr.gender,
+            gender: nextGender,
+            companyId: nextCompanyId,
+            placementId: nextPlacementId,
+            jobPositionId: nextPositionId,
+            jobLevelId: nextLevelId,
           }
           : enr
       );
@@ -532,8 +1184,22 @@ export function handleCurriculumAndMasterAction(params: {
           nextSnap,
           "UPDATE_OWN_PROFILE",
           "users",
-          { id: actor.id, fullName: actor.fullName },
-          { id: actor.id, fullName: validated.data.fullName, passwordChanged: Boolean(validated.data.password) },
+          {
+            id: actor.id,
+            fullName: existingActor.fullName,
+            jobLevelId: existingActor.jobLevelId,
+            division: existingActor.division || null,
+          },
+          {
+            id: actor.id,
+            fullName: validated.data.fullName,
+            companyId: nextCompanyId,
+            placementId: nextPlacementId,
+            jobPositionId: nextPositionId,
+            jobLevelId: nextLevelId,
+            division: nextDivision || null,
+            passwordChanged: Boolean(validated.data.password),
+          },
           actor.id
         ),
       };
@@ -548,13 +1214,18 @@ export function handleCurriculumAndMasterAction(params: {
       if (role === "kepala_admin" && !hasPermission(actor.role, "manage_kepala_admin_users")) {
         return fail("Hanya Kepala Admin yang dapat membuat akun Kepala Admin.");
       }
-      const emailCheck = validateEmail(u.email);
-      if (!emailCheck.ok || !emailCheck.data) return fail(emailCheck.error || "Email wajib valid.");
-      if (snap.users.some((x) => x.email.toLowerCase() === emailCheck.data)) {
-        return fail(`Email "${emailCheck.data}" sudah terdaftar.`);
-      }
       const fullName = sanitizePlainText(u.fullName, 160);
       if (fullName.length < 2) return fail("Nama lengkap minimal 2 karakter.");
+      const existingEmailSet = new Set(snap.users.map((x) => x.email.toLowerCase()));
+      const rawEmailInput = typeof u.email === "string" ? u.email.trim() : "";
+      const resolvedEmailInput = rawEmailInput
+        ? appendDefaultEmailDomain(rawEmailInput)
+        : buildAutoEmailFromName(fullName, existingEmailSet);
+      const emailCheck = validateEmail(resolvedEmailInput);
+      if (!emailCheck.ok || !emailCheck.data) return fail(emailCheck.error || "Email wajib valid.");
+      if (existingEmailSet.has(emailCheck.data)) {
+        return fail(`Email "${emailCheck.data}" sudah terdaftar.`);
+      }
 
       if (typeof u.password === "string" && u.password.trim().length > 0 && u.password.trim().length < 6) {
         return fail("Kata sandi minimal 6 karakter.");
@@ -577,6 +1248,7 @@ export function handleCurriculumAndMasterAction(params: {
         placementId: Number(u.placementId || snap.placements[0]?.id || 1),
         jobPositionId: Number(u.jobPositionId || snap.jobPositions[0]?.id || 1),
         jobLevelId: Number(u.jobLevelId || snap.jobLevels[0]?.id || 1),
+        division: u.division ? sanitizePlainText(u.division, 120) || undefined : undefined,
         isActive: u.isActive !== false,
         createdAt: formatDateTimeNow().slice(0, 10),
       };
@@ -615,7 +1287,11 @@ export function handleCurriculumAndMasterAction(params: {
         if (fullName.length < 2) {
           return fail(`Baris #${rowNum}: Nama lengkap wajib diisi minimal 2 karakter.`);
         }
-        const emailCheck = validateEmail(row.email);
+        const rawRowEmail = typeof row.email === "string" ? row.email.trim() : "";
+        const resolvedRowEmail = rawRowEmail
+          ? appendDefaultEmailDomain(rawRowEmail)
+          : buildAutoEmailFromName(fullName, existingEmails);
+        const emailCheck = validateEmail(resolvedRowEmail);
         if (!emailCheck.ok || !emailCheck.data) {
           return fail(`Baris #${rowNum} (${fullName}): ${emailCheck.error || "Email wajib valid."}`);
         }
@@ -785,6 +1461,10 @@ export function handleCurriculumAndMasterAction(params: {
         placementId: patch.placementId !== undefined ? Number(patch.placementId) : existing.placementId,
         jobPositionId: patch.jobPositionId !== undefined ? Number(patch.jobPositionId) : existing.jobPositionId,
         jobLevelId: patch.jobLevelId !== undefined ? Number(patch.jobLevelId) : existing.jobLevelId,
+        division:
+          patch.division !== undefined
+            ? sanitizePlainText(patch.division, 120) || undefined
+            : existing.division,
         isActive: patch.isActive !== undefined ? Boolean(patch.isActive) : existing.isActive,
       };
       delete updated.password;
@@ -1214,6 +1894,16 @@ export function handleCurriculumAndMasterAction(params: {
         cleanUrl = urlCheck.data!;
       }
       const nextId = snap.materials.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
+      const existingModMats = snap.materials
+        .filter((mm) => mm.moduleId === mod.id)
+        .sort((a, b) => a.sequenceOrder - b.sequenceOrder);
+      const requestedOrder = Math.max(
+        1,
+        Math.min(
+          existingModMats.length + 1,
+          Math.floor(Number(m.sequenceOrder || existingModMats.length + 1))
+        )
+      );
       const created: ModuleMaterial = {
         ...m,
         id: nextId,
@@ -1221,10 +1911,20 @@ export function handleCurriculumAndMasterAction(params: {
         materialTitle: title,
         contentUrl: cleanUrl,
         description: m.description ? sanitizePlainText(m.description, 800) : undefined,
-        sequenceOrder: Math.max(1, Number(m.sequenceOrder || 1)),
+        contentBody: m.contentBody ? sanitizePlainText(m.contentBody, 8000) : undefined,
+        zoomMeetingTitle: m.zoomMeetingTitle
+          ? sanitizePlainText(m.zoomMeetingTitle, 200)
+          : undefined,
+        sequenceOrder: requestedOrder,
         estimatedMinutes: Math.max(1, Number(m.estimatedMinutes || 30)),
       };
-      const nextMaterials = [...snap.materials, created];
+      const otherMaterials = snap.materials.filter((mm) => mm.moduleId !== mod.id);
+      const reorderedModMats = [
+        ...existingModMats.slice(0, requestedOrder - 1),
+        created,
+        ...existingModMats.slice(requestedOrder - 1),
+      ].map((item, idx) => ({ ...item, sequenceOrder: idx + 1 }));
+      const nextMaterials = [...otherMaterials, ...reorderedModMats];
       let nextSnap: LMSStoreSnapshot = {
         ...snap,
         materials: nextMaterials,
@@ -1671,11 +2371,14 @@ export function handleCurriculumAndMasterAction(params: {
       const linkedModuleIds = Array.isArray(p.linkedModuleIds)
         ? Array.from(new Set(p.linkedModuleIds.map(Number).filter((x) => Number.isInteger(x) && x > 0)))
         : [];
-      if (!title || !QUIZ_CATEGORIES.includes(category) || linkedModuleIds.length === 0) {
-        return fail("Judul, kategori evaluasi, dan minimal 1 modul terkait wajib diisi.");
+      if (!title || !QUIZ_CATEGORIES.includes(category)) {
+        return fail("Judul dan kategori evaluasi wajib diisi.");
       }
-      if (!linkedModuleIds.every((mid) => canManageCurriculumForModule(actor, snap, mid))) {
-        return fail("Anda hanya dapat membuat paket evaluasi untuk modul milik Anda sendiri.");
+      if (
+        linkedModuleIds.length > 0 &&
+        !linkedModuleIds.every((mid) => canManageCurriculumForModule(actor, snap, mid))
+      ) {
+        return fail("Anda hanya dapat mengaitkan paket evaluasi ke modul milik Anda sendiri.");
       }
       const requestedId =
         typeof p.id === "string" && /^qpkg-[A-Za-z0-9_-]{4,64}$/.test(p.id)
@@ -1685,9 +2388,10 @@ export function handleCurriculumAndMasterAction(params: {
         requestedId && !snap.quizPackages.some((x) => x.id === requestedId)
           ? requestedId
           : `qpkg-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const primaryModuleId = linkedModuleIds[0] || 0;
       const created: ModuleQuizPackage = {
         id: pkgId,
-        moduleId: linkedModuleIds[0],
+        moduleId: primaryModuleId,
         linkedModuleIds,
         category,
         title,
@@ -1696,6 +2400,7 @@ export function handleCurriculumAndMasterAction(params: {
         estimatedMinutes: Math.min(300, Math.max(5, Number(p.estimatedMinutes || 25))),
         passingGrade: Math.min(100, Math.max(40, Number(p.passingGrade || 75))),
         attemptLimit: Math.max(0, Math.floor(Number(p.attemptLimit || 0))),
+        shareCode: deriveQuizShareCode(pkgId, typeof p.shareCode === "string" ? p.shareCode : undefined),
         createdBy: actor.id,
         createdAt: formatDateTimeNow().slice(0, 10),
       };
@@ -1703,9 +2408,11 @@ export function handleCurriculumAndMasterAction(params: {
         ...snap,
         quizPackages: [...snap.quizPackages, created],
       };
-      nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, linkedModuleIds, actor, {
-        auditReason: `Paket evaluasi "${title}" dibuat`,
-      });
+      if (linkedModuleIds.length > 0) {
+        nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, linkedModuleIds, actor, {
+          auditReason: `Paket evaluasi "${title}" dibuat`,
+        });
+      }
       nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "CREATE_QUIZ_PACKAGE", "quiz_packages", {}, created as unknown as Record<string, unknown>, created.id) };
       return { ok: true, data: created, nextSnap };
     }
@@ -1715,22 +2422,38 @@ export function handleCurriculumAndMasterAction(params: {
       const pkgId = String(p.quizPackageId || "");
       const existing = snap.quizPackages.find((x) => x.id === pkgId);
       if (!existing) return fail("Paket quiz tidak ditemukan.");
+      const prevLinked = (existing.linkedModuleIds || []).filter((x) => Number.isInteger(x) && x > 0);
       const linked = Array.isArray(p.linkedModuleIds)
         ? Array.from(new Set(p.linkedModuleIds.map(Number).filter((x) => Number.isInteger(x) && x > 0)))
-        : existing.linkedModuleIds;
-      if (linked.length === 0) return fail("Minimal harus terhubung ke 1 modul.");
+        : prevLinked;
+      const ownsExistingLinked =
+        prevLinked.length > 0 &&
+        prevLinked.every((mid) => canManageCurriculumForModule(actor, snap, mid));
       if (
         actor.role !== "kepala_admin" &&
         existing.createdBy !== actor.id &&
-        !linked.every((mid) => canManageCurriculumForModule(actor, snap, mid))
+        !ownsExistingLinked
       ) {
         return fail("Anda tidak berwenang mengubah paket evaluasi modul lain.");
       }
+      const newlyAddedMods = linked.filter((mid) => !prevLinked.includes(mid));
+      if (
+        newlyAddedMods.length > 0 &&
+        !newlyAddedMods.every((mid) => canManageCurriculumForModule(actor, snap, mid))
+      ) {
+        return fail("Anda hanya dapat mengaitkan paket evaluasi ke modul milik Anda sendiri.");
+      }
       const meta = (p.metaPatch || {}) as Partial<ModuleQuizPackage>;
+      const nextModuleId =
+        linked.length === 0
+          ? 0
+          : linked.includes(existing.moduleId)
+            ? existing.moduleId
+            : linked[0];
       const updated: ModuleQuizPackage = {
         ...existing,
         linkedModuleIds: linked,
-        moduleId: linked.includes(existing.moduleId) ? existing.moduleId : linked[0],
+        moduleId: nextModuleId,
         title: meta.title !== undefined ? sanitizePlainText(meta.title, 200) : existing.title,
         description: meta.description !== undefined ? sanitizePlainText(meta.description, 800) : existing.description,
         instructions: meta.instructions !== undefined ? sanitizePlainText(meta.instructions, 800) : existing.instructions,
@@ -1738,14 +2461,32 @@ export function handleCurriculumAndMasterAction(params: {
         passingGrade: meta.passingGrade !== undefined ? Math.min(100, Math.max(40, Number(meta.passingGrade))) : existing.passingGrade,
         attemptLimit: meta.attemptLimit !== undefined ? Math.max(0, Math.floor(Number(meta.attemptLimit))) : existing.attemptLimit,
       };
-      const affectedMods = Array.from(new Set([...existing.linkedModuleIds, ...linked]));
+      const affectedMods = Array.from(new Set([...prevLinked, ...linked])).filter((mid) => mid > 0);
+      const syncChildModuleId = existing.moduleId !== nextModuleId;
       let nextSnap: LMSStoreSnapshot = {
         ...snap,
         quizPackages: snap.quizPackages.map((x) => (x.id === pkgId ? updated : x)),
+        mcQuestions: syncChildModuleId
+          ? snap.mcQuestions.map((q) => (q.quizPackageId === pkgId ? { ...q, moduleId: nextModuleId } : q))
+          : snap.mcQuestions,
+        essayPrompts: syncChildModuleId
+          ? snap.essayPrompts.map((e) => (e.quizPackageId === pkgId ? { ...e, moduleId: nextModuleId } : e))
+          : snap.essayPrompts,
+        caseTasks: syncChildModuleId
+          ? snap.caseTasks.map((t) => (t.quizPackageId === pkgId ? { ...t, moduleId: nextModuleId } : t))
+          : snap.caseTasks,
+        crosswordClues: syncChildModuleId
+          ? snap.crosswordClues.map((c) => (c.quizPackageId === pkgId ? { ...c, moduleId: nextModuleId } : c))
+          : snap.crosswordClues,
+        sopGames: syncChildModuleId
+          ? snap.sopGames.map((gItem) => (gItem.quizPackageId === pkgId ? { ...gItem, moduleId: nextModuleId } : gItem))
+          : snap.sopGames,
       };
-      nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, affectedMods, actor);
-      for (const mid of affectedMods) {
-        nextSnap = reconcileModuleEnrollmentsInSnapshot({ snap: nextSnap, moduleId: mid, actor, allocateCertSeq, grandfatherCompleted: true });
+      if (affectedMods.length > 0) {
+        nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, affectedMods, actor);
+        for (const mid of affectedMods) {
+          nextSnap = reconcileModuleEnrollmentsInSnapshot({ snap: nextSnap, moduleId: mid, actor, allocateCertSeq, grandfatherCompleted: true });
+        }
       }
       nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "UPDATE_QUIZ_PACKAGE", "quiz_packages", existing as unknown as Record<string, unknown>, updated as unknown as Record<string, unknown>, pkgId) };
       return { ok: true, data: updated, nextSnap };
@@ -1757,16 +2498,20 @@ export function handleCurriculumAndMasterAction(params: {
       const unlinkModId = p.unlinkFromModuleId !== undefined ? Number(p.unlinkFromModuleId) : undefined;
       const target = snap.quizPackages.find((x) => x.id === pkgId);
       if (!target) return fail("Paket evaluasi tidak ditemukan.");
+      const targetLinked = (target.linkedModuleIds || []).filter((mid) => mid > 0);
+      const ownsAllTargetLinked =
+        targetLinked.length > 0 &&
+        targetLinked.every((mid) => canManageCurriculumForModule(actor, snap, mid));
       if (
         actor.role !== "kepala_admin" &&
         target.createdBy !== actor.id &&
-        !target.linkedModuleIds.every((mid) => canManageCurriculumForModule(actor, snap, mid))
+        !ownsAllTargetLinked
       ) {
         return fail("Anda hanya dapat menghapus atau melepas paket evaluasi milik Anda sendiri.");
       }
 
-      if (unlinkModId !== undefined && target.linkedModuleIds.length > 1) {
-        const remaining = target.linkedModuleIds.filter((id) => id !== unlinkModId);
+      if (unlinkModId !== undefined && unlinkModId > 0 && targetLinked.length > 1) {
+        const remaining = targetLinked.filter((id) => id !== unlinkModId);
         return handleCurriculumAndMasterAction({
           action: "UPDATE_QUIZ_PACKAGE_MODULES",
           payload: { quizPackageId: pkgId, linkedModuleIds: remaining },
@@ -1895,9 +2640,21 @@ export function handleCurriculumAndMasterAction(params: {
 
     case "SET_MODULE_WEIGHT_MODE": {
       if (!hasPermission(actor.role, "manage_quiz")) return fail("Izin ditolak.");
-      const moduleId = Number(p.moduleId);
-      if (!canManageCurriculumForModule(actor, snap, moduleId)) return fail("Anda hanya dapat mengubah mode bobot modul milik Anda sendiri.");
+      const moduleId = normalizeOptionalModuleId(p.moduleId);
       const patch = (p.patch || {}) as Partial<ModuleArenaWeightConfig>;
+      if (moduleId === 0) {
+        const prev = snap.moduleWeightModes[0] || { ...DEFAULT_MODULE_WEIGHT_CONFIG };
+        const merged: ModuleArenaWeightConfig = { ...prev, ...patch };
+        return {
+          ok: true,
+          data: { message: "Mode pembobotan paket mandiri diperbarui." },
+          nextSnap: {
+            ...snap,
+            moduleWeightModes: { ...snap.moduleWeightModes, [0]: merged },
+          },
+        };
+      }
+      if (!canManageCurriculumForModule(actor, snap, moduleId)) return fail("Anda hanya dapat mengubah mode bobot modul milik Anda sendiri.");
       const prev = snap.moduleWeightModes[moduleId] || { ...DEFAULT_MODULE_WEIGHT_CONFIG };
       const merged: ModuleArenaWeightConfig = { ...prev, ...patch };
       let nextWeights = snap.moduleWeights;
@@ -1928,35 +2685,101 @@ export function handleCurriculumAndMasterAction(params: {
     case "ADD_MC_QUESTION": {
       if (!hasPermission(actor.role, "manage_quiz")) return fail("Izin ditolak.");
       const q = (p.question || {}) as Omit<MultipleChoiceQuestion, "id">;
-      const moduleId = Number(q.moduleId);
-      if (!canManageCurriculumForModule(actor, snap, moduleId)) {
-        return fail("Anda hanya dapat menambah soal untuk modul milik Anda sendiri.");
+      const quizPackageId = q.quizPackageId ? String(q.quizPackageId) : undefined;
+      const moduleId = resolveQuizItemModuleId(snap, q.moduleId, quizPackageId);
+      if (!canManageQuizItemScope(actor, snap, moduleId, quizPackageId)) {
+        return fail("Anda hanya dapat menambah soal untuk paket evaluasi atau modul milik Anda sendiri.");
       }
       const text = sanitizePlainText(q.question, 600);
-      if (!text || !Array.isArray(q.options) || q.options.length !== 5) {
-        return fail("Pertanyaan dan 5 opsi jawaban (A-E) wajib diisi.");
+      const cleanedOptions = Array.isArray(q.options)
+        ? q.options.map((o) => sanitizePlainText(o, 300)).filter((o) => o.length > 0)
+        : [];
+      if (!text || !Array.isArray(q.options) || cleanedOptions.length < 2 || cleanedOptions.length > 26 || cleanedOptions.length !== q.options.length) {
+        return fail("Pertanyaan dan minimal 2 opsi jawaban (maks. 26 opsi, tidak boleh kosong) wajib diisi.");
       }
       const nextId = snap.mcQuestions.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
       const created: MultipleChoiceQuestion = {
         ...q,
         id: nextId,
         moduleId,
+        quizPackageId,
         question: text,
-        options: q.options.map((o) => sanitizePlainText(o, 300)) as [string, string, string, string, string],
-        correctIndex: Math.min(4, Math.max(0, Number(q.correctIndex || 0))),
+        options: cleanedOptions,
+        correctIndex: Math.min(cleanedOptions.length - 1, Math.max(0, Math.floor(Number(q.correctIndex || 0)))),
       };
       let nextSnap: LMSStoreSnapshot = { ...snap, mcQuestions: [...snap.mcQuestions, created] };
-      if (!p.skipCategorySync) nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, [created.moduleId], actor);
-      nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "ADD_MC_QUESTION", "mc_questions", {}, { id: nextId, moduleId: created.moduleId }, String(nextId)) };
+      if (!p.skipCategorySync && created.moduleId > 0) nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, [created.moduleId], actor);
+      nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "ADD_MC_QUESTION", "mc_questions", {}, { id: nextId, moduleId: created.moduleId, quizPackageId, optionCount: cleanedOptions.length }, String(nextId)) };
       return { ok: true, data: created, nextSnap };
+    }
+    case "UPDATE_MC_QUESTION": {
+      if (!hasPermission(actor.role, "manage_quiz")) return fail("Izin ditolak.");
+      const id = Number(p.questionId);
+      const existing = snap.mcQuestions.find((q) => q.id === id);
+      if (!existing) return fail("Soal tidak ditemukan.");
+      if (!canManageQuizItemScope(actor, snap, existing.moduleId, existing.quizPackageId)) {
+        return fail("Anda hanya dapat mengubah soal pada paket evaluasi atau modul milik Anda sendiri.");
+      }
+      const patch = (p.patch || {}) as Partial<MultipleChoiceQuestion>;
+      const nextQuestion =
+        patch.question !== undefined ? sanitizePlainText(patch.question, 600) : existing.question;
+      if (!nextQuestion) {
+        return fail("Teks pertanyaan tidak boleh kosong.");
+      }
+      let nextOptions = existing.options;
+      if (patch.options !== undefined) {
+        if (!Array.isArray(patch.options)) {
+          return fail("Format opsi jawaban tidak valid.");
+        }
+        const cleaned = patch.options.map((o) => sanitizePlainText(o, 300));
+        if (cleaned.length < 2 || cleaned.length > 26 || cleaned.some((o) => o.length === 0)) {
+          return fail("Minimal 2 opsi jawaban (maks. 26 opsi) dan setiap opsi wajib diisi.");
+        }
+        nextOptions = cleaned;
+      }
+      const rawCorrect =
+        patch.correctIndex !== undefined ? Math.floor(Number(patch.correctIndex)) : existing.correctIndex;
+      const nextCorrect = Math.min(
+        nextOptions.length - 1,
+        Math.max(0, Number.isFinite(rawCorrect) ? rawCorrect : 0)
+      );
+      let nextWeight = existing.weight;
+      if (patch.weight !== undefined) {
+        const w = parseFinitePositiveWeight(patch.weight);
+        if (w === null) return fail("Bobot soal harus berupa angka >= 0 yang valid.");
+        nextWeight = w;
+      }
+      const updated: MultipleChoiceQuestion = {
+        ...existing,
+        question: nextQuestion,
+        options: nextOptions,
+        correctIndex: nextCorrect,
+        weight: nextWeight,
+      };
+      let nextSnap: LMSStoreSnapshot = {
+        ...snap,
+        mcQuestions: snap.mcQuestions.map((q) => (q.id === id ? updated : q)),
+      };
+      nextSnap = {
+        ...nextSnap,
+        auditLogs: audit(
+          nextSnap,
+          "UPDATE_MC_QUESTION",
+          "mc_questions",
+          { id, optionCount: existing.options.length, correctIndex: existing.correctIndex },
+          { id, optionCount: updated.options.length, correctIndex: updated.correctIndex },
+          String(id)
+        ),
+      };
+      return { ok: true, data: updated, nextSnap };
     }
     case "DELETE_MC_QUESTION": {
       if (!hasPermission(actor.role, "manage_quiz")) return fail("Izin ditolak.");
       const id = Number(p.questionId);
       const target = snap.mcQuestions.find((q) => q.id === id);
       if (!target) return fail("Soal tidak ditemukan.");
-      if (!canManageCurriculumForModule(actor, snap, target.moduleId)) {
-        return fail("Anda hanya dapat menghapus soal modul milik Anda sendiri.");
+      if (!canManageQuizItemScope(actor, snap, target.moduleId, target.quizPackageId)) {
+        return fail("Anda hanya dapat menghapus soal pada paket evaluasi atau modul milik Anda sendiri.");
       }
       let nextSnap: LMSStoreSnapshot = { ...snap, mcQuestions: snap.mcQuestions.filter((q) => q.id !== id) };
       nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "DELETE_MC_QUESTION", "mc_questions", { id }, {}, String(id)) };
@@ -1967,8 +2790,8 @@ export function handleCurriculumAndMasterAction(params: {
       const id = Number(p.questionId);
       const target = snap.mcQuestions.find((q) => q.id === id);
       if (!target) return fail("Soal tidak ditemukan.");
-      if (!canManageCurriculumForModule(actor, snap, target.moduleId)) {
-        return fail("Izin ditolak untuk modul ini.");
+      if (!canManageQuizItemScope(actor, snap, target.moduleId, target.quizPackageId)) {
+        return fail("Izin ditolak untuk paket evaluasi atau modul ini.");
       }
       const w = parseFinitePositiveWeight(p.weight);
       if (w === null) return fail("Bobot soal harus berupa angka >= 0 yang valid.");
@@ -1981,13 +2804,13 @@ export function handleCurriculumAndMasterAction(params: {
     }
     case "EQUALIZE_MC_WEIGHTS": {
       if (!hasPermission(actor.role, "manage_quiz")) return fail("Izin ditolak.");
-      const moduleId = Number(p.moduleId);
-      if (!canManageCurriculumForModule(actor, snap, moduleId)) {
-        return fail("Izin ditolak untuk modul ini.");
-      }
       const pkgId = p.quizPackageId ? String(p.quizPackageId) : undefined;
+      const moduleId = resolveQuizItemModuleId(snap, p.moduleId, pkgId);
+      if (!canManageQuizItemScope(actor, snap, moduleId, pkgId)) {
+        return fail("Izin ditolak untuk paket evaluasi atau modul ini.");
+      }
       const targets = snap.mcQuestions.filter((q) =>
-        pkgId ? q.quizPackageId === pkgId : q.moduleId === moduleId
+        pkgId ? q.quizPackageId === pkgId : moduleId > 0 ? q.moduleId === moduleId : q.moduleId === 0 && !q.quizPackageId
       );
       if (targets.length === 0) return { ok: true, nextSnap: snap };
       const raw = p.mode === "normalize" ? targets.map((q) => Math.max(0, Number(q.weight ?? 1))) : targets.map(() => 1);
@@ -2004,22 +2827,24 @@ export function handleCurriculumAndMasterAction(params: {
     case "ADD_ESSAY_PROMPT": {
       if (!hasPermission(actor.role, "manage_quiz")) return fail("Izin ditolak.");
       const ep = (p.prompt || {}) as Omit<EssayPrompt, "id">;
-      const moduleId = Number(ep.moduleId);
-      if (!canManageCurriculumForModule(actor, snap, moduleId)) {
-        return fail("Anda hanya dapat menambah esai untuk modul milik Anda sendiri.");
+      const quizPackageId = ep.quizPackageId ? String(ep.quizPackageId) : undefined;
+      const moduleId = resolveQuizItemModuleId(snap, ep.moduleId, quizPackageId);
+      if (!canManageQuizItemScope(actor, snap, moduleId, quizPackageId)) {
+        return fail("Anda hanya dapat menambah esai untuk paket evaluasi atau modul milik Anda sendiri.");
       }
       const nextId = snap.essayPrompts.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
       const created: EssayPrompt = {
         ...ep,
         id: nextId,
         moduleId,
+        quizPackageId,
         title: sanitizePlainText(ep.title, 200),
         prompt: sanitizePlainText(ep.prompt, 2000),
         rubricKeywords: Array.isArray(ep.rubricKeywords) ? ep.rubricKeywords.map((k) => sanitizePlainText(k, 80)).filter(Boolean) : [],
       };
       let nextSnap: LMSStoreSnapshot = { ...snap, essayPrompts: [...snap.essayPrompts, created] };
-      if (!p.skipCategorySync) nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, [created.moduleId], actor);
-      nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "ADD_ESSAY_PROMPT", "essay_prompts", {}, { id: nextId, title: created.title }, String(nextId)) };
+      if (!p.skipCategorySync && created.moduleId > 0) nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, [created.moduleId], actor);
+      nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "ADD_ESSAY_PROMPT", "essay_prompts", {}, { id: nextId, title: created.title, moduleId: created.moduleId }, String(nextId)) };
       return { ok: true, data: created, nextSnap };
     }
     case "UPDATE_ESSAY_PROMPT": {
@@ -2027,8 +2852,8 @@ export function handleCurriculumAndMasterAction(params: {
       const id = Number(p.id);
       const existing = snap.essayPrompts.find((e) => e.id === id);
       if (!existing) return fail("Prompt esai tidak ditemukan.");
-      if (!canManageCurriculumForModule(actor, snap, existing.moduleId)) {
-        return fail("Izin ditolak untuk modul ini.");
+      if (!canManageQuizItemScope(actor, snap, existing.moduleId, existing.quizPackageId)) {
+        return fail("Izin ditolak untuk paket evaluasi atau modul ini.");
       }
       const patch = (p.patch || {}) as Partial<EssayPrompt>;
       const updatedPrompt: EssayPrompt = {
@@ -2051,8 +2876,8 @@ export function handleCurriculumAndMasterAction(params: {
       const id = Number(p.id);
       const existing = snap.essayPrompts.find((e) => e.id === id);
       if (!existing) return fail("Prompt esai tidak ditemukan.");
-      if (!canManageCurriculumForModule(actor, snap, existing.moduleId)) {
-        return fail("Izin ditolak untuk modul ini.");
+      if (!canManageQuizItemScope(actor, snap, existing.moduleId, existing.quizPackageId)) {
+        return fail("Izin ditolak untuk paket evaluasi atau modul ini.");
       }
       let nextSnap: LMSStoreSnapshot = { ...snap, essayPrompts: snap.essayPrompts.filter((e) => e.id !== id) };
       nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "DELETE_ESSAY_PROMPT", "essay_prompts", { id }, {}, String(id)) };
@@ -2062,22 +2887,24 @@ export function handleCurriculumAndMasterAction(params: {
     case "ADD_CASE_TASK": {
       if (!hasPermission(actor.role, "manage_quiz")) return fail("Izin ditolak.");
       const ct = (p.task || {}) as Omit<CaseStudyTask, "id">;
-      const moduleId = Number(ct.moduleId);
-      if (!canManageCurriculumForModule(actor, snap, moduleId)) {
-        return fail("Anda hanya dapat menambah studi kasus untuk modul milik Anda sendiri.");
+      const quizPackageId = ct.quizPackageId ? String(ct.quizPackageId) : undefined;
+      const moduleId = resolveQuizItemModuleId(snap, ct.moduleId, quizPackageId);
+      if (!canManageQuizItemScope(actor, snap, moduleId, quizPackageId)) {
+        return fail("Anda hanya dapat menambah studi kasus untuk paket evaluasi atau modul milik Anda sendiri.");
       }
       const nextId = snap.caseTasks.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
       const created: CaseStudyTask = {
         ...ct,
         id: nextId,
         moduleId,
+        quizPackageId,
         title: sanitizePlainText(ct.title, 200),
         scenario: sanitizePlainText(ct.scenario, 2000),
         deliverables: Array.isArray(ct.deliverables) ? ct.deliverables.map((d) => sanitizePlainText(d, 300)).filter(Boolean) : [],
       };
       let nextSnap: LMSStoreSnapshot = { ...snap, caseTasks: [...snap.caseTasks, created] };
-      if (!p.skipCategorySync) nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, [created.moduleId], actor);
-      nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "ADD_CASE_TASK", "case_tasks", {}, { id: nextId, title: created.title }, String(nextId)) };
+      if (!p.skipCategorySync && created.moduleId > 0) nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, [created.moduleId], actor);
+      nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "ADD_CASE_TASK", "case_tasks", {}, { id: nextId, title: created.title, moduleId: created.moduleId }, String(nextId)) };
       return { ok: true, data: created, nextSnap };
     }
     case "UPDATE_CASE_TASK": {
@@ -2085,8 +2912,8 @@ export function handleCurriculumAndMasterAction(params: {
       const id = Number(p.id);
       const existing = snap.caseTasks.find((t) => t.id === id);
       if (!existing) return fail("Tugas studi kasus tidak ditemukan.");
-      if (!canManageCurriculumForModule(actor, snap, existing.moduleId)) {
-        return fail("Izin ditolak untuk modul ini.");
+      if (!canManageQuizItemScope(actor, snap, existing.moduleId, existing.quizPackageId)) {
+        return fail("Izin ditolak untuk paket evaluasi atau modul ini.");
       }
       const patch = (p.patch || {}) as Partial<CaseStudyTask>;
       const updatedTask: CaseStudyTask = {
@@ -2109,8 +2936,8 @@ export function handleCurriculumAndMasterAction(params: {
       const id = Number(p.id);
       const existing = snap.caseTasks.find((t) => t.id === id);
       if (!existing) return fail("Tugas studi kasus tidak ditemukan.");
-      if (!canManageCurriculumForModule(actor, snap, existing.moduleId)) {
-        return fail("Izin ditolak untuk modul ini.");
+      if (!canManageQuizItemScope(actor, snap, existing.moduleId, existing.quizPackageId)) {
+        return fail("Izin ditolak untuk paket evaluasi atau modul ini.");
       }
       let nextSnap: LMSStoreSnapshot = { ...snap, caseTasks: snap.caseTasks.filter((t) => t.id !== id) };
       nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "DELETE_CASE_TASK", "case_tasks", { id }, {}, String(id)) };
@@ -2120,9 +2947,10 @@ export function handleCurriculumAndMasterAction(params: {
     case "ADD_CROSSWORD_CLUE": {
       if (!hasPermission(actor.role, "manage_quiz")) return fail("Izin ditolak.");
       const c = (p.clue || {}) as Omit<CrosswordClueItem, "id">;
-      const moduleId = Number(c.moduleId);
-      if (!canManageCurriculumForModule(actor, snap, moduleId)) {
-        return fail("Anda hanya dapat menambah clue TTS untuk modul milik Anda sendiri.");
+      const quizPackageId = c.quizPackageId ? String(c.quizPackageId) : undefined;
+      const moduleId = resolveQuizItemModuleId(snap, c.moduleId, quizPackageId);
+      if (!canManageQuizItemScope(actor, snap, moduleId, quizPackageId)) {
+        return fail("Anda hanya dapat menambah clue TTS untuk paket evaluasi atau modul milik Anda sendiri.");
       }
       const word = sanitizePlainText(c.word, 64).toUpperCase().replace(/\s+/g, "");
       if (!word) return fail("Kata jawaban TTS wajib diisi.");
@@ -2131,13 +2959,14 @@ export function handleCurriculumAndMasterAction(params: {
         ...c,
         id: nextId,
         moduleId,
+        quizPackageId,
         word,
         wordLength: word.length,
         clue: sanitizePlainText(c.clue, 400),
       };
       let nextSnap: LMSStoreSnapshot = { ...snap, crosswordClues: [...snap.crosswordClues, created] };
-      if (!p.skipCategorySync) nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, [created.moduleId], actor);
-      nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "ADD_CROSSWORD_CLUE", "crossword_clues", {}, { id: nextId, number: created.number }, String(nextId)) };
+      if (!p.skipCategorySync && created.moduleId > 0) nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, [created.moduleId], actor);
+      nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "ADD_CROSSWORD_CLUE", "crossword_clues", {}, { id: nextId, number: created.number, moduleId: created.moduleId }, String(nextId)) };
       return { ok: true, data: created, nextSnap };
     }
     case "DELETE_CROSSWORD_CLUE": {
@@ -2145,8 +2974,8 @@ export function handleCurriculumAndMasterAction(params: {
       const id = Number(p.clueId);
       const existing = snap.crosswordClues.find((c) => c.id === id);
       if (!existing) return fail("Clue TTS tidak ditemukan.");
-      if (!canManageCurriculumForModule(actor, snap, existing.moduleId)) {
-        return fail("Izin ditolak untuk modul ini.");
+      if (!canManageQuizItemScope(actor, snap, existing.moduleId, existing.quizPackageId)) {
+        return fail("Izin ditolak untuk paket evaluasi atau modul ini.");
       }
       let nextSnap: LMSStoreSnapshot = { ...snap, crosswordClues: snap.crosswordClues.filter((c) => c.id !== id) };
       nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "DELETE_CROSSWORD_CLUE", "crossword_clues", { id }, {}, String(id)) };
@@ -2157,8 +2986,8 @@ export function handleCurriculumAndMasterAction(params: {
       const id = Number(p.clueId);
       const existing = snap.crosswordClues.find((c) => c.id === id);
       if (!existing) return fail("Clue TTS tidak ditemukan.");
-      if (!canManageCurriculumForModule(actor, snap, existing.moduleId)) {
-        return fail("Izin ditolak untuk modul ini.");
+      if (!canManageQuizItemScope(actor, snap, existing.moduleId, existing.quizPackageId)) {
+        return fail("Izin ditolak untuk paket evaluasi atau modul ini.");
       }
       const w = parseFinitePositiveWeight(p.weight);
       if (w === null) return fail("Bobot clue TTS harus berupa angka >= 0 yang valid.");
@@ -2171,13 +3000,13 @@ export function handleCurriculumAndMasterAction(params: {
     }
     case "EQUALIZE_CROSSWORD_WEIGHTS": {
       if (!hasPermission(actor.role, "manage_quiz")) return fail("Izin ditolak.");
-      const moduleId = Number(p.moduleId);
-      if (!canManageCurriculumForModule(actor, snap, moduleId)) {
-        return fail("Izin ditolak untuk modul ini.");
-      }
       const pkgId = p.quizPackageId ? String(p.quizPackageId) : undefined;
+      const moduleId = resolveQuizItemModuleId(snap, p.moduleId, pkgId);
+      if (!canManageQuizItemScope(actor, snap, moduleId, pkgId)) {
+        return fail("Izin ditolak untuk paket evaluasi atau modul ini.");
+      }
       const targets = snap.crosswordClues.filter((c) =>
-        pkgId ? c.quizPackageId === pkgId : c.moduleId === moduleId
+        pkgId ? c.quizPackageId === pkgId : moduleId > 0 ? c.moduleId === moduleId : c.moduleId === 0 && !c.quizPackageId
       );
       if (targets.length === 0) return { ok: true, nextSnap: snap };
       const raw = p.mode === "normalize" ? targets.map((c) => Math.max(0, Number(c.weight ?? 1))) : targets.map(() => 1);
@@ -2192,12 +3021,12 @@ export function handleCurriculumAndMasterAction(params: {
     }
     case "CLONE_CROSSWORD_CLUES": {
       if (!hasPermission(actor.role, "manage_quiz")) return fail("Izin ditolak.");
-      const targetModuleId = Number(p.targetModuleId);
-      if (!canManageCurriculumForModule(actor, snap, targetModuleId)) {
-        return fail("Izin ditolak untuk modul tujuan.");
+      const targetPkgId = p.targetQuizPackageId ? String(p.targetQuizPackageId) : undefined;
+      const targetModuleId = resolveQuizItemModuleId(snap, p.targetModuleId, targetPkgId);
+      if (!canManageQuizItemScope(actor, snap, targetModuleId, targetPkgId)) {
+        return fail("Izin ditolak untuk paket evaluasi atau modul tujuan.");
       }
       const sourceModuleId = p.sourceModuleId !== undefined ? Number(p.sourceModuleId) : undefined;
-      const targetPkgId = p.targetQuizPackageId ? String(p.targetQuizPackageId) : undefined;
       const src = snap.crosswordClues.filter((c) => (sourceModuleId !== undefined ? c.moduleId === sourceModuleId : true));
       const baseMax = snap.crosswordClues.reduce((mx, x) => Math.max(mx, x.id), 0);
       const cloned: CrosswordClueItem[] = src.slice(0, 12).map((c, idx) => ({
@@ -2207,7 +3036,7 @@ export function handleCurriculumAndMasterAction(params: {
         quizPackageId: targetPkgId,
       }));
       let nextSnap: LMSStoreSnapshot = { ...snap, crosswordClues: [...snap.crosswordClues, ...cloned] };
-      if (!p.skipCategorySync) nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, [targetModuleId], actor);
+      if (!p.skipCategorySync && targetModuleId > 0) nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, [targetModuleId], actor);
       nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "CLONE_TTS_CLUES", "crossword_clues", {}, { targetModuleId, count: cloned.length }, String(targetModuleId)) };
       return { ok: true, data: cloned.length, nextSnap };
     }
@@ -2215,32 +3044,34 @@ export function handleCurriculumAndMasterAction(params: {
     case "CREATE_SOP_GAME": {
       if (!hasPermission(actor.role, "manage_quiz")) return fail("Izin ditolak.");
       const g = (p.game || {}) as Omit<SopGameChallenge, "id">;
-      const moduleId = Number(g.moduleId);
-      if (!canManageCurriculumForModule(actor, snap, moduleId)) {
-        return fail("Anda hanya dapat membuat SOP Game untuk modul milik Anda sendiri.");
+      const quizPackageId = g.quizPackageId ? String(g.quizPackageId) : undefined;
+      const moduleId = resolveQuizItemModuleId(snap, g.moduleId, quizPackageId);
+      if (!canManageQuizItemScope(actor, snap, moduleId, quizPackageId)) {
+        return fail("Anda hanya dapat membuat SOP Game untuk paket evaluasi atau modul milik Anda sendiri.");
       }
       const nextId = snap.sopGames.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
       const created: SopGameChallenge = {
         ...g,
         id: nextId,
         moduleId,
+        quizPackageId,
         title: sanitizePlainText(g.title, 200),
         description: sanitizePlainText(g.description, 800),
         orderedSteps: Array.isArray(g.orderedSteps) ? g.orderedSteps.map((s) => sanitizePlainText(s, 400)).filter(Boolean) : [],
       };
       let nextSnap: LMSStoreSnapshot = { ...snap, sopGames: [...snap.sopGames, created] };
-      if (!p.skipCategorySync) nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, [created.moduleId], actor);
-      nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "CREATE_SOP_GAME", "sop_games", {}, { id: nextId, title: created.title }, String(nextId)) };
+      if (!p.skipCategorySync && created.moduleId > 0) nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, [created.moduleId], actor);
+      nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "CREATE_SOP_GAME", "sop_games", {}, { id: nextId, title: created.title, moduleId: created.moduleId }, String(nextId)) };
       return { ok: true, data: created, nextSnap };
     }
     case "CLONE_SOP_GAME": {
       if (!hasPermission(actor.role, "manage_quiz")) return fail("Izin ditolak.");
-      const targetModuleId = Number(p.targetModuleId);
-      if (!canManageCurriculumForModule(actor, snap, targetModuleId)) {
-        return fail("Izin ditolak untuk modul tujuan.");
+      const targetPkgId = p.targetQuizPackageId ? String(p.targetQuizPackageId) : undefined;
+      const targetModuleId = resolveQuizItemModuleId(snap, p.targetModuleId, targetPkgId);
+      if (!canManageQuizItemScope(actor, snap, targetModuleId, targetPkgId)) {
+        return fail("Izin ditolak untuk paket evaluasi atau modul tujuan.");
       }
       const sourceId = p.sourceGameId !== undefined ? Number(p.sourceGameId) : undefined;
-      const targetPkgId = p.targetQuizPackageId ? String(p.targetQuizPackageId) : undefined;
       const src = (sourceId !== undefined ? snap.sopGames.find((g) => g.id === sourceId) : snap.sopGames[0]) || null;
       if (!src) return { ok: true, data: null, nextSnap: snap };
       const nextId = snap.sopGames.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
@@ -2251,7 +3082,7 @@ export function handleCurriculumAndMasterAction(params: {
         quizPackageId: targetPkgId,
       };
       let nextSnap: LMSStoreSnapshot = { ...snap, sopGames: [...snap.sopGames, created] };
-      if (!p.skipCategorySync) nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, [targetModuleId], actor);
+      if (!p.skipCategorySync && targetModuleId > 0) nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, [targetModuleId], actor);
       nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "CLONE_SOP_GAME", "sop_games", {}, { id: nextId, targetModuleId }, String(nextId)) };
       return { ok: true, data: created, nextSnap };
     }
@@ -2260,8 +3091,8 @@ export function handleCurriculumAndMasterAction(params: {
       const gameId = Number(p.gameId);
       const existing = snap.sopGames.find((g) => g.id === gameId);
       if (!existing) return fail("SOP Game tidak ditemukan.");
-      if (!canManageCurriculumForModule(actor, snap, existing.moduleId)) {
-        return fail("Izin ditolak untuk modul ini.");
+      if (!canManageQuizItemScope(actor, snap, existing.moduleId, existing.quizPackageId)) {
+        return fail("Izin ditolak untuk paket evaluasi atau modul ini.");
       }
       const stepIndex = Number(p.stepIndex);
       const weight = parseFinitePositiveWeight(p.weight);
@@ -2287,16 +3118,17 @@ export function handleCurriculumAndMasterAction(params: {
       if (!stepText) return fail("Teks langkah SOP wajib diisi.");
       let nextSnap = { ...snap };
       const existing = nextSnap.sopGames.find((g) => g.id === gameId);
-      if (!existing && p.targetModuleId !== undefined) {
-        const targetModId = Number(p.targetModuleId);
-        if (!canManageCurriculumForModule(actor, snap, targetModId)) {
-          return fail("Izin ditolak untuk modul ini.");
+      if (!existing && (p.targetModuleId !== undefined || p.quizPackageId !== undefined)) {
+        const quizPackageId = p.quizPackageId ? String(p.quizPackageId) : undefined;
+        const targetModId = resolveQuizItemModuleId(snap, p.targetModuleId, quizPackageId);
+        if (!canManageQuizItemScope(actor, snap, targetModId, quizPackageId)) {
+          return fail("Izin ditolak untuk paket evaluasi atau modul ini.");
         }
         const nextId = nextSnap.sopGames.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
         const created: SopGameChallenge = {
           id: nextId,
           moduleId: targetModId,
-          quizPackageId: p.quizPackageId ? String(p.quizPackageId) : undefined,
+          quizPackageId,
           title: "Urutan SOP Standar",
           description: "Susun tahapan prosedur secara tepat.",
           orderedSteps: [stepText],
@@ -2304,8 +3136,8 @@ export function handleCurriculumAndMasterAction(params: {
         };
         nextSnap = { ...nextSnap, sopGames: [...nextSnap.sopGames, created] };
       } else if (existing) {
-        if (!canManageCurriculumForModule(actor, snap, existing.moduleId)) {
-          return fail("Izin ditolak untuk modul ini.");
+        if (!canManageQuizItemScope(actor, snap, existing.moduleId, existing.quizPackageId)) {
+          return fail("Izin ditolak untuk paket evaluasi atau modul ini.");
         }
         const steps = [...existing.orderedSteps, stepText];
         const weights = distributeWeightsTo100(steps.map(() => 1));
@@ -2326,8 +3158,8 @@ export function handleCurriculumAndMasterAction(params: {
       const gameId = Number(p.gameId);
       const existing = snap.sopGames.find((g) => g.id === gameId);
       if (!existing) return fail("SOP Game tidak ditemukan.");
-      if (!canManageCurriculumForModule(actor, snap, existing.moduleId)) {
-        return fail("Izin ditolak untuk modul ini.");
+      if (!canManageQuizItemScope(actor, snap, existing.moduleId, existing.quizPackageId)) {
+        return fail("Izin ditolak untuk paket evaluasi atau modul ini.");
       }
       const stepIndex = Number(p.stepIndex);
       let nextSnap: LMSStoreSnapshot = {
@@ -2347,8 +3179,8 @@ export function handleCurriculumAndMasterAction(params: {
       const gameId = Number(p.gameId);
       const existing = snap.sopGames.find((g) => g.id === gameId);
       if (!existing) return fail("SOP Game tidak ditemukan.");
-      if (!canManageCurriculumForModule(actor, snap, existing.moduleId)) {
-        return fail("Izin ditolak untuk modul ini.");
+      if (!canManageQuizItemScope(actor, snap, existing.moduleId, existing.quizPackageId)) {
+        return fail("Izin ditolak untuk paket evaluasi atau modul ini.");
       }
       let nextSnap: LMSStoreSnapshot = {
         ...snap,

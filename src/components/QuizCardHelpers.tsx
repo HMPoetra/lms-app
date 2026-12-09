@@ -50,14 +50,19 @@ import {
 } from "@/lib/lms-types";
 import { findLatestSubmissionForParticipant } from "@/context/LMSContext";
 import {
-  MC_OPTION_LETTERS,
+  MAX_MC_OPTIONS,
+  MIN_MC_OPTIONS,
   QuizQuestionAnalyticsReport,
   QuizRosterParticipantRow,
+  appendMcOption,
   buildQuizParticipantRoster,
   extractAttachmentUrlAndNote,
   filterSubmissionsForQuizPackage,
+  getMcOptionLetter,
   matchSubmissionMcAnswer,
   normalizeQuizItemLabel,
+  removeMcOptionAt,
+  stripMcOptionPrefix,
 } from "@/lib/lms-engine";
 import type { LucideIcon } from "lucide-react";
 
@@ -80,10 +85,10 @@ export interface QuizCategoryVisualMeta {
 export const QUIZ_CATEGORY_META: Record<QuizCategory, QuizCategoryVisualMeta> = {
   "Pilihan Ganda": {
     shortBadge: "Quiz",
-    title: "Quiz Pilihan Ganda (A–E)",
-    subtitle: "Evaluasi objektif berbasis opsi A–E + bobot per soal.",
+    title: "Quiz Pilihan Ganda",
+    subtitle: "Evaluasi objektif pilihan ganda (default A–D, opsi fleksibel) + bobot per soal.",
     ctaLabel: "Detail",
-    modalHeading: "Form Quiz Pilihan Ganda (A–E), Builder Soal & Data Pengisi",
+    modalHeading: "Form Quiz Pilihan Ganda, Builder Soal & Data Pengisi",
     icon: ListChecks,
     cardBorder: "border-blue-200",
     topAccent: "border-t-blue-600",
@@ -1662,7 +1667,7 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition shrink-0"
           >
             <BarChart3 className="w-4 h-4" />
-            <span>Laporan Detail Quiz (Wayground)</span>
+            <span>Laporan Detail Quiz</span>
           </Link>
         )}
       </div>
@@ -1995,7 +2000,7 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
                                   {row.attemptCount}x
                                 </button>
                               )}
-                              {(onEditScore || onCreateManualScore) && (
+                              {(sub ? Boolean(onEditScore) : Boolean(onCreateManualScore)) && (
                                 <button
                                   type="button"
                                   onClick={() => openEditForRoster(row)}
@@ -2327,6 +2332,10 @@ export interface QuizQuestionBankTableProps {
   onChangeWeightMode?: (
     patch: Partial<{ quizMode: WeightingMode; ttsMode: WeightingMode; gamesMode: WeightingMode }>
   ) => void;
+  onUpdateMcQuestion?: (
+    questionId: number,
+    patch: { question: string; options: string[]; correctIndex: number }
+  ) => void;
   onUpdateMcWeight?: (questionId: number, weight: number) => void;
   onEqualizeMcWeights?: (mode: "equal" | "normalize") => void;
   onDeleteMcQuestion?: (questionId: number) => void;
@@ -2340,6 +2349,7 @@ export interface QuizQuestionBankTableProps {
   onDeleteCaseTask?: (taskId: number) => void;
   detailSoalHref: string;
   onJumpToBuilder?: () => void;
+  resetSearchSignal?: number;
 }
 
 export const QuizQuestionBankTable: React.FC<QuizQuestionBankTableProps> = ({
@@ -2352,6 +2362,7 @@ export const QuizQuestionBankTable: React.FC<QuizQuestionBankTableProps> = ({
   caseTasks,
   weightModeConfig,
   onChangeWeightMode,
+  onUpdateMcQuestion,
   onUpdateMcWeight,
   onEqualizeMcWeights,
   onDeleteMcQuestion,
@@ -2365,9 +2376,54 @@ export const QuizQuestionBankTable: React.FC<QuizQuestionBankTableProps> = ({
   onDeleteCaseTask,
   detailSoalHref,
   onJumpToBuilder,
+  resetSearchSignal,
 }) => {
   const [search, setSearch] = useState("");
+  useEffect(() => {
+    if (resetSearchSignal !== undefined && resetSearchSignal > 0) {
+      setSearch("");
+    }
+  }, [resetSearchSignal]);
+  const [editingMcId, setEditingMcId] = useState<number | null>(null);
+  const [editMcText, setEditMcText] = useState("");
+  const [editMcOpts, setEditMcOpts] = useState<string[]>([]);
+  const [editMcCorrectIdx, setEditMcCorrectIdx] = useState<number>(0);
+  const [editMcError, setEditMcError] = useState<string | null>(null);
   const q = search.trim().toLowerCase();
+
+  const startEditMc = (ques: MultipleChoiceQuestion) => {
+    setEditingMcId(ques.id);
+    setEditMcText(ques.question);
+    setEditMcOpts([...ques.options]);
+    setEditMcCorrectIdx(Math.min(ques.correctIndex, Math.max(0, ques.options.length - 1)));
+    setEditMcError(null);
+  };
+
+  const cancelEditMc = () => {
+    setEditingMcId(null);
+    setEditMcError(null);
+  };
+
+  const saveEditMc = (questionId: number) => {
+    if (!onUpdateMcQuestion) return;
+    const trimmedQ = editMcText.trim();
+    const cleanedOpts = editMcOpts.map((o) => o.trim());
+    if (!trimmedQ) {
+      setEditMcError("Teks pertanyaan tidak boleh kosong.");
+      return;
+    }
+    if (cleanedOpts.length < MIN_MC_OPTIONS || cleanedOpts.some((o) => o.length === 0)) {
+      setEditMcError(`Minimal ${MIN_MC_OPTIONS} opsi dan semua pilihan wajib diisi.`);
+      return;
+    }
+    onUpdateMcQuestion(questionId, {
+      question: trimmedQ,
+      options: editMcOpts,
+      correctIndex: Math.min(editMcCorrectIdx, editMcOpts.length - 1),
+    });
+    setEditingMcId(null);
+    setEditMcError(null);
+  };
 
   const totalItems =
     quizPackage.category === "Pilihan Ganda"
@@ -2535,7 +2591,7 @@ export const QuizQuestionBankTable: React.FC<QuizQuestionBankTableProps> = ({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-2xs transition"
           >
             <BarChart3 className="w-3.5 h-3.5" />
-            <span>Laporan Detail Quiz (Wayground)</span>
+            <span>Laporan Detail Quiz</span>
           </Link>
         </div>
       </div>
@@ -2642,7 +2698,7 @@ export const QuizQuestionBankTable: React.FC<QuizQuestionBankTableProps> = ({
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px] font-bold uppercase tracking-wide">
                 <th className="py-3 px-3 text-center w-12">No</th>
                 <th className="py-3 px-3 min-w-[230px]">Pertanyaan &amp; Kunci Jawaban</th>
-                <th className="py-3 px-3 min-w-[260px]">Pilihan A–E &amp; Pemilih</th>
+                <th className="py-3 px-3 min-w-[260px]">Pilihan Jawaban &amp; Pemilih</th>
                 <th className="py-3 px-3 text-center">Benar / Salah</th>
                 <th className="py-3 px-3 text-center">Bobot</th>
                 <th className="py-3 px-3 text-right">Aksi</th>
@@ -2651,7 +2707,126 @@ export const QuizQuestionBankTable: React.FC<QuizQuestionBankTableProps> = ({
             <tbody className="divide-y divide-slate-100">
               {filteredMc.map(({ item: ques, idx: qIdx }) => {
                 const stat = analytics?.mcItems.find((s) => s.questionId === ques.id);
-                const correctLetter = MC_OPTION_LETTERS[ques.correctIndex] || "A";
+                const correctLetter = getMcOptionLetter(ques.correctIndex);
+                const isEditing = editingMcId === ques.id;
+                const detailQuestionUrl = `${detailSoalHref}${
+                  detailSoalHref.includes("?") ? "&" : "?"
+                }questionId=${ques.id}`;
+                if (isEditing) {
+                  return (
+                    <tr key={ques.id} className="bg-blue-50/40 align-top">
+                      <td className="py-3 px-3 text-center font-mono font-bold text-blue-700">
+                        {qIdx + 1}
+                      </td>
+                      <td colSpan={4} className="py-3 px-3 space-y-2.5">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            Edit Pertanyaan
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={editMcText}
+                            onChange={(e) => setEditMcText(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 p-2 bg-white text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
+                            <span>
+                              Edit Pilihan Jawaban (A–{getMcOptionLetter(editMcOpts.length - 1)}) &amp; Kunci:
+                            </span>
+                            <span className="text-slate-500 font-semibold">
+                              {editMcOpts.length} Opsi
+                            </span>
+                          </div>
+                          {editMcOpts.map((optVal, oIdx) => {
+                            const letter = getMcOptionLetter(oIdx);
+                            return (
+                              <div key={oIdx} className="flex items-center gap-1.5">
+                                <span className="w-6 h-7 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-mono font-bold text-[11px] inline-flex items-center justify-center shrink-0">
+                                  {letter}
+                                </span>
+                                <input
+                                  type="text"
+                                  value={optVal}
+                                  placeholder={`Tulis pilihan jawaban ${letter}...`}
+                                  onChange={(e) => {
+                                    const copy = [...editMcOpts];
+                                    copy[oIdx] = e.target.value;
+                                    setEditMcOpts(copy);
+                                  }}
+                                  className="flex-1 min-w-0 rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white text-xs"
+                                />
+                                <label className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-emerald-700 shrink-0 cursor-pointer">
+                                  <input
+                                    type="radio"
+                                    name={`editCorrect-${ques.id}`}
+                                    checked={editMcCorrectIdx === oIdx}
+                                    onChange={() => setEditMcCorrectIdx(oIdx)}
+                                  />
+                                  Kunci
+                                </label>
+                                <button
+                                  type="button"
+                                  disabled={editMcOpts.length <= MIN_MC_OPTIONS}
+                                  onClick={() => {
+                                    const next = removeMcOptionAt(editMcOpts, editMcCorrectIdx, oIdx);
+                                    setEditMcOpts(next.options);
+                                    setEditMcCorrectIdx(next.correctIndex);
+                                  }}
+                                  title={
+                                    editMcOpts.length <= MIN_MC_OPTIONS
+                                      ? `Minimal ${MIN_MC_OPTIONS} pilihan jawaban`
+                                      : `Hapus opsi ${letter}`
+                                  }
+                                  aria-label={`Hapus opsi ${letter}`}
+                                  className="p-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 disabled:opacity-35 disabled:cursor-not-allowed shrink-0"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                          {editMcOpts.length < MAX_MC_OPTIONS && (
+                            <button
+                              type="button"
+                              onClick={() => setEditMcOpts((prev) => appendMcOption(prev))}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-dashed border-blue-300 bg-white hover:bg-blue-50 text-blue-700 text-[11px] font-bold"
+                            >
+                              <Plus className="w-3 h-3" />
+                              <span>Tambah Opsi {getMcOptionLetter(editMcOpts.length)}</span>
+                            </button>
+                          )}
+                        </div>
+                        {editMcError && (
+                          <div className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
+                            {editMcError}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                        <div className="inline-flex flex-col gap-1.5 items-end">
+                          <button
+                            type="button"
+                            onClick={() => saveEditMc(ques.id)}
+                            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Simpan</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={cancelEditMc}
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>Batal</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                }
                 return (
                   <tr key={ques.id} className="hover:bg-slate-50/70 align-top">
                     <td className="py-3 px-3 text-center font-mono font-bold text-slate-500">
@@ -2664,7 +2839,7 @@ export const QuizQuestionBankTable: React.FC<QuizQuestionBankTableProps> = ({
                       <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800">
                         <span>Kunci: {correctLetter}.</span>
                         <span className="font-semibold">
-                          {ques.options[ques.correctIndex] || "-"}
+                          {stripMcOptionPrefix(ques.options[ques.correctIndex] || "") || "-"}
                         </span>
                       </div>
                     </td>
@@ -2672,7 +2847,7 @@ export const QuizQuestionBankTable: React.FC<QuizQuestionBankTableProps> = ({
                       <div className="space-y-1">
                         {ques.options.map((opt, oIdx) => {
                           const optStat = stat?.optionStats[oIdx];
-                          const letter = MC_OPTION_LETTERS[oIdx] || "A";
+                          const letter = getMcOptionLetter(oIdx);
                           const isKey = oIdx === ques.correctIndex;
                           return (
                             <div
@@ -2687,7 +2862,7 @@ export const QuizQuestionBankTable: React.FC<QuizQuestionBankTableProps> = ({
                             >
                               <span className="truncate max-w-[220px]">
                                 <strong className="font-mono mr-1">{letter}.</strong>
-                                {opt}
+                                {stripMcOptionPrefix(opt)}
                               </span>
                               <span className="font-mono font-bold shrink-0">
                                 {optStat
@@ -2741,12 +2916,22 @@ export const QuizQuestionBankTable: React.FC<QuizQuestionBankTableProps> = ({
                     <td className="py-3 px-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
                         <Link
-                          href={`${detailSoalHref}&questionId=${ques.id}`}
+                          href={detailQuestionUrl}
                           className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold inline-flex items-center gap-1"
                         >
                           <BarChart3 className="w-3 h-3" />
                           <span>Detail</span>
                         </Link>
+                        {onUpdateMcQuestion && (
+                          <button
+                            type="button"
+                            onClick={() => startEditMc(ques)}
+                            className="p-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700"
+                            title="Edit Soal & Pilihan Jawaban"
+                          >
+                            <SquarePen className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         {onDeleteMcQuestion && (
                           <button
                             type="button"
@@ -3453,9 +3638,9 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
                                   {matchedOptionResolution?.selectedOptionIndex !== null &&
                                   matchedOptionResolution?.selectedOptionIndex !== undefined
                                     ? `${
-                                        MC_OPTION_LETTERS[
+                                        getMcOptionLetter(
                                           matchedOptionResolution.selectedOptionIndex
-                                        ]
+                                        )
                                       }. `
                                     : ""}
                                   {ans.userAnswer || "-"}
@@ -3468,8 +3653,7 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
                                 <strong>
                                   {matchedMcQuestion
                                     ? `${
-                                        MC_OPTION_LETTERS[matchedMcQuestion.correctIndex] ||
-                                        "A"
+                                        getMcOptionLetter(matchedMcQuestion.correctIndex)
                                       }. `
                                     : ""}
                                   {ans.correctAnswer}
@@ -3492,7 +3676,7 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
                       {matchedMcQuestion && (
                         <div className="grid grid-cols-1 gap-1 pl-0 sm:pl-10 pt-1">
                           {matchedMcQuestion.options.map((optText, oIdx) => {
-                            const letter = MC_OPTION_LETTERS[oIdx] || "A";
+                            const letter = getMcOptionLetter(oIdx);
                             const isPicked =
                               matchedOptionResolution?.selectedOptionIndex === oIdx;
                             const isKey = matchedMcQuestion.correctIndex === oIdx;
@@ -3511,7 +3695,7 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
                               >
                                 <span className="min-w-0">
                                   <strong className="font-mono mr-1.5">{letter}.</strong>
-                                  <span>{optText}</span>
+                                  <span>{stripMcOptionPrefix(optText)}</span>
                                 </span>
                                 <span className="flex items-center gap-1 shrink-0">
                                   {isPicked && (

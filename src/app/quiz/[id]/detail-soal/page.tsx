@@ -84,7 +84,7 @@ export default function QuizDetailReportPage() {
 
   const [activeReportTab, setActiveReportTab] = useState<ReportTab>("overview");
   const [selectedModuleId, setSelectedModuleId] = useState<number | "all">("all");
-  const [preferredReturnModId, setPreferredReturnModId] = useState<number>(1);
+  const [preferredReturnModId, setPreferredReturnModId] = useState<number>(0);
   const [scope, setScope] =
     useState<QuizAnalyticsSubmissionScope>("latest_per_participant");
   const [itemFilter, setItemFilter] = useState<"all" | "wrong_only">("all");
@@ -471,7 +471,7 @@ export default function QuizDetailReportPage() {
   return (
     <div className="space-y-6">
       {/* =====================================================================
-          HEADER & WAYGROUND / QUIZIZZ REPORT EXECUTIVE KPI CARD
+          HEADER & LAPORAN DETAIL QUIZ EXECUTIVE KPI CARD
          ===================================================================== */}
       <div
         className={`bg-white rounded-2xl border ${meta.cardBorder} border-t-4 ${meta.topAccent} shadow-sm overflow-hidden`}
@@ -542,7 +542,7 @@ export default function QuizDetailReportPage() {
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-purple-700 text-white">
-                Laporan Detail Quiz (Wayground / Quizizz Style)
+                Laporan Detail &amp; Analitik Quiz
               </span>
               <span
                 className={`px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider ${meta.badgeBg}`}
@@ -560,7 +560,7 @@ export default function QuizDetailReportPage() {
             </h1>
             <p className="text-xs text-slate-600 leading-relaxed max-w-3xl">
               {activeQuizPackage.description ||
-                "Laporan komprehensif performa peserta, sebaran pilihan jawaban A–E per soal, letak kesalahan terbanyak, serta matriks peserta × soal."}
+                "Laporan komprehensif performa peserta, sebaran pilihan jawaban per soal, letak kesalahan terbanyak, serta matriks peserta × soal."}
             </p>
           </div>
 
@@ -617,7 +617,7 @@ export default function QuizDetailReportPage() {
           </div>
         </div>
 
-        {/* Wayground / Quizizz 4 Hero Metric Cards */}
+        {/* 4 Hero Metric Cards */}
         <div className="p-4 sm:p-6 space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 text-xs">
             {/* 1. Class Accuracy Radial Gauge */}
@@ -771,7 +771,7 @@ export default function QuizDetailReportPage() {
             </div>
           )}
 
-          {/* Quizizz / Wayground Report Main Tabs */}
+          {/* Report Main Tabs */}
           <div className="no-print flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-100">
             <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1 border border-slate-200 text-xs font-bold">
               {(
@@ -843,7 +843,7 @@ export default function QuizDetailReportPage() {
                   <span>Papan Peringkat Tertinggi (Leaderboard)</span>
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Diurutkan berdasarkan skor tertinggi dan kecepatan waktu pengerjaan seperti di Quizizz / Wayground.
+                  Diurutkan berdasarkan skor tertinggi dan kecepatan waktu pengerjaan.
                 </p>
               </div>
               <button
@@ -1075,7 +1075,7 @@ export default function QuizDetailReportPage() {
         </div>
 
       {/* =====================================================================
-          TAB 2: PARTICIPANTS (WAYGROUND / QUIZIZZ PERFORMANCE TABLE)
+          TAB 2: PARTICIPANTS PERFORMANCE TABLE
          ===================================================================== */}
       <div
         className={
@@ -1809,7 +1809,7 @@ export default function QuizDetailReportPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
             <div>
               <h2 className="text-base font-extrabold text-slate-900">
-                Matriks Overview Peserta × Soal (Grid Quizizz / Wayground)
+                Matriks Overview Peserta × Soal
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Setiap kotak menampilkan opsi jawaban peserta per nomor soal. Klik kotak atau nama peserta untuk membuka rincian lembar jawabnya.

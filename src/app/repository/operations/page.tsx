@@ -745,7 +745,7 @@ export default function RepositoryOperationsPage() {
                       if (ok) {
                         const res = revokeCertificate(
                           e.id,
-                          "Dicabut oleh Admin melalui Repository."
+                          "Dicabut oleh Admin melalui Pusat Data."
                         );
                         if (res && !res.ok && res.error) {
                           notify({
@@ -861,7 +861,7 @@ export default function RepositoryOperationsPage() {
                     s.id,
                     nextScore,
                     {
-                      trainerNote: "Dinilai dari Repository Operasional",
+                      trainerNote: "Dinilai dari Pusat Data Operasional",
                       markAsManualTrainer: true,
                     }
                   );

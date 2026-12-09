@@ -13,9 +13,9 @@ export const dynamic = "force-dynamic";
 const SAFE_FILENAME_RE = /^[a-zA-Z0-9._-]+$/;
 
 export async function GET(request: Request) {
-  let actor: ReturnType<typeof resolveAuthenticatedUserFromRequest>;
+  let actor: Awaited<ReturnType<typeof resolveAuthenticatedUserFromRequest>>;
   try {
-    actor = resolveAuthenticatedUserFromRequest(request);
+    actor = await resolveAuthenticatedUserFromRequest(request);
   } catch {
     return NextResponse.json(
       { ok: false, error: "Gagal memverifikasi sesi pratinjau dokumen." },
@@ -88,7 +88,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    if (!canActorAccessUploadedFile(actor, baseName, uploadedBy)) {
+    if (!(await canActorAccessUploadedFile(actor, baseName, uploadedBy))) {
       return NextResponse.json(
         { ok: false, error: "Anda tidak memiliki izin mempratinjau dokumen ini." },
         { status: 403, headers: { "Cache-Control": "no-store" } }

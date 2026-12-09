@@ -1884,70 +1884,47 @@ export interface ExamBankQuestion extends ExamBankPrompt {
 }
 
 /**
- * Client-safe default exam prompts without answer keys (correctIndex stays server-only).
+ * Normalizes a user-supplied quiz share code (e.g. "qz ab12cd" or "AB12CD") into "QZ-AB12CD".
  */
-export const PUBLIC_DEFAULT_EXAM_QUESTIONS: ExamBankPrompt[] = [
-  {
-    id: 9001,
-    question:
-      "Berapa batas maksimal redaman optik (RX Optical Power) standar instalasi FTTH rumah pelanggan agar layanan tetap optimal?",
-    options: [
-      "-8 dBm hingga -12 dBm",
-      "-15 dBm hingga -25 dBm (toleransi maksimal -27 dBm)",
-      "-30 dBm hingga -35 dBm",
-      "+5 dBm hingga +10 dBm",
-    ],
-    weight: 20,
-  },
-  {
-    id: 9002,
-    question:
-      "Alat Pelindung Diri (APD) wajib yang HARUS digunakan teknisi sebelum menaiki tangga/tiang distribusi udara adalah...",
-    options: [
-      "Sarung tangan kain tipis & sandal lapangan",
-      "Full Body Harness + Lanyard, Helm Safety, dan Sepatu Safety Anti-Slip",
-      "Kacamata hitam & jaket parasut",
-      "Hanya rompi reflektif tanpa sabuk pengaman",
-    ],
-    weight: 20,
-  },
-  {
-    id: 9003,
-    question:
-      "Jika terjadi gangguan LOS (Loss of Signal) merah pada ONT pelanggan, langkah diagnosa fisik pertama di lapangan yang tepat adalah...",
-    options: [
-      "Langsung mengganti unit ONT tanpa mengecek redaman",
-      "Mengukur redaman patchcord/pigtail di sisi pelanggan dan ODP menggunakan Optical Power Meter (OPM)",
-      "Mereset konfigurasi server OLT pusat secara sepihak",
-      "Memutus kabel dropcore tetangga untuk mengetes jalur",
-    ],
-    weight: 20,
-  },
-  {
-    id: 9004,
-    question:
-      "Apa tujuan utama penggunaan Visual Fault Locator (VFL / Senter Laser Optik) saat terminasi dan splicing?",
-    options: [
-      "Mengukur bandwidth upload pelanggan",
-      "Mendeteksi titik putus, macrobending tajam, atau kebocoran cahaya pada core fiber secara visual",
-      "Mengupas jaket luar kabel dropcore secara otomatis",
-      "Mengunci konektor SC/APC ke port ODP",
-    ],
-    weight: 20,
-  },
-  {
-    id: 9005,
-    question:
-      "Dalam SOP penutupan tiket gangguan & verifikasi NOC, bukti apa yang wajib dilampirkan teknisi?",
-    options: [
-      "Hanya pesan singkat tanpa angka hasil ukur",
-      "Foto hasil ukur OPM sebelum & sesudah perbaikan, foto kerapian terminasi ODP/ONT, serta konfirmasi pelanggan",
-      "Tangkapan layar saldo kuota ponsel teknisi",
-      "Nomor seri baterai multimeter",
-    ],
-    weight: 20,
-  },
-];
+export function normalizeQuizShareCode(raw?: string | null): string {
+  const cleaned = (raw || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!cleaned) return "";
+  const body = cleaned.startsWith("QZ") && cleaned.length > 6 ? cleaned.slice(2) : cleaned;
+  return `QZ-${body}`;
+}
+
+/**
+ * Deterministically derives a human-readable unique share code ("QZ-XXXXXX")
+ * for any Quiz/Games/TTS package so sharing & QR codes work seamlessly even
+ * before a database row has an explicit `share_code` stored.
+ */
+export function deriveQuizShareCode(
+  quizId: string,
+  explicitCode?: string | null
+): string {
+  const explicit = normalizeQuizShareCode(explicitCode);
+  if (explicit && explicit !== "QZ-") return explicit;
+
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const src = String(quizId || "quiz");
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b1;
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= (ch + i * 17) >>> 0;
+    h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+  }
+  let code = "";
+  let combined = (BigInt(h1) << BigInt(32)) | BigInt(h2);
+  for (let i = 0; i < 6; i += 1) {
+    const idx = Number(combined % BigInt(alphabet.length));
+    code += alphabet[idx];
+    combined = combined / BigInt(alphabet.length);
+  }
+  return `QZ-${code}`;
+}
 
 export interface TtsGridCellMeta {
   number?: number;
@@ -2270,7 +2247,70 @@ export function evaluateTieredProgramSessionsProgress(params: {
 // QUIZ ROSTER & QUESTION-LEVEL ITEM ANALYTICS HELPERS
 // -----------------------------------------------------------------------------
 
-export const MC_OPTION_LETTERS = ["A", "B", "C", "D", "E"] as const;
+export const MIN_MC_OPTIONS = 2;
+export const MAX_MC_OPTIONS = 26;
+export const MC_OPTION_LETTERS = [
+  "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+  "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+] as const;
+
+export function getMcOptionLetter(index: number): string {
+  if (Number.isInteger(index) && index >= 0 && index < MC_OPTION_LETTERS.length) {
+    return MC_OPTION_LETTERS[index];
+  }
+  return `#${index + 1}`;
+}
+
+export function createDefaultMcOptions(): string[] {
+  return ["", "", "", ""];
+}
+
+export function stripMcOptionPrefix(opt: string): string {
+  return String(opt || "").replace(/^[A-Z][.)\]:]\s+/i, "").trim();
+}
+
+export function formatMcOptionWithLetter(opt: string, index: number): string {
+  const trimmed = String(opt || "").trim();
+  const letter = getMcOptionLetter(index);
+  if (!trimmed) return `${letter}.`;
+  if (new RegExp(`^${letter}[.)\\]:]\\s+`, "i").test(trimmed)) return trimmed;
+  return `${letter}. ${trimmed}`;
+}
+
+export function reletterMcOptions(options: string[]): string[] {
+  return options.map((opt, idx) => {
+    const letter = getMcOptionLetter(idx);
+    if (/^[A-Z]\.\s?/.test(opt)) {
+      return `${letter}. ${opt.replace(/^[A-Z]\.\s?/, "")}`;
+    }
+    return opt;
+  });
+}
+
+export function appendMcOption(options: string[]): string[] {
+  if (options.length >= MAX_MC_OPTIONS) return options;
+  return [...options, ""];
+}
+
+export function removeMcOptionAt(
+  options: string[],
+  correctIndex: number,
+  removeIdx: number
+): { options: string[]; correctIndex: number } {
+  if (options.length <= MIN_MC_OPTIONS || removeIdx < 0 || removeIdx >= options.length) {
+    return { options, correctIndex };
+  }
+  const filtered = options.filter((_, idx) => idx !== removeIdx);
+  const relettered = reletterMcOptions(filtered);
+  let nextCorrect = correctIndex;
+  if (removeIdx < correctIndex) {
+    nextCorrect = correctIndex - 1;
+  } else if (removeIdx === correctIndex) {
+    nextCorrect = Math.min(removeIdx, relettered.length - 1);
+  }
+  nextCorrect = Math.max(0, Math.min(nextCorrect, relettered.length - 1));
+  return { options: relettered, correctIndex: nextCorrect };
+}
 
 export type QuizAnalyticsSubmissionScope = "latest_per_participant" | "all_attempts";
 
@@ -2317,7 +2357,7 @@ export interface QuizRosterParticipantRow {
 
 export interface McOptionAnalyticStat {
   optionIndex: number;
-  optionLetter: "A" | "B" | "C" | "D" | "E";
+  optionLetter: string;
   optionText: string;
   isCorrect: boolean;
   count: number;
@@ -2331,7 +2371,7 @@ export interface McQuestionAnalyticItem {
   questionText: string;
   weight?: number;
   correctIndex: number;
-  correctLetter: "A" | "B" | "C" | "D" | "E";
+  correctLetter: string;
   correctText: string;
   totalResponses: number;
   answeredCount: number;
@@ -2489,7 +2529,7 @@ export function filterSubmissionsForQuizPackage(params: {
       if (s.isExam) return false;
       const matchesPkg = s.quizPackageId
         ? s.quizPackageId === pkg.id
-        : linkedIds.includes(s.moduleId) || s.moduleId === pkg.moduleId;
+        : s.moduleId > 0 && (linkedIds.includes(s.moduleId) || s.moduleId === pkg.moduleId);
       if (!matchesPkg) return false;
       if (moduleIdFilter !== "all" && s.moduleId !== moduleIdFilter) return false;
       return true;
@@ -2556,12 +2596,12 @@ export function matchSubmissionMcAnswer(params: {
   }
 
   const normUser = rawUser.toLowerCase();
-  const strippedPrefix = normUser.replace(/^[a-e][.)\]:\s-]+/i, "").trim();
+  const strippedPrefix = normUser.replace(/^[a-z][.)\]:\s-]+/i, "").trim();
 
   for (let oIdx = 0; oIdx < question.options.length; oIdx += 1) {
     const optRaw = String(question.options[oIdx] || "").trim();
     const normOpt = optRaw.toLowerCase();
-    const optStripped = normOpt.replace(/^[a-e][.)\]:\s-]+/i, "").trim();
+    const optStripped = normOpt.replace(/^[a-z][.)\]:\s-]+/i, "").trim();
     if (
       normUser === normOpt ||
       (strippedPrefix && strippedPrefix === optStripped)
@@ -2574,8 +2614,8 @@ export function matchSubmissionMcAnswer(params: {
     }
   }
 
-  // Fallback if answer was stored only as option letter "A".."E"
-  const letterOnly = normUser.match(/^([a-e])$/i);
+  // Fallback if answer was stored only as option letter "A".."Z"
+  const letterOnly = normUser.match(/^([a-z])$/i);
   if (letterOnly) {
     const idx = letterOnly[1].toUpperCase().charCodeAt(0) - 65;
     if (idx >= 0 && idx < question.options.length) {
@@ -2742,7 +2782,7 @@ export function buildQuizParticipantRoster(params: {
       companyName: "-",
       placementName: "-",
       moduleId: latestSub.moduleId,
-      moduleCode: mod?.moduleCode || `MOD-${latestSub.moduleId}`,
+      moduleCode: mod?.moduleCode || (latestSub.moduleId > 0 ? `MOD-${latestSub.moduleId}` : "MANDIRI"),
       score: latestSub.score,
       kkm,
       isPassed,
@@ -2832,7 +2872,7 @@ export function buildQuizQuestionAnalytics(params: {
   const matchItemToPkg = (item: { quizPackageId?: string; moduleId: number }) =>
     item.quizPackageId
       ? item.quizPackageId === pkg.id
-      : targetModIds.includes(item.moduleId) || item.moduleId === pkg.moduleId;
+      : item.moduleId > 0 && (targetModIds.includes(item.moduleId) || item.moduleId === pkg.moduleId);
 
   const mcItems: McQuestionAnalyticItem[] = [];
   const crosswordItems: CrosswordClueAnalyticItem[] = [];
@@ -2857,11 +2897,11 @@ export function buildQuizQuestionAnalytics(params: {
   if (pkg.category === "Pilihan Ganda") {
     const pkgQuestions = mcQuestions.filter(matchItemToPkg);
     pkgQuestions.forEach((q, idx) => {
-      const optionStats: McOptionAnalyticStat[] = MC_OPTION_LETTERS.map(
-        (letter, oIdx) => ({
+      const optionStats: McOptionAnalyticStat[] = q.options.map(
+        (optText, oIdx) => ({
           optionIndex: oIdx,
-          optionLetter: letter,
-          optionText: q.options[oIdx] || "",
+          optionLetter: getMcOptionLetter(oIdx),
+          optionText: optText || "",
           isCorrect: oIdx === q.correctIndex,
           count: 0,
           percentage: 0,
@@ -2899,7 +2939,7 @@ export function buildQuizQuestionAnalytics(params: {
             // Answer text modified after submit, but recorded as correct
             const ref = toRespRef(sub, {
               pickedAnswer: matched.answerItem.userAnswer,
-              pickedLetter: MC_OPTION_LETTERS[q.correctIndex] || "A",
+              pickedLetter: getMcOptionLetter(q.correctIndex),
             });
             const fallbackStat = optionStats[q.correctIndex];
             if (fallbackStat) {
@@ -2990,7 +3030,7 @@ export function buildQuizQuestionAnalytics(params: {
         questionText: q.question,
         weight: q.weight,
         correctIndex: q.correctIndex,
-        correctLetter: MC_OPTION_LETTERS[q.correctIndex] || "A",
+        correctLetter: getMcOptionLetter(q.correctIndex),
         correctText: q.options[q.correctIndex] || "",
         totalResponses,
         answeredCount,
@@ -3413,7 +3453,7 @@ export interface QuizReportMatrixResult {
 }
 
 /**
- * Builds a Quizizz / Wayground-style Participant × Question matrix grid and leaderboard
+ * Builds a Participant × Question matrix grid and leaderboard
  * reusing roster & per-item matching helpers across all 5 evaluation categories.
  */
 export function buildQuizParticipantQuestionMatrix(params: {
@@ -3457,7 +3497,7 @@ export function buildQuizParticipantQuestionMatrix(params: {
   const matchItemToPkg = (item: { quizPackageId?: string; moduleId: number }) =>
     item.quizPackageId
       ? item.quizPackageId === pkg.id
-      : targetModIds.includes(item.moduleId) || item.moduleId === pkg.moduleId;
+      : item.moduleId > 0 && (targetModIds.includes(item.moduleId) || item.moduleId === pkg.moduleId);
 
   const kkm = pkg.passingGrade || 75;
 
@@ -3469,7 +3509,7 @@ export function buildQuizParticipantQuestionMatrix(params: {
   const pkgGame =
     pkg.category === "Games"
       ? sopGames.find(matchItemToPkg) ||
-        sopGames.find((g) => targetModIds.includes(g.moduleId)) ||
+        sopGames.find((g) => !g.quizPackageId && g.moduleId > 0 && targetModIds.includes(g.moduleId)) ||
         null
       : null;
   const pkgEssays =
@@ -3525,7 +3565,7 @@ export function buildQuizParticipantQuestionMatrix(params: {
           }
           const letter =
             matched.selectedOptionIndex !== null
-              ? MC_OPTION_LETTERS[matched.selectedOptionIndex] || "?"
+              ? getMcOptionLetter(matched.selectedOptionIndex)
               : "?";
           const isOk = matched.answerItem.isCorrect;
           return {
@@ -3747,7 +3787,7 @@ export function buildQuizParticipantQuestionMatrix(params: {
         rowKey: `sub-${sub.id}`,
         participantName: sub.participantName,
         unit: sub.participantUnit || "Peserta",
-        moduleCode: mod?.moduleCode || `MOD-${sub.moduleId}`,
+        moduleCode: mod?.moduleCode || (sub.moduleId > 0 ? `MOD-${sub.moduleId}` : "MANDIRI"),
         enrollmentId: sub.enrollmentId,
         submission: sub,
         status: isPending ? "pending" : isPassed ? "passed" : "remedial",
@@ -3891,7 +3931,7 @@ function escapeCsvCell(val: unknown): string {
   return str;
 }
 
-/** Generates a UTF-8 BOM CSV spreadsheet matching Quizizz / Wayground report exports. */
+/** Generates a UTF-8 BOM CSV spreadsheet for detailed quiz report exports. */
 export function formatQuizReportCsv(params: {
   pkg: ModuleQuizPackage;
   report: QuizQuestionAnalyticsReport;
@@ -3901,7 +3941,7 @@ export function formatQuizReportCsv(params: {
   const lines: string[] = [];
 
   // Section 1: Summary Header
-  lines.push(["LAPORAN DETAIL QUIZ (FORMAT WAYGROUND / QUIZIZZ)"].map(escapeCsvCell).join(","));
+  lines.push(["LAPORAN DETAIL & ANALITIK QUIZ"].map(escapeCsvCell).join(","));
   lines.push(["Judul Paket", pkg.title].map(escapeCsvCell).join(","));
   lines.push(["Kategori", pkg.category].map(escapeCsvCell).join(","));
   lines.push(["KKM (%)", pkg.passingGrade].map(escapeCsvCell).join(","));

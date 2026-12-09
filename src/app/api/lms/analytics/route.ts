@@ -23,7 +23,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const actor = resolveAuthenticatedUserFromRequest(request);
+    const actor = await resolveAuthenticatedUserFromRequest(request);
     const roleScope = actor && actor.role !== "trainee" ? "staff" : "public";
     const cacheKey = `analytics:overview:${roleScope}`;
     const ifNoneMatch = request.headers.get("if-none-match");
@@ -42,7 +42,7 @@ export async function GET(request: Request) {
       });
     }
 
-    const snapshot = getFullServerSnapshot();
+    const snapshot = await getFullServerSnapshot();
     const metrics = computeAnalyticsMetrics({
       enrollments: snapshot.enrollments,
       schedules: snapshot.schedules,
@@ -73,7 +73,7 @@ export async function GET(request: Request) {
         standardHours: m.standardHours,
         totalMaterials: snapshot.materials.filter((mat) => mat.moduleId === m.id).length,
       })),
-      source: "server_sqlite",
+      source: "supabase",
     };
 
     const { etag } = serverCache.set(cacheKey, payload, 10_000);

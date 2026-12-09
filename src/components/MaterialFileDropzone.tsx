@@ -69,6 +69,21 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
   const [lastUploaded, setLastUploaded] = useState<UploadedMaterialFileInfo | null>(null);
 
   const isVideoMode = mode === "material" && contentType === "Video";
+  const isMeetingMode = mode === "material" && contentType === "Virtual Meeting";
+
+  if (isMeetingMode) {
+    return (
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 flex items-start gap-2.5 text-[11px] text-emerald-900">
+        <Video className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+        <div>
+          <div className="font-bold">Mode Sesi Virtual Meeting Aktif</div>
+          <p className="text-emerald-800/90 mt-0.5 leading-relaxed">
+            Pilih ruang dari daftar <strong>Virtual Meeting Room</strong> atau masukkan tautan/kode room (contoh: <code className="bg-white/80 px-1 rounded">/meetings/MV-XXXX-XXXX</code>). Peserta dapat langsung bergabung ke sesi live dari halaman materi.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (isVideoMode) {
     return (

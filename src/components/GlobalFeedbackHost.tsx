@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertOctagon,
   AlertTriangle,
@@ -16,6 +15,8 @@ import {
 } from "lucide-react";
 import { FeedbackSeverity, useFeedback } from "@/context/FeedbackContext";
 import { useLMS } from "@/context/LMSContext";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateIdToEn } from "@/lib/i18n-dictionary";
 
 const SEVERITY_META: Record<
   FeedbackSeverity,
@@ -109,6 +110,21 @@ export function GlobalFeedbackHost() {
     markAllNotificationsRead,
     clearNotifications,
   } = useFeedback();
+  const { language, tr } = useLanguage();
+  const trAuto = (text: string) => (language === "en" ? translateIdToEn(text) : text);
+
+  const severityLabel = (severity: FeedbackSeverity): string => {
+    switch (severity) {
+      case "success":
+        return tr("Sukses", "Success");
+      case "warning":
+        return tr("Peringatan", "Warning");
+      case "system":
+        return tr("Sistem", "System");
+      default:
+        return SEVERITY_META[severity].label;
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -132,77 +148,61 @@ export function GlobalFeedbackHost() {
         aria-atomic="false"
         className="lms-feedback-toasts fixed top-4 right-4 z-[140] flex flex-col gap-2.5 w-[calc(100vw-2rem)] max-w-sm pointer-events-none"
       >
-        <AnimatePresence initial={false}>
-          {toasts.map((toast) => {
-            const meta = SEVERITY_META[toast.type];
-            const Icon = meta.Icon;
-            return (
-              <motion.div
-                key={toast.id}
-                layout
-                initial={{ opacity: 0, x: 24, scale: 0.98 }}
-                animate={{ opacity: 1, x: 0, scale: 1 }}
-                exit={{ opacity: 0, x: 24, scale: 0.98 }}
-                transition={{ duration: 0.18 }}
-                className="pointer-events-auto relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur-md shadow-lg"
-                role="status"
-              >
-                <div className={`h-1 w-full ${meta.accent}`} />
-                <div className="p-3.5 flex items-start gap-3">
-                  <div className={`mt-0.5 p-1.5 rounded-xl border shrink-0 ${meta.badge}`}>
-                    <Icon className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-900 truncate">
-                        {toast.title || meta.label}
-                      </span>
-                      <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">
-                        {toast.createdAt}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-slate-600 leading-relaxed break-words">
-                      {toast.message}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => dismissToast(toast.id)}
-                    aria-label="Tutup notifikasi"
-                    className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+        {toasts.map((toast) => {
+          const meta = SEVERITY_META[toast.type];
+          const Icon = meta.Icon;
+          return (
+            <div
+              key={toast.id}
+              className="lms-page-enter pointer-events-auto relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg"
+              role="status"
+            >
+              <div className={`h-1 w-full ${meta.accent}`} />
+              <div className="p-3.5 flex items-start gap-3">
+                <div className={`mt-0.5 p-1.5 rounded-xl border shrink-0 ${meta.badge}`}>
+                  <Icon className="w-4 h-4" />
                 </div>
-              </motion.div>
-            );
-          })}
-        </AnimatePresence>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-900 truncate">
+                      {toast.title ? trAuto(toast.title) : severityLabel(toast.type)}
+                    </span>
+                    <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">
+                      {toast.createdAt}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600 leading-relaxed break-words">
+                    {trAuto(toast.message)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => dismissToast(toast.id)}
+                  aria-label={tr("Tutup notifikasi", "Close notification")}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       {/* 2. Accessible Minimalist Confirmation Dialog */}
-      <AnimatePresence>
-        {activeConfirm && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
-            className="fixed inset-0 z-[150] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4"
-            onClick={() => resolveConfirm(false)}
+      {activeConfirm && (
+        <div
+          className="fixed inset-0 z-[150] bg-slate-900/45 flex items-center justify-center p-4"
+          onClick={() => resolveConfirm(false)}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="lms-confirm-title"
+            aria-describedby="lms-confirm-desc"
+            onClick={(e) => e.stopPropagation()}
+            className="lms-page-enter w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
           >
-            <motion.div
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby="lms-confirm-title"
-              aria-describedby="lms-confirm-desc"
-              initial={{ opacity: 0, y: 12, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.98 }}
-              transition={{ duration: 0.18 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
-            >
               <div className="p-6">
                 <div className="flex items-start gap-3.5">
                   <div
@@ -218,13 +218,13 @@ export function GlobalFeedbackHost() {
                   </div>
                   <div>
                     <p className="text-xs font-medium text-slate-500">
-                      Konfirmasi Tindakan
+                      {tr("Konfirmasi Tindakan", "Confirm Action")}
                     </p>
                     <h3
                       id="lms-confirm-title"
                       className="mt-0.5 text-base font-bold text-slate-900 leading-snug"
                     >
-                      {activeConfirm.options.title}
+                      {trAuto(activeConfirm.options.title)}
                     </h3>
                   </div>
                 </div>
@@ -233,14 +233,14 @@ export function GlobalFeedbackHost() {
                   id="lms-confirm-desc"
                   className="mt-4 text-sm text-slate-600 leading-relaxed"
                 >
-                  {activeConfirm.options.message}
+                  {trAuto(activeConfirm.options.message)}
                 </p>
 
                 {activeConfirm.options.detailLines &&
                   activeConfirm.options.detailLines.length > 0 && (
                     <ul className="mt-3 p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1 text-xs text-slate-700">
                       {activeConfirm.options.detailLines.map((line, idx) => (
-                        <li key={idx}>• {line}</li>
+                        <li key={idx}>• {trAuto(line)}</li>
                       ))}
                     </ul>
                   )}
@@ -251,7 +251,9 @@ export function GlobalFeedbackHost() {
                     onClick={() => resolveConfirm(false)}
                     className="px-4 py-2 text-xs font-medium rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
                   >
-                    {activeConfirm.options.cancelLabel || "Batal"}
+                    {activeConfirm.options.cancelLabel
+                      ? trAuto(activeConfirm.options.cancelLabel)
+                      : tr("Batal", "Cancel")}
                   </button>
                   <button
                     type="button"
@@ -265,34 +267,27 @@ export function GlobalFeedbackHost() {
                         : "bg-blue-600 hover:bg-blue-700"
                     }`}
                   >
-                    {activeConfirm.options.confirmLabel || "Konfirmasi"}
+                    {activeConfirm.options.confirmLabel
+                      ? trAuto(activeConfirm.options.confirmLabel)
+                      : tr("Konfirmasi", "Confirm")}
                   </button>
                 </div>
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            </div>
+        </div>
+      )}
 
       {/* 3. Minimalist Slide-Over Notification Drawer */}
-      <AnimatePresence>
-        {isDrawerOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[145] bg-slate-900/35 backdrop-blur-xs flex justify-end"
-            onClick={() => setDrawerOpen(false)}
+      {isDrawerOpen && (
+        <div
+          className="fixed inset-0 z-[145] bg-slate-900/40 flex justify-end"
+          onClick={() => setDrawerOpen(false)}
+        >
+          <aside
+            aria-label={tr("Pusat Notifikasi LMS", "LMS Notification Center")}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md h-full bg-slate-50 border-l border-slate-200 flex flex-col shadow-2xl"
           >
-            <motion.aside
-              aria-label="Pusat Notifikasi LMS"
-              initial={{ x: "100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "100%" }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md h-full bg-slate-50 border-l border-slate-200 flex flex-col shadow-2xl"
-            >
               <div className="p-4 sm:p-5 bg-white border-b border-slate-200 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200/70 text-blue-600 flex items-center justify-center">
@@ -300,17 +295,20 @@ export function GlobalFeedbackHost() {
                   </div>
                   <div>
                     <h2 className="text-sm font-bold text-slate-900">
-                      Notifikasi &amp; Aktivitas
+                      {tr("Notifikasi & Aktivitas", "Notifications & Activity")}
                     </h2>
                     <p className="text-xs text-slate-500">
-                      {unreadCount} belum dibaca · {notifications.length} log sesi
+                      {tr(
+                        `${unreadCount} belum dibaca · ${notifications.length} log sesi`,
+                        `${unreadCount} unread · ${notifications.length} session logs`
+                      )}
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(false)}
-                  aria-label="Tutup panel notifikasi"
+                  aria-label={tr("Tutup panel notifikasi", "Close notifications panel")}
                   className="p-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
                 >
                   <X className="w-4 h-4" />
@@ -325,7 +323,7 @@ export function GlobalFeedbackHost() {
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 hover:text-blue-700 disabled:opacity-40"
                 >
                   <CheckCheck className="w-3.5 h-3.5" />
-                  Tandai Semua Dibaca
+                  {tr("Tandai Semua Dibaca", "Mark All Read")}
                 </button>
                 <button
                   type="button"
@@ -334,7 +332,7 @@ export function GlobalFeedbackHost() {
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-600 hover:text-rose-700 disabled:opacity-40"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  Bersihkan Log
+                  {tr("Bersihkan Log", "Clear Logs")}
                 </button>
               </div>
 
@@ -343,10 +341,13 @@ export function GlobalFeedbackHost() {
                   <div className="p-8 rounded-2xl border border-dashed border-slate-300 bg-white text-center">
                     <Bell className="w-6 h-6 mx-auto text-slate-400 mb-2" />
                     <p className="text-xs font-semibold text-slate-900">
-                      Belum ada aktivitas tercatat
+                      {tr("Belum ada aktivitas tercatat", "No recorded activity yet")}
                     </p>
                     <p className="mt-1 text-xs text-slate-500">
-                      Semua status perubahan data dan log sistem akan tampil di sini.
+                      {tr(
+                        "Semua status perubahan data dan log sistem akan tampil di sini.",
+                        "All data update statuses and system logs will appear here."
+                      )}
                     </p>
                   </div>
                 ) : (
@@ -371,22 +372,22 @@ export function GlobalFeedbackHost() {
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-semibold text-slate-900 truncate">
-                                {item.title}
+                                {trAuto(item.title)}
                               </span>
                               <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">
                                 {item.createdAt}
                               </span>
                             </div>
                             <p className="mt-1 text-xs text-slate-600 leading-snug">
-                              {item.message}
+                              {trAuto(item.message)}
                             </p>
                             <div className="mt-2 flex items-center gap-2">
                               <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-                                {item.category}
+                                {trAuto(item.category)}
                               </span>
                               {!item.read && (
                                 <span className="text-[10px] font-semibold text-blue-600">
-                                  • Baru
+                                  {tr("• Baru", "• New")}
                                 </span>
                               )}
                             </div>
@@ -397,10 +398,9 @@ export function GlobalFeedbackHost() {
                   })
                 )}
               </div>
-            </motion.aside>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </aside>
+        </div>
+      )}
     </>
   );
 }

@@ -11,6 +11,9 @@ interface RepositoryModalFormProps {
   subtitle?: string;
   onSubmit: (e: React.FormEvent) => void;
   submitLabel?: string;
+  submitDisabled?: boolean;
+  submitVariant?: "primary" | "danger";
+  maxWidthClass?: string;
   isDirty?: boolean;
   usageWarning?: string;
   validationError?: string | null;
@@ -24,6 +27,9 @@ export const RepositoryModalForm: React.FC<RepositoryModalFormProps> = ({
   subtitle,
   onSubmit,
   submitLabel = "Simpan Data",
+  submitDisabled = false,
+  submitVariant = "primary",
+  maxWidthClass = "max-w-2xl",
   isDirty = false,
   usageWarning,
   validationError,
@@ -57,7 +63,7 @@ export const RepositoryModalForm: React.FC<RepositoryModalFormProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        className={`w-full ${maxWidthClass} bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3 bg-slate-50/70">
@@ -104,7 +110,12 @@ export const RepositoryModalForm: React.FC<RepositoryModalFormProps> = ({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs transition"
+              disabled={submitDisabled}
+              className={`px-5 py-2 rounded-xl text-white font-semibold shadow-xs transition disabled:opacity-50 disabled:cursor-not-allowed ${
+                submitVariant === "danger"
+                  ? "bg-rose-600 hover:bg-rose-700"
+                  : "bg-blue-600 hover:bg-blue-700"
+              }`}
             >
               {submitLabel}
             </button>

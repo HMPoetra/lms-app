@@ -6,6 +6,11 @@ import {
 } from "@/lib/lms-rbac";
 import { ALLOWED_USER_ROLES } from "@/lib/lms-validation";
 import { UserRole } from "@/lib/lms-types";
+import {
+  isPublicGuestMeetingApi,
+  isPublicGuestMeetingPage,
+  isPublicGuestQuizPage,
+} from "@/lib/public-routes";
 
 const PUBLIC_PATHS = new Set(["/", "/login"]);
 const PUBLIC_API_PREFIXES = [
@@ -13,6 +18,7 @@ const PUBLIC_API_PREFIXES = [
   "/api/auth/",
   "/api/certificates/verify",
   "/api/lms/analytics",
+  "/api/quiz/public",
 ];
 const PROTECTED_WORKSPACE_PREFIXES = [
   "/dashboard",
@@ -20,9 +26,12 @@ const PROTECTED_WORKSPACE_PREFIXES = [
   "/modules",
   "/quiz",
   "/schedule",
+  "/meetings",
+  "/library",
   "/users-data",
   "/settings",
   "/trainee-portal",
+  "/profile",
   "/print",
 ];
 
@@ -124,7 +133,10 @@ export async function middleware(request: NextRequest) {
     pathname === "/favicon.ico" ||
     pathname === "/logo.png" ||
     PUBLIC_PATHS.has(pathname) ||
-    PUBLIC_API_PREFIXES.some((prefix) => pathname.startsWith(prefix))
+    isPublicGuestQuizPage(pathname) ||
+    isPublicGuestMeetingPage(pathname) ||
+    PUBLIC_API_PREFIXES.some((prefix) => pathname.startsWith(prefix)) ||
+    isPublicGuestMeetingApi(pathname, request.method)
   ) {
     return NextResponse.next();
   }
@@ -135,7 +147,11 @@ export async function middleware(request: NextRequest) {
     "";
   const session = await verifySessionEdge(token);
 
-  if (pathname.startsWith("/api/lms/")) {
+  if (
+    pathname.startsWith("/api/lms/") ||
+    pathname.startsWith("/api/meetings") ||
+    pathname.startsWith("/api/quiz/live")
+  ) {
     if (!session) {
       return NextResponse.json(
         { ok: false, error: "Sesi autentikasi wajib untuk mengakses API LMS." },
@@ -147,7 +163,7 @@ export async function middleware(request: NextRequest) {
       !hasPermission(session.role, "view_repository")
     ) {
       return NextResponse.json(
-        { ok: false, error: "Hanya Admin & Kepala Admin yang diizinkan mengakses Repository Data LMS." },
+        { ok: false, error: "Hanya Admin & Kepala Admin yang diizinkan mengakses Pusat Data LMS." },
         { status: 403 }
       );
     }
@@ -165,7 +181,8 @@ export async function middleware(request: NextRequest) {
 
   if (!session) {
     const loginUrl = new URL("/login", originBase);
-    loginUrl.searchParams.set("next", pathname);
+    const nextPath = `${pathname}${request.nextUrl.search || ""}`;
+    loginUrl.searchParams.set("next", nextPath);
     return NextResponse.redirect(loginUrl);
   }
 

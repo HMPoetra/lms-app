@@ -17,15 +17,20 @@ export type LMSPermission =
   | "approve_report"
   | "delete_approved_report"
   | "manage_master_data"
+  | "delete_master_data"
   | "manage_training_programs"
   | "manage_users"
   | "manage_kepala_admin_users"
   | "view_audit_logs"
-  | "reset_demo_data"
   | "access_trainee_portal"
   | "preview_trainee_portal"
   | "submit_assessment_as_trainee"
-  | "manage_certificates";
+  | "manage_certificates"
+  | "access_virtual_meeting"
+  | "create_virtual_meeting"
+  | "moderate_virtual_meeting"
+  | "access_library"
+  | "manage_library";
 
 export const ROLE_PERMISSIONS: Record<UserRole, LMSPermission[]> = {
   kepala_admin: [
@@ -45,16 +50,22 @@ export const ROLE_PERMISSIONS: Record<UserRole, LMSPermission[]> = {
     "approve_report",
     "delete_approved_report",
     "manage_master_data",
+    "delete_master_data",
     "manage_training_programs",
     "manage_users",
     "manage_kepala_admin_users",
     "view_audit_logs",
-    "reset_demo_data",
     "access_trainee_portal",
     "preview_trainee_portal",
     "manage_certificates",
+    "access_virtual_meeting",
+    "create_virtual_meeting",
+    "moderate_virtual_meeting",
+    "access_library",
+    "manage_library",
   ],
   admin: [
+    "view_dashboard",
     "view_repository",
     "manage_schedule",
     "mark_attendance",
@@ -66,6 +77,11 @@ export const ROLE_PERMISSIONS: Record<UserRole, LMSPermission[]> = {
     "manage_users",
     "view_audit_logs",
     "manage_certificates",
+    "access_virtual_meeting",
+    "create_virtual_meeting",
+    "moderate_virtual_meeting",
+    "access_library",
+    "manage_library",
   ],
   trainer: [
     "manage_module",
@@ -78,8 +94,18 @@ export const ROLE_PERMISSIONS: Record<UserRole, LMSPermission[]> = {
     "manage_enrollments",
     "simulate_transcript",
     "manage_reports",
+    "access_virtual_meeting",
+    "create_virtual_meeting",
+    "moderate_virtual_meeting",
+    "access_library",
+    "manage_library",
   ],
-  trainee: ["access_trainee_portal", "submit_assessment_as_trainee"],
+  trainee: [
+    "access_trainee_portal",
+    "submit_assessment_as_trainee",
+    "access_virtual_meeting",
+    "access_library",
+  ],
 };
 
 export function hasPermission(
@@ -96,26 +122,33 @@ export const ROLE_ROUTE_PERMISSIONS: Record<UserRole, string[]> = {
     "/repository",
     "/repository/users",
     "/schedule",
+    "/meetings",
+    "/library",
     "/modules",
     "/quiz",
     "/users-data",
     "/settings",
     "/trainee-portal",
+    "/profile",
   ],
   admin: [
+    "/dashboard",
     "/repository",
     "/repository/users",
     "/users-data",
     "/schedule",
+    "/meetings",
+    "/library",
     "/settings",
+    "/profile",
   ],
-  trainer: ["/modules", "/quiz", "/schedule", "/users-data"],
-  trainee: ["/trainee-portal"],
+  trainer: ["/modules", "/quiz", "/schedule", "/meetings", "/library", "/users-data", "/profile"],
+  trainee: ["/trainee-portal", "/library", "/meetings", "/profile"],
 };
 
 export const ROLE_DEFAULT_ROUTES: Record<UserRole, string> = {
   kepala_admin: "/dashboard",
-  admin: "/users-data",
+  admin: "/dashboard",
   trainer: "/modules",
   trainee: "/trainee-portal",
 };
@@ -128,15 +161,15 @@ export const ROLE_METADATA: Record<
     label: "Kepala Admin",
     badgeClass: "bg-purple-600 text-white border-purple-400",
     summary:
-      "Verifikasi Modul, Preview Trainee, Konfigurasi Global & Reset Demo",
+      "Verifikasi Modul, Preview Trainee, Konfigurasi Global & Pusat Data",
     defaultRoute: "/dashboard",
   },
   admin: {
     label: "Admin Operasional",
     badgeClass: "bg-blue-600 text-white border-blue-400",
     summary:
-      "CRUD Data Peserta & Trainer (15 Kolom), Jadwal Pelatihan, Master Select Box & Log Audit",
-    defaultRoute: "/users-data",
+      "Beranda Analitik Training, CRUD Data Peserta & Trainer (15 Kolom), Jadwal Pelatihan, Master Select Box & Log Audit",
+    defaultRoute: "/dashboard",
   },
   trainer: {
     label: "Trainer / Instruktur",

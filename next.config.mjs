@@ -9,21 +9,22 @@ export default function nextConfig(phase) {
     distDir: isDev ? ".next-dev" : ".next",
     reactStrictMode: true,
     poweredByHeader: false,
-    serverExternalPackages: ["node:sqlite"],
+    compress: true,
+    experimental: {
+      optimizePackageImports: ["lucide-react", "recharts"],
+    },
     async headers() {
       const scriptSrc = isDev
         ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
         : "script-src 'self' 'unsafe-inline'";
-      const connectSrc = isDev
-        ? "connect-src 'self' ws: wss:"
-        : "connect-src 'self'";
+      const connectSrc = "connect-src 'self' ws: wss: https:";
       const csp = [
         "default-src 'self'",
         scriptSrc,
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: blob: https:",
         "font-src 'self' data:",
-        "media-src 'self' blob: https:",
+        "media-src 'self' blob: data: https:",
         "frame-src 'self' blob: https:",
         connectSrc,
         "object-src 'self' blob:",
@@ -40,7 +41,7 @@ export default function nextConfig(phase) {
             { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
             {
               key: "Permissions-Policy",
-              value: "camera=(), microphone=(), geolocation=()",
+              value: "camera=(self), microphone=(self), display-capture=(self), geolocation=()",
             },
             {
               key: "Strict-Transport-Security",
@@ -51,14 +52,8 @@ export default function nextConfig(phase) {
         },
       ];
     },
-    webpack: (config, { isServer }) => {
+    webpack: (config) => {
       config.resolve.alias["@"] = path.resolve(process.cwd(), "src");
-      if (isServer) {
-        config.externals = config.externals || [];
-        if (Array.isArray(config.externals)) {
-          config.externals.push({ "node:sqlite": "commonjs node:sqlite" });
-        }
-      }
       return config;
     },
   };

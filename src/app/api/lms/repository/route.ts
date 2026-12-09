@@ -15,24 +15,24 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  let actor: ReturnType<typeof resolveAuthenticatedUserFromRequest>;
+  let actor: Awaited<ReturnType<typeof resolveAuthenticatedUserFromRequest>>;
   try {
-    actor = resolveAuthenticatedUserFromRequest(request);
+    actor = await resolveAuthenticatedUserFromRequest(request);
   } catch {
     return NextResponse.json(
-      { ok: false, error: "Gagal memverifikasi sesi Repository API." },
+      { ok: false, error: "Gagal memverifikasi sesi API Pusat Data." },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
   if (!actor) {
     return NextResponse.json(
-      { ok: false, error: "Sesi login wajib untuk mengakses Repository API." },
+      { ok: false, error: "Sesi login wajib untuk mengakses API Pusat Data." },
       { status: 401, headers: { "Cache-Control": "no-store" } }
     );
   }
   if (!hasPermission(actor.role, "view_repository")) {
     return NextResponse.json(
-      { ok: false, error: "Peran Anda tidak diizinkan mengakses Repository Data LMS." },
+      { ok: false, error: "Peran Anda tidak diizinkan mengakses Pusat Data LMS." },
       { status: 403, headers: { "Cache-Control": "no-store" } }
     );
   }
@@ -51,7 +51,7 @@ export async function GET(request: Request) {
     : 20;
 
   try {
-    const scopedState = getScopedStateForUser(actor);
+    const scopedState = await getScopedStateForUser(actor);
     const safeSnap = scopedState.snapshot;
 
     const metrics = computeRepositoryMetrics(safeSnap, actor.role);
@@ -73,13 +73,13 @@ export async function GET(request: Request) {
           currentPage: paged.currentPage,
           pageSize,
         },
-        source: "server_sqlite",
+        source: "supabase",
       },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch {
     return NextResponse.json(
-      { ok: false, error: "Gagal memuat indeks repository LMS dari database." },
+      { ok: false, error: "Gagal memuat indeks Pusat Data LMS dari database." },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }

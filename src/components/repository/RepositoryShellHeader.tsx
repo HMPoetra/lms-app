@@ -53,14 +53,14 @@ export const RepositoryShellHeader: React.FC<RepositoryShellHeaderProps> = ({
   return (
     <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-6 space-y-4">
       {/* Breadcrumbs */}
-      <nav aria-label="Breadcrumb Repository" className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-slate-500">
+      <nav aria-label="Breadcrumb Pusat Data" className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-slate-500">
         <Link
           href="/repository"
           onClick={() => dispatchNavigationStart("/repository")}
           className="inline-flex items-center gap-1 text-slate-600 hover:text-blue-600 transition"
         >
           <Database className="w-3 h-3" />
-          <span>Repository Data</span>
+          <span>Pusat Data</span>
         </Link>
         {breadcrumbs.map((bc, idx) => (
           <React.Fragment key={`${bc.label}-${idx}`}>

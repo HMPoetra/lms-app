@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    const actor = resolveAuthenticatedUserFromRequest(request);
+    const actor = await resolveAuthenticatedUserFromRequest(request);
     if (!actor) {
       return NextResponse.json(
         { ok: false, error: "Autentikasi diperlukan untuk memuat data LMS." },
@@ -16,7 +16,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const state = getScopedStateForUser(actor);
+    const state = await getScopedStateForUser(actor);
     return NextResponse.json(
       {
         ok: true,

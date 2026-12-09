@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import "@fortawesome/fontawesome-svg-core/styles.css";
-import { config } from "@fortawesome/fontawesome-svg-core";
-config.autoAddCss = false;
 
 import { LMSProvider } from "@/context/LMSContext";
 import { FeedbackProvider } from "@/context/FeedbackContext";
+import { LanguageProvider } from "@/context/LanguageContext";
 import { GlobalFeedbackHost, LMSFeedbackBridge } from "@/components/GlobalFeedbackHost";
 import { MotionProvider } from "@/components/motion/MotionPrimitives";
 import { AppShell } from "@/components/AppShell";
@@ -31,14 +29,16 @@ export default function RootLayout({
     <html lang="id" suppressHydrationWarning>
       <body suppressHydrationWarning>
         <MotionProvider>
-          <FeedbackProvider>
-            <LMSProvider>
-              <LMSFeedbackBridge />
-              <NavigationProgressOverlay />
-              <GlobalFeedbackHost />
-              <AppShell>{children}</AppShell>
-            </LMSProvider>
-          </FeedbackProvider>
+          <LanguageProvider>
+            <FeedbackProvider>
+              <LMSProvider>
+                <LMSFeedbackBridge />
+                <NavigationProgressOverlay />
+                <GlobalFeedbackHost />
+                <AppShell>{children}</AppShell>
+              </LMSProvider>
+            </FeedbackProvider>
+          </LanguageProvider>
         </MotionProvider>
       </body>
     </html>

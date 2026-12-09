@@ -104,9 +104,9 @@ export async function POST(request: Request) {
     }
   }
 
-  let actor: ReturnType<typeof resolveAuthenticatedUserFromRequest>;
+  let actor: Awaited<ReturnType<typeof resolveAuthenticatedUserFromRequest>>;
   try {
-    actor = resolveAuthenticatedUserFromRequest(request);
+    actor = await resolveAuthenticatedUserFromRequest(request);
   } catch {
     return NextResponse.json(
       { ok: false, error: "Gagal memverifikasi sesi login di server." },
@@ -124,6 +124,7 @@ export async function POST(request: Request) {
     hasPermission(actor.role, "manage_module") ||
     hasPermission(actor.role, "manage_quiz") ||
     hasPermission(actor.role, "manage_reports") ||
+    hasPermission(actor.role, "manage_library") ||
     hasPermission(actor.role, "submit_assessment_as_trainee");
 
   if (!canUpload) {

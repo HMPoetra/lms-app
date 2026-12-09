@@ -84,7 +84,10 @@ export function syncCategoriesAndWeightsInSnapshot(
   actor: Pick<UserAccount, "id" | "fullName" | "role">,
   options?: { auditReason?: string }
 ): LMSStoreSnapshot {
-  const uniqueIds = Array.from(new Set(moduleIds));
+  const uniqueIds = Array.from(new Set(moduleIds)).filter(
+    (id) => Number.isInteger(id) && id > 0 && snap.modules.some((m) => m.id === id)
+  );
+  if (uniqueIds.length === 0) return snap;
   const nextEnabled = { ...snap.moduleEnabledCategories };
   const nextWeights = { ...snap.moduleWeights };
   const nextModes = { ...snap.moduleWeightModes };
@@ -291,6 +294,7 @@ export function reconcileModuleEnrollmentsInSnapshot(params: {
 }): LMSStoreSnapshot {
   const { snap, moduleId, actor, allocateCertSeq, grandfatherCompleted = false } =
     params;
+  if (!Number.isInteger(moduleId) || moduleId <= 0) return snap;
   let nextAudit = snap.auditLogs;
   const nextEnrollments = snap.enrollments.map((enr) => {
     if (enr.moduleId !== moduleId) return enr;
@@ -372,6 +376,7 @@ export function buildScopedSnapshotForSession(
     return {
       ...fullSnap,
       users: cleanUsers,
+      auditLogs: fullSnap.auditLogs.slice(0, 120),
     };
   }
 

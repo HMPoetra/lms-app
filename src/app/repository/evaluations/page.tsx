@@ -328,7 +328,7 @@ export default function RepositoryEvaluationsPage() {
           Akses Bank Soal &amp; Evaluasi Dibatasi
         </h2>
         <p className="text-xs text-slate-500">
-          Hanya Trainer, Admin, atau Kepala Admin yang dapat meninjau repository evaluasi.
+          Hanya Trainer, Admin, atau Kepala Admin yang dapat meninjau Pusat Data evaluasi.
         </p>
       </div>
     );

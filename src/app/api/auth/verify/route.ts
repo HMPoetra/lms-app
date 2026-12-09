@@ -100,7 +100,7 @@ export async function POST(request: Request) {
       {
         ok: false,
         error:
-          "Database autentikasi server belum siap atau gagal diakses. Periksa konfigurasi DB & versi Node.js (>=22.5).",
+          "Database autentikasi Supabase belum siap atau gagal diakses. Periksa konfigurasi .env.local & hak akses database.",
       },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
@@ -114,7 +114,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: authRes.error || "Email, kata sandi, atau role akun tidak cocok.",
+        error: authRes.error || "Email atau kata sandi salah.",
       },
       { status: authRes.status }
     );

@@ -51,7 +51,7 @@ const UNLOCK_RULE_META: Record<
   previous_session_completed: {
     label: "Berjenjang (Wajib Lulus Sesi Sebelumnya)",
     badgeClass: "bg-blue-50 text-blue-700 border-blue-200",
-    desc: "Peserta harus menuntaskan sesi sebelumnya sesuai ketentuan Trainer sebelum masuk ke sesi ini.",
+    desc: "Peserta harus menuntaskan sesi sebelumnya sesuai ketentuan Trainer sebelum masuk ke sesi berikutnya.",
   },
   scheduled_release: {
     label: "Rilis Berkala Terjadwal Trainer",
@@ -888,7 +888,7 @@ export const TieredSchoolProgramsSection: React.FC<
                                     emitNotice(
                                       "error",
                                       res.error ||
-                                        "Pastikan modul tertaut sudah berstatus Approved sebelum Publish."
+                                      "Pastikan modul tertaut sudah berstatus Approved sebelum Publish."
                                     );
                                     return;
                                   }
@@ -1778,17 +1778,17 @@ export const TieredSchoolProgramsSection: React.FC<
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setSessionModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
                 >
                   {editingSessionId ? "Simpan Perubahan Sesi" : "Tambahkan Sesi ke Program"}
                 </button>
