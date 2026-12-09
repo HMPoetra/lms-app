@@ -13,9 +13,16 @@ import {
   evaluateSopStepsSubmission,
   formatMcOptionWithLetter,
 } from "./lms-engine";
-import { readFullSnapshotFromDb, withDbTransaction } from "./server-db";
+import {
+  commitSnapshotCache,
+  createCertSeqAllocatorFromSnapshot,
+  readFullSnapshotFromDb,
+  withDbTransaction,
+  writeSnapshotIntoDb,
+} from "./server-db";
 import { getSigningSecret } from "./server-security";
 import { supabaseSelectSingle, supabaseUpsert } from "./supabase-admin";
+import { handleOperationsAction } from "./server-actions-operations";
 import type {
   LiveQuizCheatEvent,
   LiveQuizCheatEventType,
@@ -311,6 +318,8 @@ function buildFreshLiveQuizSession(
     endedAt: null,
     manualEnded: false,
     resetMinSubmissionId: options?.resetMinSubmissionId ?? 0,
+    kickedParticipantKeys: [],
+    kickedSubmissionIds: [],
     participants: [],
     cheatEvents: [],
   };
@@ -325,13 +334,21 @@ function normalizeParticipantLookupKey(name: string, unit: string): string {
 export async function trainerControlLiveQuiz(params: {
   quizPackageId: string;
   actor: UserAccount;
-  action: "open_lobby" | "start" | "end" | "reset_lobby";
+  action:
+    | "open_lobby"
+    | "start"
+    | "end"
+    | "reset_lobby"
+    | "kick_participant"
+    | "delete_participant";
+  participantKey?: string;
+  submissionId?: number;
 }): Promise<
   | { ok: true; session: LiveQuizSessionState }
   | { ok: false; status: number; error: string }
 > {
   return withDbTransaction(async () => {
-    const snap = await readFullSnapshotFromDb();
+    const snap = await readFullSnapshotFromDb({ forceFresh: true });
     const pkg = snap.quizPackages.find((p) => p.id === params.quizPackageId);
     if (!pkg) {
       return { ok: false, status: 404, error: "Paket quiz tidak ditemukan." };
@@ -340,6 +357,117 @@ export async function trainerControlLiveQuiz(params: {
     const metaKey = getLiveQuizMetaKey(pkg.id);
     const current = await readSystemMetaJson<LiveQuizSessionState>(metaKey);
     const now = new Date().toISOString();
+
+    if (
+      params.action === "kick_participant" ||
+      params.action === "delete_participant"
+    ) {
+      if (!current) {
+        return { ok: false, status: 404, error: "Belum ada sesi live quiz berjalan." };
+      }
+      const participantKey = String(params.participantKey || "").trim();
+      if (!participantKey) {
+        return { ok: false, status: 400, error: "Peserta tidak valid." };
+      }
+
+      const targetParticipant = current.participants.find(
+        (p) => p.participantKey === participantKey
+      );
+
+      const keySubMatch = participantKey.match(/^sub_(\d+)$/);
+      let submissionId =
+        params.submissionId && params.submissionId > 0
+          ? Math.floor(params.submissionId)
+          : targetParticipant?.submissionId && targetParticipant.submissionId > 0
+            ? targetParticipant.submissionId
+            : keySubMatch
+              ? Number(keySubMatch[1])
+              : 0;
+
+      const submissionBelongsToQuiz = (s: (typeof snap.assessmentSubmissions)[number]) =>
+        s.quizPackageId === pkg.id ||
+        (!s.quizPackageId &&
+          pkg.moduleId > 0 &&
+          s.moduleId === pkg.moduleId &&
+          s.category === pkg.category);
+
+      if (submissionId > 0) {
+        const sub = snap.assessmentSubmissions.find((s) => s.id === submissionId);
+        if (!sub || !submissionBelongsToQuiz(sub)) {
+          return { ok: false, status: 400, error: "Data peserta tidak valid." };
+        }
+      } else if (targetParticipant) {
+        const normKey = normalizeParticipantLookupKey(
+          targetParticipant.participantName,
+          targetParticipant.participantUnit
+        );
+        const matched = snap.assessmentSubmissions
+          .filter(
+            (s) =>
+              submissionBelongsToQuiz(s) &&
+              s.id > (current.resetMinSubmissionId ?? 0) &&
+              ((s.enrollmentId &&
+                participantKey === `enr_${s.enrollmentId}`) ||
+                normalizeParticipantLookupKey(
+                  s.participantName,
+                  s.participantUnit || "Peserta"
+                ) === normKey)
+          )
+          .sort((a, b) => b.id - a.id)[0];
+        if (matched) submissionId = matched.id;
+      }
+
+      const kickedKeys = Array.from(
+        new Set([...(current.kickedParticipantKeys || []), participantKey])
+      );
+      const kickedSubIds = new Set<number>(current.kickedSubmissionIds || []);
+      if (submissionId > 0) kickedSubIds.add(submissionId);
+
+      if (params.action === "delete_participant" && submissionId > 0) {
+        const certAlloc = createCertSeqAllocatorFromSnapshot(snap);
+        const outcome = handleOperationsAction({
+          action: "DELETE_SUBMISSION",
+          payload: { submissionId },
+          snap,
+          actor: params.actor,
+          allocateCertSeq: certAlloc.next,
+        });
+        if (!outcome) {
+          return {
+            ok: false,
+            status: 400,
+            error: "Gagal menghapus data peserta.",
+          };
+        }
+        if (!outcome.ok) {
+          return {
+            ok: false,
+            status: 400,
+            error: outcome.error || "Gagal menghapus data peserta.",
+          };
+        }
+        const nextSnap = outcome.nextSnap || snap;
+        await writeSnapshotIntoDb(nextSnap, undefined, snap);
+        if (certAlloc.hasAllocated()) {
+          await certAlloc.persist();
+        }
+        commitSnapshotCache(nextSnap);
+      }
+
+      const updated: LiveQuizSessionState = {
+        ...current,
+        kickedParticipantKeys: kickedKeys,
+        kickedSubmissionIds: Array.from(kickedSubIds),
+        participants: current.participants.filter(
+          (p) => p.participantKey !== participantKey
+        ),
+        cheatEvents: current.cheatEvents.filter(
+          (e) => e.participantKey !== participantKey
+        ),
+      };
+      await writeSystemMetaJson(metaKey, updated);
+      return { ok: true, session: updated };
+    }
 
     if (params.action === "reset_lobby") {
       const maxSubmissionId = snap.assessmentSubmissions.reduce(
@@ -460,6 +588,15 @@ export async function joinPublicLiveQuizParticipant(params: {
       session.endedAt = null;
     }
 
+    if ((session.kickedParticipantKeys || []).includes(params.participantKey)) {
+      return {
+        ok: false,
+        status: 403,
+        error:
+          "Anda telah dikeluarkan oleh Trainer dari sesi live quiz ini. Hubungi Trainer untuk informasi lebih lanjut.",
+      };
+    }
+
     const now = new Date().toISOString();
     const existingIdx = session.participants.findIndex(
       (p) => p.participantKey === params.participantKey
@@ -536,6 +673,7 @@ export async function recordLiveQuizHeartbeat(params: {
   liveScore: number | null;
   progressCurrent: number;
   progressTotal: number;
+  kicked?: boolean;
 } | null> {
   return withDbTransaction(async () => {
     const snap = await readFullSnapshotFromDb();
@@ -571,6 +709,16 @@ export async function recordLiveQuizHeartbeat(params: {
       }
       session.status = "active";
       session.endedAt = null;
+    }
+
+    if ((session.kickedParticipantKeys || []).includes(params.participantKey)) {
+      return {
+        status: session.status,
+        liveScore: null,
+        progressCurrent: 0,
+        progressTotal: 0,
+        kicked: true,
+      };
     }
 
     const wCfg = snap.moduleWeightModes[pkg.moduleId] || DEFAULT_MODULE_WEIGHT_CONFIG;
@@ -732,6 +880,9 @@ export async function recordLiveQuizCheatEvent(params: {
       );
     }
     if (session.manualEnded) {
+      return { recorded: false, violationCount: 0 };
+    }
+    if ((session.kickedParticipantKeys || []).includes(params.participantKey)) {
       return { recorded: false, violationCount: 0 };
     }
 
@@ -971,11 +1122,15 @@ export async function getLiveQuizControlRoomData(quizPackageId: string): Promise
 
   // Merge live session participants WITH database assessmentSubmissions for 100% Live Score <-> Live Report sync
   const resetMinSubId = session?.resetMinSubmissionId ?? 0;
+  const kickedKeys = new Set(session?.kickedParticipantKeys || []);
+  const kickedSubIds = new Set(session?.kickedSubmissionIds || []);
   const pkgSubmissions = snap.assessmentSubmissions
     .filter(
       (s) =>
         !s.isExam &&
         s.id > resetMinSubId &&
+        !kickedSubIds.has(s.id) &&
+        !(s.enrollmentId && kickedKeys.has(`enr_${s.enrollmentId}`)) &&
         (s.quizPackageId === pkg.id ||
           (!s.quizPackageId &&
             pkg.moduleId > 0 &&
@@ -986,7 +1141,9 @@ export async function getLiveQuizControlRoomData(quizPackageId: string): Promise
 
   const mergedParticipants: LiveQuizParticipantEntry[] = (
     session?.participants || []
-  ).map((p) => ({ ...p }));
+  )
+    .filter((p) => !kickedKeys.has(p.participantKey))
+    .map((p) => ({ ...p }));
 
   for (const sub of pkgSubmissions) {
     const subAnswers = sub.answers || [];

@@ -90,10 +90,32 @@ export async function POST(
     action !== "open_lobby" &&
     action !== "start" &&
     action !== "end" &&
-    action !== "reset_lobby"
+    action !== "reset_lobby" &&
+    action !== "kick_participant" &&
+    action !== "delete_participant"
   ) {
     return NextResponse.json(
       { ok: false, error: "Aksi live quiz tidak valid." },
+      { status: 400 }
+    );
+  }
+
+  const participantKey =
+    typeof parsed.data.participantKey === "string"
+      ? parsed.data.participantKey.trim()
+      : "";
+  const rawSubmissionId = Number(parsed.data.submissionId);
+  const submissionId =
+    Number.isFinite(rawSubmissionId) && rawSubmissionId > 0
+      ? Math.floor(rawSubmissionId)
+      : undefined;
+
+  if (
+    (action === "kick_participant" || action === "delete_participant") &&
+    !participantKey
+  ) {
+    return NextResponse.json(
+      { ok: false, error: "Peserta tidak valid." },
       { status: 400 }
     );
   }
@@ -105,6 +127,8 @@ export async function POST(
     quizPackageId: decodedId,
     actor,
     action,
+    participantKey: participantKey || undefined,
+    submissionId,
   });
 
   if (!res.ok) {

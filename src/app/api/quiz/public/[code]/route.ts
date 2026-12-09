@@ -23,6 +23,7 @@ import {
   withDbTransaction,
   writeSnapshotIntoDb,
 } from "@/lib/server-db";
+import { resolveAuthenticatedUserFromRequest } from "@/lib/server-lms-service";
 import {
   getClientIpFromHeaders,
   isSameOriginRequest,
@@ -348,7 +349,12 @@ export async function POST(
   const { code } = await context.params;
   const nowStr = formatDateTimeNow();
   const existingGuest = readQuizGuestCookieFromRequest(request);
-  const guestKey = existingGuest?.guestKey || createNewQuizGuestKey();
+  const authUser = existingGuest
+    ? null
+    : await resolveAuthenticatedUserFromRequest(request);
+  const guestKey =
+    existingGuest?.guestKey ||
+    (authUser ? `usr_${authUser.id}` : createNewQuizGuestKey());
 
   const txResult = await withDbTransaction(async () => {
     const snap = await readFullSnapshotFromDb({ forceFresh: true });
@@ -362,6 +368,15 @@ export async function POST(
     }
 
     const attemptLimit = Math.max(0, Math.floor(Number(pkg.attemptLimit || 0)));
+    const liveSession = await readLiveQuizSession(pkg.id);
+    if ((liveSession?.kickedParticipantKeys || []).includes(guestKey)) {
+      return {
+        ok: false as const,
+        status: 403,
+        error:
+          "Anda telah dikeluarkan oleh Trainer dari sesi live quiz ini. Jawaban tidak dapat dikirim.",
+      };
+    }
     if (attemptLimit > 0) {
       const attemptStatus = await getPublicQuizAttemptStatus({
         quizPackageId: pkg.id,

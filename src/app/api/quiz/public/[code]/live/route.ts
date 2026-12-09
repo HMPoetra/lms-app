@@ -75,11 +75,16 @@ export async function GET(
   }
 
   const guest = readQuizGuestCookieFromRequest(request);
+  const authUser = guest ? null : await resolveAuthenticatedUserFromRequest(request);
   const session = await readLiveQuizSession(pkg.id);
+  const myKey = guest?.guestKey || (authUser ? `usr_${authUser.id}` : "");
   const myParticipant =
-    guest && session
-      ? session.participants.find((p) => p.participantKey === guest.guestKey) || null
+    myKey && session
+      ? session.participants.find((p) => p.participantKey === myKey) || null
       : null;
+  const myKicked =
+    Boolean(myKey) && Boolean(session) &&
+    (session?.kickedParticipantKeys || []).includes(myKey);
 
   return NextResponse.json(
     {
@@ -95,6 +100,7 @@ export async function GET(
               .length,
             myStatus: myParticipant?.status || null,
             myViolationCount: myParticipant?.violationCount || 0,
+            kicked: myKicked,
           }
         : null,
     },
@@ -276,6 +282,10 @@ export async function POST(
         sessionStatus: hb?.status || null,
         progressCurrent: hb?.progressCurrent ?? 0,
         progressTotal: hb?.progressTotal ?? 0,
+        kicked: hb?.kicked === true,
+        error: hb?.kicked
+          ? "Anda telah dikeluarkan oleh Trainer dari sesi live quiz ini."
+          : undefined,
       },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );

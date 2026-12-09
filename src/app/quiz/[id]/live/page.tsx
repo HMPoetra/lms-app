@@ -20,7 +20,9 @@ import {
   RotateCcw,
   ShieldAlert,
   Square,
+  Trash2,
   Trophy,
+  UserMinus,
   Users,
   XCircle,
 } from "lucide-react";
@@ -75,6 +77,7 @@ export default function TrainerLiveQuizRoomPage() {
   const [censorNames, setCensorNames] = useState<boolean>(false);
   const [reviewWrongOnly, setReviewWrongOnly] = useState<boolean>(false);
   const [actionLoading, setActionLoading] = useState<boolean>(false);
+  const [participantActionKey, setParticipantActionKey] = useState<string | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
 
@@ -275,6 +278,67 @@ export default function TrainerLiveQuizRoomPage() {
       }
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const handleParticipantAction = async (
+    participant: LiveQuizLeaderboardEntry,
+    action: "kick_participant" | "delete_participant"
+  ) => {
+    const isDelete = action === "delete_participant";
+    const displayName = participant.participantName || "Peserta";
+    const ok = await confirm({
+      title: isDelete
+        ? "Hapus Data & Keluarkan Peserta?"
+        : "Keluarkan Peserta dari Live Quiz?",
+      message: isDelete
+        ? `${displayName} akan dikeluarkan dari sesi live quiz dan seluruh data hasil pengerjaannya (skor ${participant.effectiveScore ?? 0}) dihapus permanen dari database. Tindakan ini tidak dapat dibatalkan.`
+        : `${displayName} akan dikeluarkan dari sesi live quiz dan tidak dapat melanjutkan pengerjaan maupun bergabung kembali. Data jawaban yang sudah tersimpan tidak dihapus.`,
+      confirmLabel: isDelete ? "Ya, Hapus Data" : "Ya, Keluarkan",
+      variant: "danger",
+    });
+    if (!ok) return;
+
+    setParticipantActionKey(participant.participantKey);
+    try {
+      const res = await fetch(`/api/quiz/live/${encodeURIComponent(quizId)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          participantKey: participant.participantKey,
+          submissionId: participant.submissionId ?? undefined,
+        }),
+      });
+      const data = (await res.json()) as LiveControlResponse;
+      if (!res.ok || !data.ok) {
+        notify({
+          type: "error",
+          title: isDelete ? "Gagal Menghapus Data Peserta" : "Gagal Mengeluarkan Peserta",
+          message: data.error || "Terjadi kesalahan.",
+          category: "Quiz Live",
+        });
+        return;
+      }
+      applyPayload(data);
+      notify({
+        type: "success",
+        title: isDelete ? "Data Peserta Dihapus" : "Peserta Dikeluarkan",
+        message: isDelete
+          ? `${displayName} telah dikeluarkan dan data pengerjaannya dihapus permanen.`
+          : `${displayName} telah dikeluarkan dari sesi live quiz.`,
+        category: "Quiz Live",
+      });
+      void refreshStateFromServer({ silent: true });
+    } catch {
+      notify({
+        type: "error",
+        title: isDelete ? "Gagal Menghapus Data Peserta" : "Gagal Mengeluarkan Peserta",
+        message: "Gagal menghubungi server Live Quiz.",
+        category: "Quiz Live",
+      });
+    } finally {
+      setParticipantActionKey(null);
     }
   };
 
@@ -601,6 +665,7 @@ export default function TrainerLiveQuizRoomPage() {
                     <th className="py-3 px-4 font-bold text-center">Skor Live</th>
                     <th className="py-3 px-4 font-bold text-center">Kecurangan</th>
                     <th className="py-3 px-4 font-bold text-right">Durasi</th>
+                    <th className="py-3 px-4 font-bold text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -690,6 +755,36 @@ export default function TrainerLiveQuizRoomPage() {
                         </td>
                         <td className="py-3 px-4 text-right font-mono text-slate-600">
                           {formatDurationSeconds(p.durationSeconds)}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              disabled={participantActionKey === p.participantKey}
+                              onClick={() => void handleParticipantAction(p, "kick_participant")}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 font-bold text-[11px] hover:bg-rose-100 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                              title="Keluarkan peserta dari sesi live quiz"
+                            >
+                              {participantActionKey === p.participantKey ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <UserMinus className="w-3 h-3" />
+                              )}
+                              Keluarkan
+                            </button>
+                            {p.submissionId ? (
+                              <button
+                                type="button"
+                                disabled={participantActionKey === p.participantKey}
+                                onClick={() => void handleParticipantAction(p, "delete_participant")}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold text-[11px] hover:bg-slate-100 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                                title="Keluarkan peserta dan hapus data pengerjaannya"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                Hapus Data
+                              </button>
+                            ) : null}
+                          </div>
                         </td>
                       </tr>
                     );

@@ -66,6 +66,7 @@ interface PublicLiveSessionSummary {
   finishedCount: number;
   myStatus: "waiting" | "in_progress" | "finished" | null;
   myViolationCount: number;
+  kicked?: boolean;
 }
 
 interface PublicAttemptStatus {
@@ -163,6 +164,7 @@ export default function PublicQuizPlayerPage() {
   const [hasJoinedLive, setHasJoinedLive] = useState(false);
   const [joiningLive, setJoiningLive] = useState(false);
   const [joinLiveError, setJoinLiveError] = useState<string | null>(null);
+  const [kickedNotice, setKickedNotice] = useState<string | null>(null);
 
   // Answers state per category
   const [mcAnswers, setMcAnswers] = useState<Record<number, number>>({});
@@ -376,6 +378,12 @@ export default function PublicQuizPlayerPage() {
         const data = await res.json();
         if (res.ok && data.ok && data.liveSession) {
           setLiveSession(data.liveSession);
+          if (data.liveSession.kicked) {
+            setKickedNotice(
+              "Anda telah dikeluarkan oleh Trainer dari sesi live quiz ini."
+            );
+            return;
+          }
           if (
             data.liveSession.myStatus === "waiting" ||
             data.liveSession.myStatus === "in_progress"
@@ -406,17 +414,17 @@ export default function PublicQuizPlayerPage() {
 
   // Elapsed timer when actively answering
   useEffect(() => {
-    if (!isActivelyWorkingOnQuestions) return;
+    if (!isActivelyWorkingOnQuestions || kickedNotice) return;
     const timer = setInterval(() => {
       setElapsedSeconds((s) => s + 1);
     }, 1000);
     return () => clearInterval(timer);
-  }, [isActivelyWorkingOnQuestions]);
+  }, [isActivelyWorkingOnQuestions, kickedNotice]);
 
   // Live Score Heartbeat (streams answer progress immediately to Trainer Live Score even if participant started first)
   const sendHeartbeat = useCallback(
     async (override?: { mcAnswers?: Record<number, number> }) => {
-      if (!quiz || !canAnswerNow) return;
+      if (!quiz || !canAnswerNow || kickedNotice) return;
       const cleanName = participantName.trim();
       if (cleanName.length < 2) return;
       const latestMc = override?.mcAnswers ?? mcAnswers;
@@ -441,6 +449,13 @@ export default function PublicQuizPlayerPage() {
           }
         );
         const data = await res.json().catch(() => null);
+        if (data?.kicked) {
+          setKickedNotice(
+            data.error ||
+              "Anda telah dikeluarkan oleh Trainer dari sesi live quiz ini."
+          );
+          return;
+        }
         if (res.ok && data?.ok) {
           setHasJoinedLive(true);
           if (data.sessionStatus) {
@@ -478,6 +493,7 @@ export default function PublicQuizPlayerPage() {
       taskUrl,
       taskNotes,
       violationCount,
+      kickedNotice,
     ]
   );
 
@@ -499,9 +515,22 @@ export default function PublicQuizPlayerPage() {
     sendHeartbeat,
   ]);
 
+  // Periodic heartbeat so a Trainer kick is detected even when the participant is idle
+  const sendHeartbeatRef = useRef(sendHeartbeat);
+  useEffect(() => {
+    sendHeartbeatRef.current = sendHeartbeat;
+  }, [sendHeartbeat]);
+  useEffect(() => {
+    if (!isActivelyWorkingOnQuestions || kickedNotice) return;
+    const timer = setInterval(() => {
+      void sendHeartbeatRef.current();
+    }, 12000);
+    return () => clearInterval(timer);
+  }, [isActivelyWorkingOnQuestions, kickedNotice]);
+
   // Anti-Cheat Telemetry (Alt-Tab / Window Blur / Leaving Quiz Website)
   useEffect(() => {
-    if (!isActivelyWorkingOnQuestions) return;
+    if (!isActivelyWorkingOnQuestions || kickedNotice) return;
 
     const reportCheat = (
       eventType: LiveQuizCheatEventType,
@@ -572,7 +601,7 @@ export default function PublicQuizPlayerPage() {
       window.removeEventListener("blur", onWindowBlur);
       window.removeEventListener("pagehide", onPageHide);
     };
-  }, [isActivelyWorkingOnQuestions, quiz, rawCode, participantName, participantUnit]);
+  }, [isActivelyWorkingOnQuestions, kickedNotice, quiz, rawCode, participantName, participantUnit]);
 
   const handleJoinLiveSession = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -811,6 +840,36 @@ export default function PublicQuizPlayerPage() {
     setSubmitError(null);
     void fetchPublicQuiz();
   };
+
+  if (kickedNotice) {
+    return (
+      <div className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-4">
+        <div className="bg-white border border-rose-200 rounded-2xl p-8 text-center space-y-4 max-w-md w-full shadow-sm">
+          <ShieldAlert className="w-10 h-10 text-rose-500 mx-auto" />
+          <div className="space-y-1">
+            <h1 className="text-lg font-bold text-slate-900">
+              Anda Dikeluarkan dari Sesi Live Quiz
+            </h1>
+            <p className="text-xs text-slate-500 leading-relaxed">{kickedNotice}</p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-2 pt-1">
+            <Link
+              href="/quiz/play"
+              className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition"
+            >
+              Masukkan Kode Lain
+            </Link>
+            <Link
+              href="/"
+              className="px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
+            >
+              Ke Beranda
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (

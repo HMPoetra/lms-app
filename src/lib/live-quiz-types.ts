@@ -60,6 +60,8 @@ export interface LiveQuizSessionState {
   endedAt: string | null;
   manualEnded?: boolean;
   resetMinSubmissionId?: number;
+  kickedParticipantKeys?: string[];
+  kickedSubmissionIds?: number[];
   participants: LiveQuizParticipantEntry[];
   cheatEvents: LiveQuizCheatEvent[];
 }
