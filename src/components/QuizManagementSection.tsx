@@ -77,6 +77,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
     updateQuizPackageModules,
     deleteQuizPackage,
     updateAssessmentSubmissionScore,
+    deleteAssessmentSubmissionsBulk,
     recordAssessmentSubmission,
     getCompanyName,
     getPlacementName,
@@ -124,6 +125,9 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
   const [editIsRemedial, setEditIsRemedial] = useState<boolean>(false);
   const [editScoreBefore, setEditScoreBefore] = useState<string>("");
   const [editTrainerNote, setEditTrainerNote] = useState<string>("");
+  const [deletingSubmissionId, setDeletingSubmissionId] = useState<number | null>(
+    null
+  );
 
   // Link Existing Quiz Modal & Edit Modules Modal
   const [isLinkExistingModalOpen, setIsLinkExistingModalOpen] = useState(false);
@@ -656,6 +660,50 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
         type: "error",
         message: "Gagal menyimpan koreksi nilai atau izin Trainer tidak memadai.",
       });
+    }
+  };
+
+  // ---------------------------------------------------------------------------
+  // HAPUS DATA PESERTA YANG SUDAH MENGERJAKAN QUIZ
+  // ---------------------------------------------------------------------------
+  const canDeleteSubmissionData = can("grade_manual") || can("manage_quiz");
+
+  const handleDeleteSubmission = async (sub: AssessmentSubmissionRecord) => {
+    if (!canDeleteSubmissionData) {
+      notify({
+        type: "error",
+        message: "Izin menghapus data peserta ditolak.",
+      });
+      return;
+    }
+    if (deletingSubmissionId !== null) return;
+
+    const ok = await confirm({
+      title: `Hapus Submission ${sub.participantName}?`,
+      message: `Skor ${sub.score} (${sub.submittedAt}) akan dihapus permanen dari riwayat pengisian.`,
+      confirmLabel: "Ya, Hapus",
+      variant: "danger",
+    });
+    if (!ok) return;
+
+    setDeletingSubmissionId(sub.id);
+    try {
+      const res = await deleteAssessmentSubmissionsBulk([sub.id]);
+      if (!res.ok) {
+        notify({
+          type: "error",
+          message: res.error || "Gagal menghapus data peserta.",
+        });
+        return;
+      }
+      if (inspectSubmission?.id === sub.id) setInspectSubmission(null);
+      if (editingScoreRow?.submission?.id === sub.id) setEditingScoreRow(null);
+      notify({
+        type: "success",
+        message: `Data pengisian ${sub.participantName} dihapus.`,
+      });
+    } finally {
+      setDeletingSubmissionId(null);
     }
   };
 
@@ -1681,6 +1729,25 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                                 <Edit3 className="w-3 h-3 text-purple-600" />
                                 <span>{row.submission ? "Nilai" : "Input"}</span>
                               </button>
+
+                              {row.submission && canDeleteSubmissionData && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleDeleteSubmission(row.submission!)
+                                  }
+                                  disabled={deletingSubmissionId !== null}
+                                  className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition inline-flex items-center gap-1 border border-rose-200 disabled:opacity-60 disabled:cursor-not-allowed"
+                                  title="Hapus data peserta ini dari daftar nilai & hasil pengerjaan"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>
+                                    {deletingSubmissionId === row.submission.id
+                                      ? "Menghapus..."
+                                      : "Hapus"}
+                                  </span>
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
