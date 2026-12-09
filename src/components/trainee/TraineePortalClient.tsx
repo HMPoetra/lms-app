@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import {
   ArrowRight,
@@ -834,7 +834,7 @@ export function TraineePortalClient({
                                     : "bg-slate-100 text-slate-600"
                               }`}
                             >
-                              {pct}% • {statusText}
+                              {pct}% â€¢ {statusText}
                             </span>
                           </div>
                           <div className="text-sm font-semibold text-slate-900 leading-snug break-words">
@@ -862,7 +862,7 @@ export function TraineePortalClient({
                     role="listbox"
                     aria-label="Daftar Ruang Belajar Aktif"
                     onClick={(e) => e.stopPropagation()}
-                    className="w-full max-w-full bg-white rounded-t-3xl border-t border-slate-200 shadow-2xl p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] max-h-[75dvh] flex flex-col gap-3"
+                    className="w-full max-w-full bg-white rounded-t-3xl border-t border-slate-200 shadow-2xl p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] max-h-[calc(100dvh-2rem)] flex flex-col gap-3"
                   >
                     <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto shrink-0" />
                     <div className="flex items-center justify-between gap-2 px-1 shrink-0">
@@ -924,7 +924,7 @@ export function TraineePortalClient({
                                         : "bg-slate-200/80 text-slate-700"
                                   }`}
                                 >
-                                  {pct}% • {statusText}
+                                  {pct}% â€¢ {statusText}
                                 </span>
                               </div>
                               <div className="text-sm font-semibold text-slate-900 leading-snug break-words">
@@ -1156,7 +1156,7 @@ export function TraineePortalClient({
                         <span className="text-slate-600 tabular-nums">
                           <strong className="text-blue-700">{progressPercent}%</strong>
                           {remainingQueueCount > 0 && remainingMinutes > 0
-                            ? ` • Sisa sekitar ${formatDurationId(remainingMinutes)}`
+                            ? ` â€¢ Sisa sekitar ${formatDurationId(remainingMinutes)}`
                             : ""}
                         </span>
                       </div>
@@ -1181,7 +1181,7 @@ export function TraineePortalClient({
                               ? "Langkah Berikutnya"
                               : "Mulai dari Sini"}
                           </span>
-                          <span className="text-slate-400">•</span>
+                          <span className="text-slate-400">â€¢</span>
                           <span className="font-semibold text-slate-700 tabular-nums whitespace-nowrap">
                             Pelajaran #{nextActionableItem.queueOrder}
                           </span>
@@ -1297,7 +1297,7 @@ export function TraineePortalClient({
                       </span>
                     </div>
                     <div className="text-xs text-blue-100 truncate">
-                      {gradeMeta.predicate} • Min. {activeModule.passingGrade}
+                      {gradeMeta.predicate} â€¢ Min. {activeModule.passingGrade}
                     </div>
                   </StaggerItem>
 
@@ -1682,7 +1682,7 @@ export function TraineePortalClient({
                               <div className="min-w-0">
                                 <div className="text-xs text-slate-500">Lokasi / Ruang</div>
                                 <div className="font-semibold text-slate-900 break-words">
-                                  {getPlacementName(linkedBatchSchedule.placementId)} •{" "}
+                                  {getPlacementName(linkedBatchSchedule.placementId)} â€¢{" "}
                                   {linkedBatchSchedule.roomOrLink}
                                 </div>
                               </div>
@@ -1988,7 +1988,7 @@ export function TraineePortalClient({
                               }`}
                             >
                               {vStyle.groupLabel}
-                              {visualKind !== "exam" ? ` • ${subtypeLabel}` : ""}
+                              {visualKind !== "exam" ? ` â€¢ ${subtypeLabel}` : ""}
                             </span>
                             <span className="whitespace-nowrap">
                               {item.estimatedMinutes} menit
@@ -2252,7 +2252,7 @@ export function TraineePortalClient({
                           {mod?.moduleCode || `MOD-${enr.moduleId}`}
                         </span>
                         <span className="text-xs text-slate-600 whitespace-nowrap">
-                          {enr.method} • {enr.hours} Jam
+                          {enr.method} â€¢ {enr.hours} Jam
                         </span>
                       </div>
                       <h2 className="text-lg sm:text-2xl font-bold text-slate-900 tracking-tight leading-snug break-words">
@@ -2263,7 +2263,7 @@ export function TraineePortalClient({
                         <strong className="text-slate-700">
                           {getUserName(enr.trainerId)}
                         </strong>{" "}
-                        • Aktivitas terakhir: {selectedWorkedEntry.lastActivityAt}
+                        â€¢ Aktivitas terakhir: {selectedWorkedEntry.lastActivityAt}
                       </p>
                     </div>
 
@@ -2279,7 +2279,7 @@ export function TraineePortalClient({
                                 : "bg-rose-50 border-rose-200 text-rose-700"
                         }`}
                       >
-                        {selectedWorkedEntry.finalGrade.toFixed(1)} •{" "}
+                        {selectedWorkedEntry.finalGrade.toFixed(1)} â€¢{" "}
                         {selectedWorkedEntry.letter}
                       </div>
                       {switchableEnrollments.length > 1 && (
@@ -2451,7 +2451,7 @@ export function TraineePortalClient({
           onClick={() => setCatalogOpen(false)}
         >
           <div
-            className="w-full max-w-4xl bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+            className="w-full max-w-4xl bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-4">
@@ -2563,3 +2563,4 @@ export function TraineePortalClient({
     </div>
   );
 }
+

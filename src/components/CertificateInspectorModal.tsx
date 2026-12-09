@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useEffect } from "react";
 import Link from "next/link";
@@ -65,14 +65,14 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
 
   return (
     <div
-      className="fixed inset-0 z-[110] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-[110] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={`Inspect E-Sertifikat ${enrollment.fullName}`}
     >
       <div
-        className="w-full max-w-4xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col"
+        className="w-full max-w-4xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col"
         onClick={(ev) => ev.stopPropagation()}
       >
         {/* Modal Header */}
@@ -101,7 +101,7 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
                 )}
               </div>
               <p className="text-[11px] text-slate-300 font-mono truncate">
-                {serialNumber} • Terbit:{" "}
+                {serialNumber} â€¢ Terbit:{" "}
                 {enrollment.certificateIssuedAt || enrollment.enrolledAt}
               </p>
             </div>
@@ -127,7 +127,7 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
                   Sertifikat Ini Telah Dicabut (Revoked)
                 </strong>
                 <span>
-                  Dicabut pada {enrollment.certificateRevokedAt || "-"} • Alasan:{" "}
+                  Dicabut pada {enrollment.certificateRevokedAt || "-"} â€¢ Alasan:{" "}
                   {enrollment.certificateRevokedReason || "Ditarik oleh Admin TC."}
                 </span>
               </div>
@@ -155,7 +155,7 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
 
               <div className="inline-flex items-center gap-2 px-4 py-1 rounded-full bg-blue-50 text-blue-900 text-[11px] font-bold uppercase tracking-widest border border-blue-200">
                 <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />
-                MEGAVISION TRAINING CENTER • SERTIFIKAT KOMPETENSI RESMI
+                MEGAVISION TRAINING CENTER â€¢ SERTIFIKAT KOMPETENSI RESMI
               </div>
 
               <div className="space-y-0.5">
@@ -201,7 +201,7 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
                 {isRevoked
                   ? "STATUS: DICABUT (REVOKED)"
                   : isEligible
-                    ? "STATUS: LULUS TERVERIFIKASI • SKKNI 2026"
+                    ? "STATUS: LULUS TERVERIFIKASI â€¢ SKKNI 2026"
                     : "STATUS: BELUM TERVERIFIKASI"}
               </div>
 
@@ -322,3 +322,4 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
     </div>
   );
 };
+

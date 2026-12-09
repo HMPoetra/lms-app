@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
@@ -297,7 +297,7 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
               <option value="ALL">Semua Modul ({modules.length})</option>
               {modules.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.moduleCode} — {m.moduleTitle}
+                  {m.moduleCode} â€” {m.moduleTitle}
                 </option>
               ))}
             </select>
@@ -356,7 +356,7 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold hover:bg-blue-100"
                       >
                         <Layers className="w-2.5 h-2.5" />
-                        {record.moduleCode} — {record.moduleTitle}
+                        {record.moduleCode} â€” {record.moduleTitle}
                       </Link>
                     )}
                     {record.batchCode && (
@@ -376,7 +376,7 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
                   </h3>
                   <p className="text-[11px] text-slate-500">
                     Pemateri / Host:{" "}
-                    <strong className="text-slate-700">{record.instructorName || "-"}</strong> •
+                    <strong className="text-slate-700">{record.instructorName || "-"}</strong> â€¢
                     Dicatat oleh <span className="text-slate-700">{record.createdByName}</span>
                   </p>
                 </div>
@@ -440,12 +440,12 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
                             </div>
                             <div className="font-bold text-slate-900">{m.roomName}</div>
                             <div className="text-[10px] text-slate-600">
-                              Host: {m.hostName} • {m.joinedParticipantCount} Peserta •{" "}
+                              Host: {m.hostName} â€¢ {m.joinedParticipantCount} Peserta â€¢{" "}
                               {m.messageCount} Chat
                             </div>
                             {m.endedAt && (
                               <div className="text-[10px] text-slate-500">
-                                {formatDateTimeShort(m.startedAt)} → {formatDateTimeShort(m.endedAt)}
+                                {formatDateTimeShort(m.startedAt)} â†’ {formatDateTimeShort(m.endedAt)}
                               </div>
                             )}
                             {m.participantNames.length > 0 && (
@@ -485,7 +485,7 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
                             <div className="font-bold text-slate-900">{qz.title}</div>
                             <div className="text-[10px] text-slate-600">
                               {qz.submissionCount} Pengumpulan ({qz.uniqueParticipantCount} Peserta)
-                              {qz.averageScore !== null ? ` • Rata-rata ${qz.averageScore}` : ""}
+                              {qz.averageScore !== null ? ` â€¢ Rata-rata ${qz.averageScore}` : ""}
                             </div>
                           </div>
                         ))}
@@ -560,11 +560,11 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
       {/* Preview Modal for Text Tutorial */}
       {previewTextResource && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
           onClick={() => setPreviewTextResource(null)}
         >
           <div
-            className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden max-h-[85vh] flex flex-col"
+            className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-900 text-white flex items-center justify-between">
@@ -591,3 +591,4 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
     </div>
   );
 };
+

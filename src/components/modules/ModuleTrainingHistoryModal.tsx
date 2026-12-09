@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -386,7 +386,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
       onClick={() => !saving && onClose()}
     >
       <div
-        className="w-full max-w-4xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        className="w-full max-w-4xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -448,7 +448,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
               >
                 {modules.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.moduleCode} — {m.moduleTitle} ({m.verificationStatus})
+                    {m.moduleCode} â€” {m.moduleTitle} ({m.verificationStatus})
                   </option>
                 ))}
               </select>
@@ -510,7 +510,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                 <option value="">-- Tidak terikat batch tertentu --</option>
                 {moduleSchedules.map((sc) => (
                   <option key={sc.id} value={sc.id}>
-                    {sc.batchCode} ({sc.startDate} • {sc.method} • {sc.participantCount} Peserta)
+                    {sc.batchCode} ({sc.startDate} â€¢ {sc.method} â€¢ {sc.participantCount} Peserta)
                   </option>
                 ))}
               </select>
@@ -583,7 +583,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                     : "Tidak ada Virtual Meeting yang cocok."}
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Setelah Anda membuat Virtual Meeting dan menekan Akhiri Meeting, ruang tersebut otomatis muncul di sini — atau centang &ldquo;Tampilkan semua status&rdquo;.
+                  Setelah Anda membuat Virtual Meeting dan menekan Akhiri Meeting, ruang tersebut otomatis muncul di sini â€” atau centang &ldquo;Tampilkan semua status&rdquo;.
                 </p>
               </div>
             ) : (
@@ -648,8 +648,8 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                         </div>
                         <div className="text-[10px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                           <span>Host: {rm.hostName}</span>
-                          <span>• {rm.joinedParticipantCount} Peserta</span>
-                          <span>• {rm.messageCount} Chat</span>
+                          <span>â€¢ {rm.joinedParticipantCount} Peserta</span>
+                          <span>â€¢ {rm.messageCount} Chat</span>
                         </div>
                         {rm.endedAt && (
                           <div className="text-[10px] text-slate-400">
@@ -752,7 +752,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                           </span>
                           {qz.isUsed ? (
                             <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                              Dipakai • {qz.submissionCount} Jawaban
+                              Dipakai â€¢ {qz.submissionCount} Jawaban
                             </span>
                           ) : (
                             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
@@ -765,7 +765,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                         </div>
                         {qz.averageScore !== null && (
                           <div className="text-[10px] text-slate-500">
-                            {qz.uniqueParticipantCount} Peserta • Rata-rata skor:{" "}
+                            {qz.uniqueParticipantCount} Peserta â€¢ Rata-rata skor:{" "}
                             <strong className="text-slate-800">{qz.averageScore}</strong>
                           </div>
                         )}
@@ -896,7 +896,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                             </span>
                             {lib.viewCount > 0 && (
                               <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800">
-                                Dibuka {lib.viewCount}×
+                                Dibuka {lib.viewCount}Ã—
                               </span>
                             )}
                           </div>
@@ -904,7 +904,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                             {lib.title}
                           </div>
                           <div className="text-[10px] text-slate-500 truncate">
-                            {lib.parentTitle} • {lib.division}
+                            {lib.parentTitle} â€¢ {lib.division}
                           </div>
                         </div>
                       </button>
@@ -934,7 +934,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                             materialId: mat.materialId,
                             category: mat.category,
                             title: mat.title,
-                            parentTitle: `${mat.moduleCode} — ${mat.moduleTitle}`,
+                            parentTitle: `${mat.moduleCode} â€” ${mat.moduleTitle}`,
                             contentUrl: mat.contentUrl,
                             fileName: null,
                             contentBody: mat.contentBody,
@@ -971,7 +971,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                             {mat.title}
                           </div>
                           <div className="text-[10px] text-slate-500 truncate">
-                            {mat.moduleCode} — {mat.moduleTitle}
+                            {mat.moduleCode} â€” {mat.moduleTitle}
                           </div>
                         </div>
                       </button>
@@ -1143,3 +1143,4 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
     </div>
   );
 };
+

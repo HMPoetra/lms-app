@@ -208,7 +208,7 @@ export const LibraryItemFormModal: React.FC<LibraryItemFormModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       onClick={() => {
         if (!saving) onClose();
       }}
@@ -217,7 +217,7 @@ export const LibraryItemFormModal: React.FC<LibraryItemFormModalProps> = ({
       aria-labelledby="library-modal-title"
     >
       <div
-        className="w-full sm:max-w-xl bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl max-h-[92vh] flex flex-col overflow-hidden"
+        className="w-full max-w-xl bg-white rounded-2xl border border-slate-200 shadow-2xl max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}

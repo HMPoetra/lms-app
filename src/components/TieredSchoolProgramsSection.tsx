@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
@@ -105,7 +105,7 @@ export const TieredSchoolProgramsSection: React.FC<
   const [progTitle, setProgTitle] = useState("");
   const [progDescription, setProgDescription] = useState("");
   const [progCategory, setProgCategory] = useState("Field Operations & Teknis");
-  const [progTargetLevel, setProgTargetLevel] = useState("Berjenjang L1 → L3");
+  const [progTargetLevel, setProgTargetLevel] = useState("Berjenjang L1 â†’ L3");
   const [progOwnerId, setProgOwnerId] = useState("");
   const [progStatus, setProgStatus] = useState<"Draft" | "Active" | "Archived">(
     "Active"
@@ -181,7 +181,7 @@ export const TieredSchoolProgramsSection: React.FC<
     setProgTitle("");
     setProgDescription("");
     setProgCategory("Field Operations & Teknis");
-    setProgTargetLevel("Berjenjang L1 → L3");
+    setProgTargetLevel("Berjenjang L1 â†’ L3");
     setProgOwnerId(
       currentUser.role === "trainer"
         ? currentUser.id
@@ -198,7 +198,7 @@ export const TieredSchoolProgramsSection: React.FC<
     setProgTitle(prog.title);
     setProgDescription(prog.description);
     setProgCategory(prog.category || "Field Operations & Teknis");
-    setProgTargetLevel(prog.targetLevel || "Berjenjang L1 → L3");
+    setProgTargetLevel(prog.targetLevel || "Berjenjang L1 â†’ L3");
     setProgOwnerId(prog.ownerTrainerId);
     setProgStatus(prog.status);
     setProgAllowPeriodic(prog.allowPeriodicSessionAdd !== false);
@@ -283,7 +283,7 @@ export const TieredSchoolProgramsSection: React.FC<
     setEditingSessionId(null);
     setSesTitle(`Sesi ${nextNumber}: `);
     setSesDescription("");
-    setSesPeriodLabel(`Periode ${nextNumber} • Rilis Berkala`);
+    setSesPeriodLabel(`Periode ${nextNumber} â€¢ Rilis Berkala`);
     setSesEstimatedHours(16);
     setSesStatus("Published");
     setSesReleasedAt(new Date().toISOString().slice(0, 10));
@@ -665,7 +665,7 @@ export const TieredSchoolProgramsSection: React.FC<
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
                       <span>Owner: <strong className="text-slate-800">{getUserName(prog.ownerTrainerId)}</strong></span>
                       {prog.targetLevel && (
-                        <span className="text-slate-400">• Target: {prog.targetLevel}</span>
+                        <span className="text-slate-400">â€¢ Target: {prog.targetLevel}</span>
                       )}
                     </div>
                   </div>
@@ -1027,7 +1027,7 @@ export const TieredSchoolProgramsSection: React.FC<
                                       {mod.moduleTitle}
                                     </div>
                                     <div className="text-[10px] text-slate-500 mt-1">
-                                      {mod.totalMaterials} Item • KKM {mod.passingGrade} •{" "}
+                                      {mod.totalMaterials} Item â€¢ KKM {mod.passingGrade} â€¢{" "}
                                       {mod.standardHours} Jam
                                     </div>
                                   </Link>
@@ -1080,7 +1080,7 @@ export const TieredSchoolProgramsSection: React.FC<
                                       {pkg.title}
                                     </div>
                                     <div className="text-[10px] text-slate-500 mt-0.5">
-                                      KKM {pkg.passingGrade} • {pkg.estimatedMinutes} menit
+                                      KKM {pkg.passingGrade} â€¢ {pkg.estimatedMinutes} menit
                                     </div>
                                   </Link>
                                 ))}
@@ -1175,8 +1175,8 @@ export const TieredSchoolProgramsSection: React.FC<
 
       {/* Modal Create / Edit Program Sekolah Berjenjang */}
       {programModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-slate-200">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-y-auto my-auto p-5 sm:p-6 shadow-2xl overflow-hidden my-auto border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base sm:text-lg font-bold text-slate-900">
                 {editingProgramId !== null
@@ -1332,8 +1332,8 @@ export const TieredSchoolProgramsSection: React.FC<
 
       {/* Modal Create / Edit Session Builder */}
       {sessionModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-slate-200">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-y-auto my-auto p-5 sm:p-6 shadow-2xl overflow-hidden my-auto border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <h3 className="text-base sm:text-lg font-bold text-slate-900">
@@ -1382,7 +1382,7 @@ export const TieredSchoolProgramsSection: React.FC<
                       type="text"
                       value={sesPeriodLabel}
                       onChange={(e) => setSesPeriodLabel(e.target.value)}
-                      placeholder="Contoh: Periode 2 • Minggu Ke-3"
+                      placeholder="Contoh: Periode 2 â€¢ Minggu Ke-3"
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 outline-none"
                     />
                   </div>
@@ -1567,7 +1567,7 @@ export const TieredSchoolProgramsSection: React.FC<
                             />
                             <div className="min-w-0">
                               <div className="font-mono text-[10px] font-bold text-blue-700">
-                                {m.moduleCode} • {m.standardHours} Jam
+                                {m.moduleCode} â€¢ {m.standardHours} Jam
                               </div>
                               <div className="font-semibold line-clamp-1">
                                 {m.moduleTitle}
@@ -1800,3 +1800,5 @@ export const TieredSchoolProgramsSection: React.FC<
     </div>
   );
 };
+
+

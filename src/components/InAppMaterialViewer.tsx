@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -693,7 +693,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
                 title="Kecepatan putar & skip maju dikunci agar materi ditonton utuh"
               >
                 <Lock className="w-2.5 h-2.5 shrink-0" />
-                <span className="hidden sm:inline">1.0x Normal • Anti-Skip</span>
+                <span className="hidden sm:inline">1.0x Normal â€¢ Anti-Skip</span>
                 <span className="sm:hidden">1.0x</span>
               </span>
               <button
@@ -1029,7 +1029,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
           <div className="bg-slate-900 text-white px-3 py-2 flex items-center justify-between gap-2 text-[11px] border-t border-slate-800">
             <span className="text-slate-300 truncate">
               {isVideoFullscreen
-                ? "Mode layar penuh aktif — putar perangkat untuk tampilan lanskap."
+                ? "Mode layar penuh aktif â€” putar perangkat untuk tampilan lanskap."
                 : "Ketuk Layar Penuh untuk menonton lebih lebar."}
             </span>
             <button
@@ -1212,7 +1212,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
             className={
               isLandscapeModal
                 ? "fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rotate-90 w-[100dvh] h-[100dvw] bg-white shadow-2xl overflow-hidden flex flex-col"
-                : "w-full h-full sm:h-auto sm:max-w-6xl bg-white sm:rounded-2xl border-0 sm:border border-slate-200 shadow-2xl overflow-hidden flex flex-col sm:max-h-[94vh]"
+                : "w-full h-full sm:h-auto sm:max-w-6xl bg-white sm:rounded-2xl border-0 sm:border border-slate-200 shadow-2xl overflow-hidden flex flex-col sm:max-h-[calc(100dvh-2.5rem)] my-auto"
             }
             onClick={(e) => e.stopPropagation()}
           >
@@ -1305,11 +1305,11 @@ export const InAppResourceModal: React.FC<InAppResourceModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5"
+      className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-5xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        className="w-full max-w-5xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-3">
@@ -1357,3 +1357,5 @@ export const InAppResourceModal: React.FC<InAppResourceModalProps> = ({
     </div>
   );
 };
+
+

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import {
   AlertTriangle,
@@ -702,7 +702,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
 
   if (isAttemptLimitReached && !resultSummary) {
     return (
-      <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
+      <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
         <div className="bg-white rounded-2xl max-w-md w-full p-7 text-center border border-slate-200 shadow-2xl space-y-4">
           <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
             <AlertTriangle className="w-6 h-6" />
@@ -727,24 +727,24 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-6 overflow-y-auto">
+    <div className={`fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center overflow-y-auto ${isFullscreen ? "p-0" : "p-3 sm:p-5"}`}>
       <div
         className={`bg-white flex flex-col border border-slate-200 overflow-hidden transition-all ${isFullscreen
           ? "w-full h-full max-w-none max-h-none rounded-none"
-          : "rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh]"
-          }`}
+          : "rounded-2xl shadow-2xl max-w-4xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] my-auto"
+        }`}
       >
         <div className="px-5 sm:px-6 py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div>
             <div className="flex items-center gap-2 text-[11px] font-medium text-blue-300">
               <span>{effectiveCategoryLabel}</span>
-              <span>•</span>
+              <span>â€¢</span>
               <span>KKM: {kkm}</span>
-              <span>•</span>
+              <span>â€¢</span>
               <span>{durationMinutes} Menit</span>
               {attemptLimit > 0 && (
                 <>
-                  <span>•</span>
+                  <span>â€¢</span>
                   <span>
                     Percobaan {usedAttempts + (resultSummary ? 0 : 1)}/{attemptLimit}
                   </span>
@@ -760,7 +760,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
             {hasStarted && (
               <span
                 className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border font-mono text-xs font-semibold ${timerWarningClass}`}
-                title="Waktu tersisa — jawaban dikirim otomatis saat 00:00"
+                title="Waktu tersisa â€” jawaban dikirim otomatis saat 00:00"
               >
                 <Clock className="w-3.5 h-3.5" />
                 {formatTimer(secondsLeft)}
@@ -994,7 +994,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
                                   </span>
                                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-violet-200 text-violet-800 text-[11px] font-bold">
                                     <Lock className="w-3 h-3 text-violet-600" />
-                                    <span>1 Arah • Tanpa Kembali</span>
+                                    <span>1 Arah â€¢ Tanpa Kembali</span>
                                   </span>
                                 </div>
                                 <span className="text-xs font-extrabold text-indigo-700 tabular-nums">
@@ -1242,7 +1242,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
                                 onClick={() =>
                                   setPreviewTaskAttachment({
                                     url: taskUrl.trim(),
-                                    title: `Pratinjau Lampiran Tugas — ${pkg?.title || "Tugas"}`,
+                                    title: `Pratinjau Lampiran Tugas â€” ${pkg?.title || "Tugas"}`,
                                   })
                                 }
                                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline"
@@ -1470,3 +1470,5 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
     </div>
   );
 };
+
+

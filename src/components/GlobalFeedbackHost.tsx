@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useEffect, useRef } from "react";
 import {
@@ -192,7 +192,7 @@ export function GlobalFeedbackHost() {
       {/* 2. Accessible Minimalist Confirmation Dialog */}
       {activeConfirm && (
         <div
-          className="fixed inset-0 z-[150] bg-slate-900/45 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[150] bg-slate-900/45 flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
           onClick={() => resolveConfirm(false)}
         >
           <div
@@ -240,7 +240,7 @@ export function GlobalFeedbackHost() {
                   activeConfirm.options.detailLines.length > 0 && (
                     <ul className="mt-3 p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1 text-xs text-slate-700">
                       {activeConfirm.options.detailLines.map((line, idx) => (
-                        <li key={idx}>• {trAuto(line)}</li>
+                        <li key={idx}>â€¢ {trAuto(line)}</li>
                       ))}
                     </ul>
                   )}
@@ -299,8 +299,8 @@ export function GlobalFeedbackHost() {
                     </h2>
                     <p className="text-xs text-slate-500">
                       {tr(
-                        `${unreadCount} belum dibaca · ${notifications.length} log sesi`,
-                        `${unreadCount} unread · ${notifications.length} session logs`
+                        `${unreadCount} belum dibaca Â· ${notifications.length} log sesi`,
+                        `${unreadCount} unread Â· ${notifications.length} session logs`
                       )}
                     </p>
                   </div>
@@ -387,7 +387,7 @@ export function GlobalFeedbackHost() {
                               </span>
                               {!item.read && (
                                 <span className="text-[10px] font-semibold text-blue-600">
-                                  {tr("• Baru", "• New")}
+                                  {tr("â€¢ Baru", "â€¢ New")}
                                 </span>
                               )}
                             </div>
@@ -404,3 +404,4 @@ export function GlobalFeedbackHost() {
     </>
   );
 }
+

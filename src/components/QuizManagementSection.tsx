@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
@@ -399,7 +399,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
         enrollment: enr,
         submission: sub,
         participantName: enr.fullName,
-        unit: `${getCompanyName(enr.companyId)} • ${getPlacementName(
+        unit: `${getCompanyName(enr.companyId)} â€¢ ${getPlacementName(
           enr.placementId
         )}`,
         companyName: getCompanyName(enr.companyId),
@@ -597,7 +597,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
         category: pkg.category,
         enrollmentId: enr.id,
         participantName: enr.fullName,
-        participantUnit: `${getCompanyName(enr.companyId)} • ${getPlacementName(
+        participantUnit: `${getCompanyName(enr.companyId)} â€¢ ${getPlacementName(
           enr.placementId
         )}`,
         score: newScore,
@@ -940,7 +940,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                 Semua Paket Quiz ({quizPackages.length} Paket)
               </option>
               <option value={0}>
-                Quiz Mandiri — Tanpa Modul ({standaloneQuizCount} Paket)
+                Quiz Mandiri â€” Tanpa Modul ({standaloneQuizCount} Paket)
               </option>
               {modules.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -976,7 +976,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                   className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline"
                   title="Buka silabus lengkap modul ini"
                 >
-                  <span>Silabus Modul →</span>
+                  <span>Silabus Modul â†’</span>
                 </Link>
               </>
             )}
@@ -1069,7 +1069,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                   ) : (
                     <>
                       Belum ada paket quiz yang cocok dengan filter ini. Klik
-                      tombol di bawah untuk membuat quiz baru — bisa langsung
+                      tombol di bawah untuk membuat quiz baru â€” bisa langsung
                       mandiri tanpa modul.
                     </>
                   )}
@@ -1452,7 +1452,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                   {quizStatistics.avgScore}
                 </div>
                 <div className="text-[10px] text-purple-600">
-                  Tertinggi: {quizStatistics.maxScore} • Terendah:{" "}
+                  Tertinggi: {quizStatistics.maxScore} â€¢ Terendah:{" "}
                   {quizStatistics.minScore}
                 </div>
               </div>
@@ -1816,7 +1816,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
           MODAL 2: EDIT / INPUT SKOR PESERTA MANUAL OLEH TRAINER
          ===================================================================== */}
       {editingScoreRow && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
@@ -1935,7 +1935,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
           MODAL 3: EDIT MODUL TERKAIT
          ===================================================================== */}
       {editingModulesPkg && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base font-bold text-slate-900">
@@ -2082,7 +2082,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
           MODAL 4: KAITKAN QUIZ YANG SUDAH ADA
          ===================================================================== */}
       {isLinkExistingModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
@@ -2143,7 +2143,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                             <span>{pkg.title}</span>
                           </div>
                           <div className="text-[10px] text-slate-500 mt-0.5">
-                            KKM {pkg.passingGrade}% • {pkg.estimatedMinutes} Menit
+                            KKM {pkg.passingGrade}% â€¢ {pkg.estimatedMinutes} Menit
                           </div>
                         </div>
                       </label>
@@ -2186,3 +2186,4 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
     </div>
   );
 };
+
