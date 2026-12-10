@@ -22,6 +22,7 @@ import {
   Plus,
   QrCode,
   Radio,
+  Copy,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -47,6 +48,7 @@ import {
 } from "@/components/QuizCardHelpers";
 import { InAppResourceModal } from "@/components/InAppMaterialViewer";
 import { QuizShareModal } from "@/components/QuizShareModal";
+import { DuplicateQuizModal } from "@/components/DuplicateQuizModal";
 import { QuizAttemptLimitField } from "@/components/QuizAttemptLimitField";
 import { deriveQuizShareCode } from "@/lib/lms-engine";
 
@@ -132,6 +134,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
   // Link Existing Quiz Modal & Edit Modules Modal
   const [isLinkExistingModalOpen, setIsLinkExistingModalOpen] = useState(false);
   const [shareModalPkg, setShareModalPkg] = useState<ModuleQuizPackage | null>(null);
+  const [duplicateSourcePkg, setDuplicateSourcePkg] = useState<ModuleQuizPackage | null>(null);
   const [selectedExistingIdsToLink, setSelectedExistingIdsToLink] = useState<
     string[]
   >([]);
@@ -1262,7 +1265,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                           <span>Detail Soal &amp; Statistik Pilihan</span>
                         </Link>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                           <button
                             type="button"
                             onClick={() => setShareModalPkg(pkg)}
@@ -1270,7 +1273,25 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                             title={`Kode Unik: ${deriveQuizShareCode(pkg.id, pkg.shareCode)}`}
                           >
                             <QrCode className="w-3.5 h-3.5 text-purple-700" />
-                            <span>Kode ({deriveQuizShareCode(pkg.id, pkg.shareCode)}) &amp; QR</span>
+                            <span>Kode/QR</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDuplicateSourcePkg(pkg);
+                              notify({
+                                type: "info",
+                                title: "Duplikat Kuis",
+                                message: `Pilih judul/target sesi untuk menyalin "${pkg.title}" tanpa ketik ulang soal.`,
+                                category: "Evaluasi",
+                              });
+                            }}
+                            className="w-full py-1.5 px-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[11px] font-bold transition flex items-center justify-center gap-1.5"
+                            title="Duplikat kuis beserta soal ke sesi/program lain"
+                          >
+                            <Copy className="w-3.5 h-3.5 text-indigo-700" />
+                            <span>Duplikat</span>
                           </button>
 
                           <Link
@@ -1279,7 +1300,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                             title="Buka halaman Live Score, Pengawasan Alt-Tab, dan Review Ranking"
                           >
                             <Radio className="w-3.5 h-3.5" />
-                            <span>Mulai Live Score</span>
+                            <span>Live Score</span>
                           </Link>
                         </div>
                       </div>
@@ -2183,7 +2204,18 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
         pkg={shareModalPkg}
         onClose={() => setShareModalPkg(null)}
       />
+
+      {duplicateSourcePkg && (
+        <DuplicateQuizModal
+          sourcePackage={duplicateSourcePkg}
+          onClose={() => setDuplicateSourcePkg(null)}
+        />
+      )}
     </div>
   );
 };
+
+
+
+
 
