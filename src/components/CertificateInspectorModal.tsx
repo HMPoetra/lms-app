@@ -65,14 +65,14 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
 
   return (
     <div
-      className="fixed inset-0 z-[110] bg-slate-950/60 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-[110] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={`Inspect E-Sertifikat ${enrollment.fullName}`}
     >
       <div
-        className="w-full max-w-none bg-white/95 backdrop-blur-sm rounded-3xl border border-slate-200/80 shadow-[0_24px_80px_-28px_rgba(15,23,42,0.45)] overflow-hidden my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col"
+        className="w-full max-w-4xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col"
         onClick={(ev) => ev.stopPropagation()}
       >
         {/* Modal Header */}

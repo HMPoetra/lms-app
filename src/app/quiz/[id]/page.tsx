@@ -1339,7 +1339,7 @@ export default function QuizDetailPage() {
 
   if (!activeQuizPackage) {
     return (
-      <div className="bg-white rounded-2xl border border-slate-200 p-8 sm:p-10 text-center w-full max-w-none my-8 space-y-4 shadow-sm">
+      <div className="bg-white rounded-2xl border border-slate-200 p-8 sm:p-10 text-center max-w-xl mx-auto my-8 space-y-4 shadow-sm">
         <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
           <AlertTriangle className="w-6 h-6" />
         </div>
@@ -3305,14 +3305,14 @@ export default function QuizDetailPage() {
          ===================================================================== */}
       {editingModulesPkg && (
         <div
-          className="fixed inset-0 z-[55] bg-slate-900/15 backdrop-blur-[1px] flex items-start justify-center p-3 sm:p-4 pt-14 sm:pt-10"
+          className="fixed inset-0 z-[55] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setEditingModulesPkg(null);
           }}
         >
           <form
             onSubmit={handleSaveEditedModules}
-            className="bg-white/95 backdrop-blur-sm rounded-3xl w-full max-w-none max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 text-xs"
+            className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 text-xs"
           >
             <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
               <div>

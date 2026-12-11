@@ -197,7 +197,7 @@ export const LibraryResourceFormModal: React.FC<LibraryResourceFormModalProps> =
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/20 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 pt-16 sm:pt-10 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       onClick={() => {
         if (!saving) onClose();
       }}
@@ -206,7 +206,7 @@ export const LibraryResourceFormModal: React.FC<LibraryResourceFormModalProps> =
       aria-labelledby="lib-resource-modal-title"
     >
       <div
-        className="w-full max-w-none bg-white/95 backdrop-blur-sm rounded-3xl border border-slate-200/80 shadow-[0_24px_80px_-28px_rgba(15,23,42,0.45)] max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden my-auto"
+        className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-2xl max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">

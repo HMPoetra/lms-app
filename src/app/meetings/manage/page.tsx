@@ -462,7 +462,7 @@ export default function ManageVirtualMeetingsPage() {
 
   if (!loading && !canCreate && manageableRooms.length === 0) {
     return (
-      <div className="w-full max-w-none bg-white rounded-2xl border border-rose-200 p-8 text-center space-y-4">
+      <div className="max-w-xl mx-auto bg-white rounded-2xl border border-rose-200 p-8 text-center space-y-4">
         <ShieldAlert className="w-10 h-10 text-rose-500 mx-auto" />
         <div className="space-y-1">
           <h1 className="text-lg font-bold text-slate-900">Akses Pengelolaan Dibatasi</h1>
@@ -903,11 +903,11 @@ export default function ManageVirtualMeetingsPage() {
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-900/15 backdrop-blur-[1px] flex items-start justify-center p-4 pt-14 sm:pt-10"
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4"
         >
           <form
             onSubmit={handleSaveEdit}
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-none max-h-[90vh] flex flex-col overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden"
           >
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
               <div>

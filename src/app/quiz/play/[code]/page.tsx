@@ -844,7 +844,7 @@ export default function PublicQuizPlayerPage() {
   if (kickedNotice) {
     return (
       <div className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-4">
-        <div className="bg-white border border-rose-200 rounded-2xl p-8 text-center space-y-4 max-w-none w-full shadow-sm">
+        <div className="bg-white border border-rose-200 rounded-2xl p-8 text-center space-y-4 max-w-md w-full shadow-sm">
           <ShieldAlert className="w-10 h-10 text-rose-500 mx-auto" />
           <div className="space-y-1">
             <h1 className="text-lg font-bold text-slate-900">
@@ -874,7 +874,7 @@ export default function PublicQuizPlayerPage() {
   if (loading) {
     return (
       <div className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-4">
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 max-w-none w-full shadow-xs">
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 max-w-md w-full shadow-xs">
           <Loader2 className="w-7 h-7 text-purple-600 animate-spin mx-auto" />
           <p className="text-sm font-semibold text-slate-700">
             Menyiapkan soal untuk kode{" "}
@@ -888,7 +888,7 @@ export default function PublicQuizPlayerPage() {
   if (loadError || !quiz) {
     return (
       <div className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-4">
-        <div className="bg-white border border-rose-200 rounded-2xl p-8 text-center space-y-4 max-w-none w-full shadow-sm">
+        <div className="bg-white border border-rose-200 rounded-2xl p-8 text-center space-y-4 max-w-md w-full shadow-sm">
           <AlertTriangle className="w-10 h-10 text-rose-500 mx-auto" />
           <div className="space-y-1">
             <h1 className="text-lg font-bold text-slate-900">
@@ -933,7 +933,7 @@ export default function PublicQuizPlayerPage() {
     <div className="min-h-[100dvh] bg-gradient-to-br from-indigo-50 via-fuchsia-50/45 to-cyan-50/70 text-slate-900 pb-14">
       {/* Top Bar */}
       <header className="sticky top-0 z-30 bg-white/95 border-b border-indigo-100 shadow-2xs">
-        <div className="w-full max-w-none px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           <Link
             href="/quiz/play"
             className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-indigo-700 transition"
@@ -964,7 +964,7 @@ export default function PublicQuizPlayerPage() {
         </div>
       </header>
 
-      <main className="w-full max-w-none px-4 sm:px-6 pt-6 space-y-5">
+      <main className="max-w-4xl mx-auto px-4 sm:px-6 pt-6 space-y-5">
         {/* Vibrant Arena Hero Title Card */}
         <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 p-5 sm:p-7 text-white shadow-lg shadow-indigo-500/15">
           <div

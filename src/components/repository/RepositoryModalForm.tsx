@@ -29,7 +29,7 @@ export const RepositoryModalForm: React.FC<RepositoryModalFormProps> = ({
   submitLabel = "Simpan Data",
   submitDisabled = false,
   submitVariant = "primary",
-  maxWidthClass = "max-w-none",
+  maxWidthClass = "max-w-2xl",
   isDirty = false,
   usageWarning,
   validationError,
@@ -56,14 +56,14 @@ export const RepositoryModalForm: React.FC<RepositoryModalFormProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/20 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 pt-16 sm:pt-10 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       onClick={requestClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`w-[min(96vw,1100px)] ${maxWidthClass} bg-white/95 backdrop-blur-sm rounded-3xl border border-slate-200/80 shadow-[0_24px_80px_-28px_rgba(15,23,42,0.45)] overflow-hidden flex flex-col max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] my-auto`}
+        className={`w-full ${maxWidthClass} bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] my-auto`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3 bg-slate-50/70">

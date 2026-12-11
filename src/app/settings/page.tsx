@@ -1000,12 +1000,12 @@ export default function SettingsMasterAuditPage() {
       {/* AUDIT INSPECT MODAL */}
       {selectedAuditItem && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/20 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 pt-16 sm:pt-10 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setSelectedAuditItem(null);
           }}
         >
-          <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-full max-w-none p-6 space-y-4 border border-slate-200 shadow-2xl text-xs">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 border border-slate-200 shadow-2xl text-xs">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-bold text-[10px]">
@@ -1070,14 +1070,14 @@ export default function SettingsMasterAuditPage() {
 
       {deleteMasterPending && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/20 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 pt-16 sm:pt-10 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget && !deleteMasterBusy) setDeleteMasterPending(null);
           }}
         >
           <form
             onSubmit={confirmDeleteMasterWithReassign}
-            className="bg-white/95 backdrop-blur-sm rounded-3xl w-full max-w-none p-6 space-y-4 border border-slate-200 shadow-2xl text-xs"
+            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 border border-slate-200 shadow-2xl text-xs"
           >
             <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3">
               <div>

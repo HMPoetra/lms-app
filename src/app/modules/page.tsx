@@ -247,7 +247,7 @@ export default function ModulesPage() {
   };
 
   const canManageModules =
-    currentUser.role === "kepala_admin" || currentUser.role === "admin" || currentUser.role === "trainer";
+    currentUser.role === "kepala_admin" || currentUser.role === "trainer";
 
   const filteredModules = useMemo(
     () =>
@@ -270,7 +270,7 @@ export default function ModulesPage() {
     setCategory("Teknis Operasional");
     setLevel("Intermediate");
     setOwnerTrainerId(
-      currentUser.role === "trainer" ? currentUser.id : (currentUser.role === "admin" ? currentUser.id : trainers[0]?.id || currentUser.id)
+      currentUser.role === "trainer" ? currentUser.id : trainers[0]?.id || currentUser.id
     );
     setPrerequisiteModuleIds([]);
     setStandardHours(16);
@@ -873,8 +873,8 @@ export default function ModulesPage() {
 
       {/* Modal Form CRUD Modul (Frame Kotak) */}
       {modModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/20 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 pt-16 sm:pt-10 overflow-y-auto">
-          <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-full max-w-none max-h-[90vh] overflow-y-auto p-4 sm:p-6 shadow-2xl border border-slate-200">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h2 className="text-lg font-bold text-slate-900">
                 {editingModId ? "Edit Modul & Silabus" : "Tambah Modul Pembelajaran Baru"}
@@ -1196,10 +1196,10 @@ export default function ModulesPage() {
 
       {/* Modal Alasan Reject Modul */}
       {rejectModalMod && (
-        <div className="fixed inset-0 z-50 bg-slate-900/20 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 pt-16 sm:pt-10 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleConfirmReject}
-            className="bg-white/95 backdrop-blur-sm rounded-3xl w-full max-w-none p-5 shadow-2xl border border-rose-200 space-y-4"
+            className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-rose-200 space-y-4"
           >
             <h3 className="text-base font-bold text-rose-900">
               Tolak Modul {rejectModalMod.moduleCode}

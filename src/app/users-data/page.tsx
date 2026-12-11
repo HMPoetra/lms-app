@@ -1084,8 +1084,8 @@ export default function UsersDataMatrixPage() {
 
       {/* MODAL 1: FORM CRUD DATA USER (15 ATRIBUT EKSPLISIT) */}
       {crudModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/20 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 pt-16 sm:pt-10 overflow-y-auto">
-          <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-full max-w-none p-6 shadow-2xl border border-slate-200 my-8">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 my-8">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
@@ -1455,8 +1455,8 @@ export default function UsersDataMatrixPage() {
         );
 
         return (
-          <div className="fixed inset-0 z-50 bg-slate-900/20 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 pt-16 sm:pt-10 overflow-y-auto">
-            <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-full max-w-none max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200">
+          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200">
               <div className="flex items-center justify-between pb-3 border-b border-slate-200">
                 <div>
                   <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600 flex items-center gap-1">
@@ -1871,8 +1871,8 @@ export default function UsersDataMatrixPage() {
 
       {/* MODAL 3: AUDIT INTEGRITAS & DETEKSI KECURANGAN UJIAN (PROCTORING AUDIT LOG) */}
       {proctoringModalTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/20 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 pt-16 sm:pt-10 overflow-y-auto">
-          <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-full max-w-none p-6 shadow-2xl border border-slate-200 my-8">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 my-8">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center">
@@ -2028,8 +2028,8 @@ export default function UsersDataMatrixPage() {
         );
 
         return (
-          <div className="fixed inset-0 z-50 bg-slate-900/20 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 pt-16 sm:pt-10 overflow-y-auto">
-            <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-full max-w-none max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200 space-y-5 text-xs">
+          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+            <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200 space-y-5 text-xs">
               <div className="flex items-start justify-between border-b border-slate-200 pb-3">
                 <div>
                   <span className="text-[10px] font-extrabold uppercase text-indigo-700 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-200">

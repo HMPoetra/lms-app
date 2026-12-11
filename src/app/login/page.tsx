@@ -149,7 +149,7 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-[100dvh] bg-slate-50 text-slate-900 flex flex-col justify-between p-4 sm:p-6">
-      <header className="max-w-none w-full mx-auto flex items-center justify-between gap-3 py-1">
+      <header className="max-w-lg w-full mx-auto flex items-center justify-between gap-3 py-1">
         <Link
           href="/"
           className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 transition"
@@ -160,7 +160,7 @@ export default function LoginPage() {
         <LanguageSwitcher compact />
       </header>
 
-      <main className="max-w-none w-full mx-auto my-6">
+      <main className="max-w-lg w-full mx-auto my-6">
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6">
           <div className="text-center space-y-3">
             <div className="w-12 h-12 rounded-2xl border border-slate-200 bg-slate-50 p-2 flex items-center justify-center mx-auto">
@@ -301,7 +301,7 @@ export default function LoginPage() {
         </div>
       </main>
 
-      <footer className="max-w-none w-full mx-auto py-2 text-center text-xs text-slate-500">
+      <footer className="max-w-lg w-full mx-auto py-2 text-center text-xs text-slate-500">
         @{currentYear} Training Center Megavision
       </footer>
     </div>

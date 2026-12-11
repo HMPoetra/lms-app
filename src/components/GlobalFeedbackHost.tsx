@@ -192,7 +192,7 @@ export function GlobalFeedbackHost() {
       {/* 2. Accessible Minimalist Confirmation Dialog */}
       {activeConfirm && (
         <div
-          className="fixed inset-0 z-[150] bg-slate-900/45 flex items-start sm:items-center justify-center p-3 sm:p-5 overflow-y-auto"
+          className="fixed inset-0 z-[150] bg-slate-900/45 flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
           onClick={() => resolveConfirm(false)}
         >
           <div
@@ -201,7 +201,7 @@ export function GlobalFeedbackHost() {
             aria-labelledby="lms-confirm-title"
             aria-describedby="lms-confirm-desc"
             onClick={(e) => e.stopPropagation()}
-            className="lms-page-enter w-full max-w-none bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+            className="lms-page-enter w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
           >
               <div className="p-6">
                 <div className="flex items-start gap-3.5">

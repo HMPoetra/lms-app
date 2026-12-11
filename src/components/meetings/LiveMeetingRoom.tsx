@@ -1365,7 +1365,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
   if (bootState !== "connected" || !roomMeta) {
     return (
       <div className="h-[100dvh] w-full bg-slate-950 text-white flex items-center justify-center p-4">
-        <div className="max-w-none w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 text-center space-y-5 shadow-2xl">
+        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 text-center space-y-5 shadow-2xl">
           {bootState === "connecting" && (
             <>
               <RefreshCw className="w-10 h-10 text-blue-500 animate-spin mx-auto" />
@@ -1639,9 +1639,9 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-5 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
         >
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-none w-full p-6 space-y-4 shadow-2xl">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
             <div className="space-y-1">
               <h2 className="text-base font-bold text-white">Keluar dari Meeting?</h2>
               <p className="text-xs text-slate-400 leading-relaxed">

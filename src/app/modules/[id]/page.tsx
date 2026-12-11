@@ -870,7 +870,7 @@ export default function ModuleSubMaterialsPage() {
 
   if (!activeModule) {
     return (
-      <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center w-full max-w-none my-8 space-y-4 shadow-sm">
+      <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center max-w-xl mx-auto my-8 space-y-4 shadow-sm">
         <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
           <AlertTriangle className="w-6 h-6" />
         </div>
@@ -2558,7 +2558,7 @@ export default function ModuleSubMaterialsPage() {
       {/* Modal Penyesuaian Checkpoint Gating Ujian (Frame Kotak) */}
       {editingExamModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-full max-w-none max-h-[90vh] overflow-y-auto p-4 sm:p-6 shadow-2xl border border-amber-200 space-y-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 shadow-2xl border border-amber-200 space-y-4">
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="p-2 rounded-xl bg-amber-500 text-white shrink-0">
@@ -2689,7 +2689,7 @@ export default function ModuleSubMaterialsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
           <form
             onSubmit={handleSaveMaterialEdit}
-            className="bg-white/95 backdrop-blur-sm rounded-3xl w-full max-w-none max-h-[90vh] overflow-y-auto p-5 shadow-2xl border border-blue-200 space-y-3 text-xs"
+            className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 shadow-2xl border border-blue-200 space-y-3 text-xs"
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-200">
               <h3 className="text-sm font-black text-slate-900">
