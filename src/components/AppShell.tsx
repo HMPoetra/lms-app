@@ -777,7 +777,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               {children}
             </PageTransitionFrame>
           ) : (
-            <div className="max-w-md mx-auto my-12 bg-white rounded-2xl p-7 sm:p-8 border border-slate-200 shadow-sm text-center space-y-5">
+            <div className="w-full my-12 bg-white rounded-2xl p-7 sm:p-8 border border-slate-200 shadow-sm text-center space-y-5">
               <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
                 <ShieldAlert className="w-6 h-6" />
               </div>
@@ -1043,7 +1043,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         className="no-print fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white border-t border-slate-200 shadow-[0_-4px_16px_-6px_rgba(15,23,42,0.08)] pb-[max(0.35rem,env(safe-area-inset-bottom))]"
       >
         {activeRole === "trainee" ? (
-          <div className="grid grid-cols-5 h-16 max-w-xl mx-auto">
+          <div className="grid grid-cols-5 h-16 w-full">
             {traineeSectionItems.map((item) => {
               const isActive =
                 isInTraineeArea && activeTraineeTabOnPage === item.tab;
@@ -1122,7 +1122,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </button>
           </div>
         ) : (
-          <div className={`grid h-16 max-w-2xl mx-auto ${mobileNonTraineeColsClass}`}>
+          <div className={`grid h-16 w-full ${mobileNonTraineeColsClass}`}>
             {primaryMobileNavItems.map((item) => {
               const NavIcon = navIconByHref[item.href] || Award;
               const isActive = isNavHrefActive(item.href);

@@ -74,7 +74,7 @@ export function PageLoadingView({
       aria-busy="true"
       aria-live="polite"
     >
-      <div className="max-w-7xl mx-auto space-y-6">
+      <div className="w-full space-y-6">
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="w-11 h-11 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
@@ -97,7 +97,7 @@ export function PageLoadingView({
         </div>
 
         {variant === "print" ? (
-          <div className="max-w-3xl mx-auto rounded-2xl bg-white border border-slate-200 p-8 space-y-5">
+          <div className="w-full rounded-2xl bg-white border border-slate-200 p-8 space-y-5">
             <div className="h-6 w-48 lms-skeleton" />
             <div className="h-10 w-3/4 lms-skeleton" />
             <div className="h-44 w-full lms-skeleton" />

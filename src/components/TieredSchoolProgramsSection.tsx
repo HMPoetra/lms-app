@@ -1176,7 +1176,7 @@ export const TieredSchoolProgramsSection: React.FC<
       {/* Modal Create / Edit Program Sekolah Berjenjang */}
       {programModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/20 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 pt-16 sm:pt-10 overflow-y-auto">
-          <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-[min(96vw,980px)] max-w-none max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto my-auto p-4 sm:p-6 shadow-2xl border border-slate-200">
+          <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-full max-w-none max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto my-auto p-4 sm:p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base sm:text-lg font-bold text-slate-900">
                 {editingProgramId !== null
@@ -1333,7 +1333,7 @@ export const TieredSchoolProgramsSection: React.FC<
       {/* Modal Create / Edit Session Builder */}
       {sessionModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/20 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 pt-16 sm:pt-10 overflow-y-auto">
-          <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-[min(96vw,980px)] max-w-none max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto my-auto p-4 sm:p-6 shadow-2xl border border-slate-200">
+          <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-full max-w-none max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto my-auto p-4 sm:p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <h3 className="text-base sm:text-lg font-bold text-slate-900">

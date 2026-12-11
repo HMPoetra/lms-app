@@ -1005,7 +1005,7 @@ export default function SettingsMasterAuditPage() {
             if (e.target === e.currentTarget) setSelectedAuditItem(null);
           }}
         >
-          <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-[min(96vw,980px)] max-w-none p-6 space-y-4 border border-slate-200 shadow-2xl text-xs">
+          <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-full max-w-none p-6 space-y-4 border border-slate-200 shadow-2xl text-xs">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-bold text-[10px]">
@@ -1077,7 +1077,7 @@ export default function SettingsMasterAuditPage() {
         >
           <form
             onSubmit={confirmDeleteMasterWithReassign}
-            className="bg-white/95 backdrop-blur-sm rounded-3xl w-[min(96vw,980px)] max-w-none p-6 space-y-4 border border-slate-200 shadow-2xl text-xs"
+            className="bg-white/95 backdrop-blur-sm rounded-3xl w-full max-w-none p-6 space-y-4 border border-slate-200 shadow-2xl text-xs"
           >
             <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3">
               <div>

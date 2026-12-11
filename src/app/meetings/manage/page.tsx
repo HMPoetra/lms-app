@@ -907,7 +907,7 @@ export default function ManageVirtualMeetingsPage() {
         >
           <form
             onSubmit={handleSaveEdit}
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-[min(96vw,980px)] max-w-none max-h-[90vh] flex flex-col overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-none max-h-[90vh] flex flex-col overflow-hidden"
           >
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
               <div>
