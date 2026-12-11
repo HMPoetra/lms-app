@@ -462,7 +462,7 @@ export default function ManageVirtualMeetingsPage() {
 
   if (!loading && !canCreate && manageableRooms.length === 0) {
     return (
-      <div className="max-w-xl mx-auto bg-white rounded-2xl border border-rose-200 p-8 text-center space-y-4">
+      <div className="w-full max-w-none bg-white rounded-2xl border border-rose-200 p-8 text-center space-y-4">
         <ShieldAlert className="w-10 h-10 text-rose-500 mx-auto" />
         <div className="space-y-1">
           <h1 className="text-lg font-bold text-slate-900">Akses Pengelolaan Dibatasi</h1>

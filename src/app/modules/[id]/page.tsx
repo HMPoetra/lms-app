@@ -870,7 +870,7 @@ export default function ModuleSubMaterialsPage() {
 
   if (!activeModule) {
     return (
-      <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center max-w-xl mx-auto my-8 space-y-4 shadow-sm">
+      <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center w-full max-w-none my-8 space-y-4 shadow-sm">
         <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
           <AlertTriangle className="w-6 h-6" />
         </div>

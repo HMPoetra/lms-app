@@ -251,7 +251,7 @@ export default function LibraryManageResourcesPage() {
 
   if (loading) {
     return (
-      <div className="max-w-6xl mx-auto space-y-5 animate-pulse">
+      <div className="w-full max-w-none space-y-5 animate-pulse">
         <div className="h-10 w-64 rounded-xl bg-slate-200/70" />
         <div className="h-36 rounded-2xl bg-white border border-slate-200" />
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
@@ -265,7 +265,7 @@ export default function LibraryManageResourcesPage() {
 
   if (errorMsg || !item) {
     return (
-      <div className="max-w-2xl mx-auto py-8 space-y-4">
+      <div className="w-full max-w-none py-8 space-y-4">
         <Link
           href="/library"
           onClick={() => dispatchNavigationStart("/library")}
@@ -297,7 +297,7 @@ export default function LibraryManageResourcesPage() {
 
   if (!item.canEdit) {
     return (
-      <div className="max-w-xl mx-auto py-10">
+      <div className="w-full max-w-none py-10">
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-4">
           <ShieldAlert className="w-10 h-10 text-amber-500 mx-auto" />
           <h1 className="text-xl font-bold text-slate-900">
@@ -324,7 +324,7 @@ export default function LibraryManageResourcesPage() {
   const allResources = Array.isArray(item.resources) ? item.resources : [];
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="w-full max-w-none space-y-6">
       {/* Top Action Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link

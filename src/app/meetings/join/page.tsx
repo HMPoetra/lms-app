@@ -56,7 +56,7 @@ export default function JoinVirtualMeetingPage() {
   };
 
   return (
-    <div className="max-w-xl mx-auto space-y-6">
+    <div className="w-full max-w-none space-y-6">
       <Link
         href="/meetings"
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-blue-600 transition"

@@ -143,7 +143,7 @@ export default function TraineeModuleDocumentDetailPage() {
 
   if (!targetEnrollment || !isOwnedOrAllowed || !entry) {
     return (
-      <div className="max-w-2xl mx-auto py-8">
+      <div className="w-full max-w-none py-8">
         <div className="bg-white rounded-2xl p-8 border border-slate-200 shadow-sm text-center space-y-4">
           <div className="w-12 h-12 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center mx-auto">
             <GraduationCap className="w-6 h-6 text-slate-400" />
@@ -406,7 +406,7 @@ export default function TraineeModuleDocumentDetailPage() {
                   {companyName}
                 </p>
 
-                <p className="text-xs sm:text-sm text-slate-700 max-w-2xl mx-auto pt-1 leading-relaxed">
+                <p className="text-xs sm:text-sm text-slate-700 w-full max-w-none pt-1 leading-relaxed">
                   Telah menyelesaikan seluruh modul materi wajib, lulus quiz, dan ujian
                   evaluasi pada modul:{" "}
                   <strong className="text-slate-900 font-bold">
@@ -424,7 +424,7 @@ export default function TraineeModuleDocumentDetailPage() {
                   STATUS: LULUS TERVERIFIKASI • SKKNI 2026
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 pt-5 max-w-2xl mx-auto text-xs text-slate-700 border-t border-slate-200 items-end">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 pt-5 w-full max-w-none text-xs text-slate-700 border-t border-slate-200 items-end">
                   <div>
                     <div className="h-10 flex items-center justify-center">
                       <div className="font-serif italic text-sm text-blue-900 font-bold border-b border-slate-300 px-3 pb-0.5">

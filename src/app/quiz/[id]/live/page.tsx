@@ -410,7 +410,7 @@ export default function TrainerLiveQuizRoomPage() {
 
   if (loading) {
     return (
-      <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3 max-w-2xl mx-auto my-8">
+      <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3 w-full max-w-none my-8">
         <Loader2 className="w-7 h-7 text-purple-600 animate-spin mx-auto" />
         <p className="text-sm font-semibold text-slate-700">
           Menyiapkan Ruang Live Score &amp; Pengawasan Quiz...
@@ -421,7 +421,7 @@ export default function TrainerLiveQuizRoomPage() {
 
   if (errorMsg || !pkg) {
     return (
-      <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center space-y-4 max-w-xl mx-auto my-8">
+      <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center space-y-4 w-full max-w-none my-8">
         <AlertTriangle className="w-10 h-10 text-rose-500 mx-auto" />
         <h1 className="text-lg font-bold text-slate-900">Ruang Live Quiz Tidak Tersedia</h1>
         <p className="text-xs text-slate-500">{errorMsg || "Paket tidak ditemukan."}</p>
@@ -437,7 +437,7 @@ export default function TrainerLiveQuizRoomPage() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto space-y-5 pb-10">
+    <div className="w-full max-w-none space-y-5 pb-10">
       {/* Top Header & Manual Trainer Controls */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

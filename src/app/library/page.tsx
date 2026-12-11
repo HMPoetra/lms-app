@@ -303,7 +303,7 @@ export default function LibraryPage() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto space-y-5">
+    <div className="w-full max-w-none space-y-5">
       {/* Page Header */}
       <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-start gap-3.5 min-w-0">

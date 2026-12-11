@@ -556,7 +556,7 @@ export default function PreJoinLobbyPage() {
   }
 
   return (
-    <div className={`max-w-6xl mx-auto space-y-5 ${!isAuthenticated ? "py-6 px-4 sm:px-6" : ""}`}>
+    <div className={`w-full max-w-none space-y-5 ${!isAuthenticated ? "py-6 px-4 sm:px-6" : ""}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Link

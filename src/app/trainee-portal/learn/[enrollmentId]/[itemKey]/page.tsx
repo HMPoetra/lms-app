@@ -336,7 +336,7 @@ export default function TraineeLessonDetailPage() {
 
   if (!activeEnrollment || !activeModule || !selectedQueueItem) {
     return (
-      <div className="max-w-2xl mx-auto my-8 bg-white rounded-2xl p-7 sm:p-10 border border-slate-200 shadow-sm text-center space-y-4">
+      <div className="w-full max-w-none my-8 bg-white rounded-2xl p-7 sm:p-10 border border-slate-200 shadow-sm text-center space-y-4">
         <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center">
           <BookOpen className="w-6 h-6" />
         </div>
@@ -403,7 +403,7 @@ export default function TraineeLessonDetailPage() {
     totalQueueCount > 0 ? Math.round((completedQueueCount / totalQueueCount) * 100) : 0;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-5">
+    <div className="w-full max-w-none space-y-5">
       {/* Top Navigation Bar */}
       <div className="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200/90 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">

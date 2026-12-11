@@ -215,7 +215,7 @@ export default function LibraryDetailPage() {
 
   if (loading) {
     return (
-      <div className="max-w-4xl mx-auto space-y-5 animate-pulse">
+      <div className="w-full max-w-none space-y-5 animate-pulse">
         <div className="h-10 w-48 rounded-xl bg-slate-200/70" />
         <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
           <div className="flex gap-2">
@@ -233,7 +233,7 @@ export default function LibraryDetailPage() {
 
   if (errorMsg || !item) {
     return (
-      <div className="max-w-2xl mx-auto space-y-4 py-6">
+      <div className="w-full max-w-none space-y-4 py-6">
         <Link
           href="/library"
           onClick={() => dispatchNavigationStart("/library")}
@@ -373,7 +373,7 @@ export default function LibraryDetailPage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="w-full max-w-none space-y-6">
       {/* Top Back Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link

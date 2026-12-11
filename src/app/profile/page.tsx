@@ -345,7 +345,7 @@ export default function PersonalProfileSettingsPage() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
+    <div className="w-full space-y-6">
       {/* Hero Summary Card */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 sm:p-7 space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
@@ -806,7 +806,7 @@ export default function PersonalProfileSettingsPage() {
         {/* TAB 2: SECURITY & PASSWORD */}
         {activeTab === "security" && (
           <div className="p-5 sm:p-7 space-y-6 text-xs">
-            <form onSubmit={handleSavePassword} className="space-y-4 max-w-xl">
+            <form onSubmit={handleSavePassword} className="space-y-4 w-full">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
                   {t("profile.securityTitle")}
@@ -943,12 +943,12 @@ export default function PersonalProfileSettingsPage() {
               <h2 className="text-base font-bold text-slate-900">
                 {t("profile.languageTitle")}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5 max-w-2xl leading-relaxed">
+              <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
                 {t("profile.languageSubtitle")}
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl" data-no-translate="true">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full" data-no-translate="true">
               <button
                 type="button"
                 onClick={() => {

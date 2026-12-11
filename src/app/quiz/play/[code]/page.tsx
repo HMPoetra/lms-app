@@ -933,7 +933,7 @@ export default function PublicQuizPlayerPage() {
     <div className="min-h-[100dvh] bg-gradient-to-br from-indigo-50 via-fuchsia-50/45 to-cyan-50/70 text-slate-900 pb-14">
       {/* Top Bar */}
       <header className="sticky top-0 z-30 bg-white/95 border-b border-indigo-100 shadow-2xs">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+        <div className="w-full max-w-none px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           <Link
             href="/quiz/play"
             className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-indigo-700 transition"
@@ -964,7 +964,7 @@ export default function PublicQuizPlayerPage() {
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 pt-6 space-y-5">
+      <main className="w-full max-w-none px-4 sm:px-6 pt-6 space-y-5">
         {/* Vibrant Arena Hero Title Card */}
         <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 p-5 sm:p-7 text-white shadow-lg shadow-indigo-500/15">
           <div
