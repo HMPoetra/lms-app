@@ -861,17 +861,49 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
       );
     }
 
-    if (resolved.kind === "image") {
+        if (resolved.kind === "image") {
       return (
-        <div className="rounded-xl bg-slate-900/5 border border-slate-200 p-3 flex flex-col items-center justify-center">
+        <div className="rounded-xl bg-slate-900/5 border border-slate-200 p-3 flex flex-col items-center justify-center gap-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={resolved.embedUrl}
             alt={title}
-            className={`max-w-full ${
-              expandedModal ? "max-h-[74vh]" : compact ? "max-h-[320px]" : "max-h-[480px]"
-            } rounded-lg object-contain shadow-xs`}
+            loading="lazy"
+            onError={(e) => {
+              const el = e.currentTarget as HTMLImageElement;
+              if (el.dataset.fallbackTried === "1") {
+                el.style.display = "none";
+                const parent = el.parentElement;
+                if (parent && !parent.querySelector('[data-img-fallback="1"]')) {
+                  const msg = document.createElement("div");
+                  msg.setAttribute("data-img-fallback", "1");
+                  msg.className = "w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-xs text-amber-800 text-center";
+                  msg.textContent = "Foto/gambar tidak dapat dimuat (file tidak tersedia atau tautan kedaluwarsa). Gunakan tautan di bawah untuk membuka sumber.";
+                  parent.appendChild(msg);
+                }
+                return;
+              }
+              el.dataset.fallbackTried = "1";
+              if (resolved.embedUrl.startsWith("/api/materials/file/")) {
+                const sep = resolved.embedUrl.includes("?") ? "&" : "?";
+                el.src = resolved.embedUrl + sep + "retry=" + Date.now();
+              } else {
+                el.style.display = "none";
+                const parent = el.parentElement;
+                if (parent && !parent.querySelector('[data-img-fallback="1"]')) {
+                  const msg = document.createElement("div");
+                  msg.setAttribute("data-img-fallback", "1");
+                  msg.className = "w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-xs text-amber-800 text-center";
+                  msg.textContent = "Foto/gambar tidak dapat dimuat (tautan mungkin kedaluwarsa). Minta pengunggah memperbarui tautan gambar.";
+                  parent.appendChild(msg);
+                }
+              }
+            }}
+            className={`max-w-full ${expandedModal ? "max-h-[74vh]" : compact ? "max-h-[320px]" : "max-h-[480px]"} rounded-lg object-contain shadow-xs bg-white`}
           />
+          <a href={resolved.embedUrl} target="_blank" rel="noreferrer noopener" className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 underline underline-offset-2">
+            Buka gambar di tab baru
+          </a>
         </div>
       );
     }
@@ -1357,5 +1389,6 @@ export const InAppResourceModal: React.FC<InAppResourceModalProps> = ({
     </div>
   );
 };
+
 
 

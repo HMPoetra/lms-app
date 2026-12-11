@@ -1,4 +1,4 @@
-export type UserRole =
+﻿export type UserRole =
   | "kepala_admin"
   | "admin"
   | "trainer"
@@ -76,6 +76,7 @@ export interface UserAccount {
   jobPositionId: number;
   jobLevelId: number;
   division?: string;
+  profilePhotoUrl?: string;
   isActive: boolean;
   password?: string;
   createdAt: string;
@@ -526,3 +527,4 @@ export interface LMSStoreSnapshot {
   tieredPrograms?: TieredSchoolProgram[];
   personalNotesByUserMaterial?: Record<string, Record<number, string>>;
 }
+

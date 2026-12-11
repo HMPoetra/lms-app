@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, {
   createContext,
@@ -200,6 +200,7 @@ export interface LMSContextType {
     jobPositionId?: number;
     jobLevelId?: number;
     division?: string;
+    profilePhotoUrl?: string;
     password?: string;
   }) => ActionResult;
 
@@ -416,6 +417,12 @@ export interface LMSContextType {
     quizPackageId: string,
     unlinkFromModuleId?: number
   ) => ActionResult;
+  duplicateQuizPackage: (params: {
+    sourceQuizPackageId: string;
+    title?: string;
+    linkedModuleIds?: number[];
+    targetTieredSessions?: Array<{ programId: number; sessionId: string }>;
+  }) => Promise<ActionResult<ModuleQuizPackage & { totalItems: number }>>;
 
   getModuleActiveCategories: (moduleId: number) => QuizCategory[];
   enableModuleCategory: (moduleId: number, category: QuizCategory) => void;
@@ -895,7 +902,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       if (isActive()) {
         setSessionCheckError(
-          "Koneksi ke server sedang terganggu saat memverifikasi sesi Anda. Data tidak hilang — coba muat ulang."
+          "Koneksi ke server sedang terganggu saat memverifikasi sesi Anda. Data tidak hilang â€” coba muat ulang."
         );
       }
     }
@@ -1245,6 +1252,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     jobPositionId?: number;
     jobLevelId?: number;
     division?: string;
+    profilePhotoUrl?: string;
     password?: string;
   }): ActionResult => {
     const actor = currentUserRef.current;
@@ -1252,6 +1260,10 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (nextName.length < 2) return { ok: false, error: "Nama minimal 2 karakter." };
     const nextDivision =
       patch.division !== undefined ? patch.division.trim() || undefined : actor.division;
+    const nextPhoto =
+      patch.profilePhotoUrl !== undefined
+        ? patch.profilePhotoUrl.trim() || undefined
+        : actor.profilePhotoUrl;
     const updated: UserAccount = {
       ...actor,
       fullName: nextName,
@@ -1262,6 +1274,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       jobPositionId: patch.jobPositionId ?? actor.jobPositionId,
       jobLevelId: patch.jobLevelId ?? actor.jobLevelId,
       division: nextDivision,
+      profilePhotoUrl: nextPhoto,
     };
     currentUserRef.current = updated;
     setCurrentUser(updated);
@@ -1284,7 +1297,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ),
     }));
     enqueueServerAction("UPDATE_OWN_PROFILE", patch as Record<string, unknown>);
-    notifyAction("success", "Profil pribadi diperbarui.");
+    notifyAction("success", patch.password ? "Profil/kata sandi diperbarui." : "Profil pribadi diperbarui.");
     return { ok: true, data: updated };
   };
 
@@ -2937,6 +2950,23 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     enqueueServerAction("DELETE_SUBMISSION", { submissionId });
   };
 
+  const duplicateQuizPackage: LMSContextType["duplicateQuizPackage"] = async (params) => {
+    const denied = requirePermission<ModuleQuizPackage & { totalItems: number }>(
+      "manage_quiz",
+      "Anda tidak memiliki izin menduplikat kuis."
+    );
+    if (denied) return denied;
+    return executeServerActionDirect<ModuleQuizPackage & { totalItems: number }>(
+      "DUPLICATE_QUIZ_PACKAGE",
+      {
+        sourceQuizPackageId: params.sourceQuizPackageId,
+        title: params.title,
+        linkedModuleIds: params.linkedModuleIds || [],
+        targetTieredSessions: params.targetTieredSessions || [],
+      }
+    );
+  };
+
   const deleteAssessmentSubmissionsBulk = async (
     submissionIds: number[]
   ): Promise<ActionResult<{ deletedCount: number }>> => {
@@ -3688,6 +3718,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createQuizPackage,
       updateQuizPackageModules,
       deleteQuizPackage,
+    duplicateQuizPackage,
       getModuleActiveCategories,
       enableModuleCategory,
       removeModuleCategory,
@@ -3793,3 +3824,5 @@ export const useLMS = () => {
   if (!ctx) throw new Error("useLMS must be used within an LMSProvider");
   return ctx;
 };
+
+

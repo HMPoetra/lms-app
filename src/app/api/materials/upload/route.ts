@@ -1,4 +1,4 @@
-import fs from "node:fs";
+﻿import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
@@ -120,19 +120,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const canUpload =
-    hasPermission(actor.role, "manage_module") ||
-    hasPermission(actor.role, "manage_quiz") ||
-    hasPermission(actor.role, "manage_reports") ||
-    hasPermission(actor.role, "manage_library") ||
-    hasPermission(actor.role, "submit_assessment_as_trainee");
 
-  if (!canUpload) {
-    return NextResponse.json(
-      { ok: false, error: "Peran Anda tidak diizinkan mengunggah berkas materi atau tugas." },
-      { status: 403 }
-    );
-  }
 
   const rl = rateLimiter.check(`upload:${actor.id}`, 60, 60_000);
   if (!rl.allowed) {
@@ -149,6 +137,23 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { ok: false, error: "Request upload harus menggunakan multipart/form-data." },
       { status: 400 }
+    );
+  }
+
+  const purposeRaw = String(formData.get("purpose") || "").trim().toLowerCase();
+  const isProfilePhotoUpload = purposeRaw === "profile_photo";
+  const canUpload =
+    isProfilePhotoUpload ||
+    hasPermission(actor.role, "manage_module") ||
+    hasPermission(actor.role, "manage_quiz") ||
+    hasPermission(actor.role, "manage_reports") ||
+    hasPermission(actor.role, "manage_library") ||
+    hasPermission(actor.role, "submit_assessment_as_trainee");
+
+  if (!canUpload) {
+    return NextResponse.json(
+      { ok: false, error: "Peran Anda tidak diizinkan mengunggah berkas materi atau tugas." },
+      { status: 403 }
     );
   }
 
@@ -178,13 +183,20 @@ export async function POST(request: Request) {
   const isImage = Boolean(IMAGE_EXT_MIME[ext]);
   const docMeta = DOC_EXT_MIME[ext];
 
-  if (!isImage && !docMeta) {
+    if (!isImage && !docMeta) {
     return NextResponse.json(
       {
         ok: false,
         error:
           "Format file tidak didukung. Gunakan PDF, Word (DOC/DOCX), PPTX, atau Gambar (JPG/JPEG/PNG/WEBP/GIF maks. 5 MB).",
       },
+      { status: 400 }
+    );
+  }
+
+  if (isProfilePhotoUpload && !isImage) {
+    return NextResponse.json(
+      { ok: false, error: "Foto profil harus berupa gambar (JPG/PNG/WEBP/GIF)." },
       { status: 400 }
     );
   }
@@ -285,3 +297,6 @@ export async function POST(request: Request) {
     { status: 201 }
   );
 }
+
+
+

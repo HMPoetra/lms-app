@@ -1,4 +1,4 @@
-import {
+﻿import {
   AssessmentSubmissionRecord,
   AuditLogItem,
   CaseStudyTask,
@@ -245,6 +245,7 @@ function mapRawUserWithHash(r: Record<string, unknown>): DbUserRow {
     jobPositionId: Number(r.job_position_id),
     jobLevelId: Number(r.job_level_id),
     division: r.division ? String(r.division) : undefined,
+    profilePhotoUrl: r.profile_photo_url ? String(r.profile_photo_url) : undefined,
     isActive: Number(r.is_active) === 1,
     passwordHash: String(r.password_hash || ""),
     createdAt: String(r.created_at),
@@ -2097,3 +2098,6 @@ export async function allocateNextTableId(table: string): Promise<number> {
 }
 
 export { formatPostgrestInList };
+
+
+

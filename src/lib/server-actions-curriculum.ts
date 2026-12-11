@@ -1,4 +1,4 @@
-import {
+﻿import {
   ApprovalStatus,
   CaseStudyTask,
   CrosswordClueItem,
@@ -1143,6 +1143,10 @@ export function handleCurriculumAndMasterAction(params: {
         p.gender === "Male" || p.gender === "Female"
           ? (p.gender as UserAccount["gender"])
           : existingActor.gender;
+      const nextPhoto =
+        typeof p.profilePhotoUrl === "string"
+          ? (p.profilePhotoUrl.trim() || undefined)
+          : (p.profilePhotoUrl === null ? undefined : existingActor.profilePhotoUrl);
 
       const nextHashes = new Map<string, string>();
       if (validated.data.password) {
@@ -1160,6 +1164,7 @@ export function handleCurriculumAndMasterAction(params: {
             jobPositionId: nextPositionId,
             jobLevelId: nextLevelId,
             division: nextDivision,
+            profilePhotoUrl: nextPhoto,
           }
           : u
       );
@@ -2417,6 +2422,176 @@ export function handleCurriculumAndMasterAction(params: {
       return { ok: true, data: created, nextSnap };
     }
 
+    case "DUPLICATE_QUIZ_PACKAGE": {
+      if (!hasPermission(actor.role, "manage_quiz")) {
+        return fail("Anda tidak memiliki izin menduplikat paket evaluasi.");
+      }
+      const sourceId = String(p.sourceQuizPackageId || "");
+      const source = snap.quizPackages.find((x) => x.id === sourceId);
+      if (!source) return fail("Paket kuis sumber tidak ditemukan.");
+
+      const newTitle =
+        sanitizePlainText(p.title, 200) || `${source.title} (Salinan)`;
+      const linkedModuleIds = Array.isArray(p.linkedModuleIds)
+        ? Array.from(
+            new Set(
+              p.linkedModuleIds
+                .map(Number)
+                .filter((x) => Number.isInteger(x) && x > 0 && snap.modules.some((m) => m.id === x))
+            )
+          )
+        : [];
+      if (
+        linkedModuleIds.length > 0 &&
+        !linkedModuleIds.every((mid) => canManageCurriculumForModule(actor, snap, mid))
+      ) {
+        return fail("Anda hanya dapat mengaitkan salinan kuis ke modul milik Anda sendiri.");
+      }
+
+      const rawTargets = Array.isArray(p.targetTieredSessions) ? p.targetTieredSessions : [];
+      const tieredTargets = rawTargets
+        .map((t) => {
+          const obj = (t || {}) as { programId?: unknown; sessionId?: unknown };
+          return { programId: Number(obj.programId), sessionId: String(obj.sessionId || "") };
+        })
+        .filter((t) => Number.isInteger(t.programId) && t.programId > 0 && t.sessionId);
+      for (const t of tieredTargets) {
+        const prog = (snap.tieredPrograms || []).find((x) => x.id === t.programId);
+        if (!prog || !prog.sessions.some((s) => s.id === t.sessionId)) {
+          return fail("Sesi program tujuan tidak ditemukan.");
+        }
+        if (
+          actor.role !== "kepala_admin" &&
+          prog.ownerTrainerId !== actor.id &&
+          prog.createdBy !== actor.id
+        ) {
+          return fail(`Anda tidak berwenang menambah kuis ke program "${prog.title}".`);
+        }
+      }
+
+      const newPkgId = `qpkg-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+      const primaryModuleId = linkedModuleIds[0] || 0;
+      const created: ModuleQuizPackage = {
+        ...source,
+        id: newPkgId,
+        moduleId: primaryModuleId,
+        linkedModuleIds,
+        title: newTitle,
+        shareCode: deriveQuizShareCode(newPkgId, undefined),
+        createdBy: actor.id,
+        createdAt: formatDateTimeNow().slice(0, 10),
+      };
+
+      const belongsToSource = (item: { quizPackageId?: string; moduleId: number }) =>
+        item.quizPackageId === source.id;
+
+      let nextMcId = snap.mcQuestions.reduce((mx, x) => Math.max(mx, x.id), 0);
+      const clonedMc = snap.mcQuestions.filter(belongsToSource).map((q) => ({
+        ...q,
+        options: [...q.options],
+        id: ++nextMcId,
+        moduleId: primaryModuleId,
+        quizPackageId: newPkgId,
+      }));
+      let nextEssayId = snap.essayPrompts.reduce((mx, x) => Math.max(mx, x.id), 0);
+      const clonedEssays = snap.essayPrompts.filter(belongsToSource).map((e) => ({
+        ...e,
+        rubricKeywords: [...(e.rubricKeywords || [])],
+        id: ++nextEssayId,
+        moduleId: primaryModuleId,
+        quizPackageId: newPkgId,
+      }));
+      let nextTaskId = snap.caseTasks.reduce((mx, x) => Math.max(mx, x.id), 0);
+      const clonedTasks = snap.caseTasks.filter(belongsToSource).map((t) => ({
+        ...t,
+        deliverables: [...(t.deliverables || [])],
+        id: ++nextTaskId,
+        moduleId: primaryModuleId,
+        quizPackageId: newPkgId,
+      }));
+      let nextClueId = snap.crosswordClues.reduce((mx, x) => Math.max(mx, x.id), 0);
+      const clonedClues = snap.crosswordClues.filter(belongsToSource).map((c) => ({
+        ...c,
+        id: ++nextClueId,
+        moduleId: primaryModuleId,
+        quizPackageId: newPkgId,
+      }));
+      let nextGameId = snap.sopGames.reduce((mx, x) => Math.max(mx, x.id), 0);
+      const clonedGames = snap.sopGames.filter(belongsToSource).map((g) => ({
+        ...g,
+        orderedSteps: [...(g.orderedSteps || [])],
+        stepWeights: g.stepWeights ? [...g.stepWeights] : undefined,
+        id: ++nextGameId,
+        moduleId: primaryModuleId,
+        quizPackageId: newPkgId,
+      }));
+
+      const totalCloned =
+        clonedMc.length + clonedEssays.length + clonedTasks.length + clonedClues.length + clonedGames.length;
+
+      let nextSnap: LMSStoreSnapshot = {
+        ...snap,
+        quizPackages: [...snap.quizPackages, created],
+        mcQuestions: [...snap.mcQuestions, ...clonedMc],
+        essayPrompts: [...snap.essayPrompts, ...clonedEssays],
+        caseTasks: [...snap.caseTasks, ...clonedTasks],
+        crosswordClues: [...snap.crosswordClues, ...clonedClues],
+        sopGames: [...snap.sopGames, ...clonedGames],
+      };
+
+      if (tieredTargets.length > 0) {
+        nextSnap = {
+          ...nextSnap,
+          tieredPrograms: (nextSnap.tieredPrograms || []).map((tp) => {
+            const forProg = tieredTargets.filter((t) => t.programId === tp.id);
+            if (forProg.length === 0) return tp;
+            return {
+              ...tp,
+              updatedAt: formatDateTimeNow().slice(0, 10),
+              sessions: normalizeTieredProgramSessions(
+                tp.sessions.map((s) =>
+                  forProg.some((t) => t.sessionId === s.id)
+                    ? {
+                        ...s,
+                        quizPackageIds: Array.from(new Set([...(s.quizPackageIds || []), newPkgId])),
+                        moduleIds: Array.from(new Set([...(s.moduleIds || []), ...linkedModuleIds])),
+                      }
+                    : s
+                )
+              ),
+            };
+          }),
+        };
+      }
+
+      if (linkedModuleIds.length > 0) {
+        nextSnap = syncCategoriesAndWeightsInSnapshot(nextSnap, linkedModuleIds, actor, {
+          auditReason: `Paket evaluasi "${newTitle}" diduplikat dari "${source.title}"`,
+        });
+        for (const mid of linkedModuleIds) {
+          nextSnap = reconcileModuleEnrollmentsInSnapshot({
+            snap: nextSnap,
+            moduleId: mid,
+            actor,
+            allocateCertSeq,
+            grandfatherCompleted: true,
+          });
+        }
+      }
+      nextSnap = {
+        ...nextSnap,
+        auditLogs: audit(
+          nextSnap,
+          "DUPLICATE_QUIZ_PACKAGE",
+          "quiz_packages",
+          { sourceQuizPackageId: source.id },
+          { id: newPkgId, title: newTitle, totalItems: totalCloned, linkedModuleIds, tieredTargets },
+          newPkgId
+        ),
+      };
+      return { ok: true, data: { ...created, totalItems: totalCloned }, nextSnap };
+    }
+
     case "UPDATE_QUIZ_PACKAGE_MODULES": {
       if (!hasPermission(actor.role, "manage_quiz")) return fail("Izin ditolak.");
       const pkgId = String(p.quizPackageId || "");
@@ -3200,3 +3375,4 @@ export function handleCurriculumAndMasterAction(params: {
       return null;
   }
 }
+

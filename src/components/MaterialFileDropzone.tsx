@@ -301,7 +301,18 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
           <img
             src={currentUrl}
             alt="Pratinjau gambar terunggah"
-            className="w-16 h-12 object-cover rounded-lg border border-slate-200 shrink-0"
+            className="w-16 h-12 object-cover rounded-lg border border-slate-200 shrink-0 bg-slate-50"
+            onError={(e) => {
+              const el = e.currentTarget as HTMLImageElement;
+              if (el.dataset.fallbackTried === '1') { el.style.display = 'none'; return; }
+              el.dataset.fallbackTried = '1';
+              if (currentUrl.startsWith('/api/materials/file/')) {
+                const sep = currentUrl.includes('?') ? '&' : '?';
+                el.src = currentUrl + sep + 'retry=' + Date.now();
+              } else {
+                el.style.display = 'none';
+              }
+            }}
           />
           <div className="text-[11px] text-slate-600 min-w-0">
             <div className="font-semibold text-slate-800">Pratinjau Gambar Tersemat</div>

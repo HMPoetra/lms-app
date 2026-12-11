@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -67,8 +67,11 @@ export default function PersonalProfileSettingsPage() {
   );
   const [jobLevelId, setJobLevelId] = useState<number>(currentUser?.jobLevelId || 1);
   const [division, setDivision] = useState<string>(currentUser?.division || "");
+  const [profilePhotoUrl, setProfilePhotoUrl] = useState<string>(currentUser?.profilePhotoUrl || "");
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSaved, setProfileSaved] = useState(false);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoBroken, setPhotoBroken] = useState(false);
 
   // Security / Password form state
   const [newPassword, setNewPassword] = useState("");
@@ -88,6 +91,8 @@ export default function PersonalProfileSettingsPage() {
     setJobPositionId(currentUser.jobPositionId || jobPositions[0]?.id || 1);
     setJobLevelId(currentUser.jobLevelId || jobLevels[0]?.id || 1);
     setDivision(currentUser.division || "");
+    const localPhoto = typeof window !== "undefined" ? window.localStorage.getItem(`lms.profile.photo.${currentUser.id}`) || "" : "";
+    setProfilePhotoUrl(currentUser.profilePhotoUrl || localPhoto || "");
   }, [currentUser, companies, placements, jobPositions, jobLevels]);
 
   const roleMeta =
@@ -160,7 +165,7 @@ export default function PersonalProfileSettingsPage() {
     setProfileSaved(false);
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+    const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
     setProfileError(null);
     setProfileSaved(false);
@@ -184,11 +189,18 @@ export default function PersonalProfileSettingsPage() {
       jobPositionId,
       jobLevelId,
       division: validated.data.division ?? "",
+      profilePhotoUrl: profilePhotoUrl || "",
     });
     if (!res.ok) {
       setProfileError(res.error || tr("Gagal memperbarui profil.", "Failed to update profile."));
       return;
     }
+        try {
+      if (currentUser) {
+        const photoKey = `lms.profile.photo.${currentUser.id}`; if (profilePhotoUrl) window.localStorage.setItem(photoKey, profilePhotoUrl);
+        else window.localStorage.removeItem(photoKey);
+      }
+    } catch {}
 
     setProfileSaved(true);
     notify({
@@ -258,6 +270,79 @@ export default function PersonalProfileSettingsPage() {
 
   const initials = getInitials(fullName || currentUser?.fullName || "U");
   const avatarGradient = getAvatarGradient(currentUser?.id || currentUser?.email || "user");
+  const effectivePhotoUrl = (profilePhotoUrl || currentUser?.profilePhotoUrl || "").trim();
+
+  const handleProfilePhotoUpload = async (file: File) => {
+    if (!currentUser) return;
+    setProfileError(null);
+    if (!file.type.startsWith("image/")) {
+      setProfileError(tr("File foto harus berupa gambar.", "Photo file must be an image."));
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setProfileError(tr("Ukuran foto maksimal 5 MB.", "Maximum photo size is 5 MB."));
+      return;
+    }
+    setPhotoUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("purpose", "profile_photo");
+      const res = await fetch("/api/materials/upload", { method: "POST", body: fd, credentials: "include" });
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string };
+      if (!res.ok || !json.ok || !json.url) {
+        throw new Error(json.error || tr("Gagal mengunggah foto profil.", "Failed to upload profile photo."));
+      }
+      const url = json.url;
+      setProfilePhotoUrl(url);
+      try { window.localStorage.setItem(`lms.profile.photo.${currentUser.id}`, url); } catch {}
+      const save = updateOwnProfile({ profilePhotoUrl: url });
+      if (!save.ok) {
+        // Keep local preview even if server profile field is not available yet.
+        notify({
+          type: "warning",
+          title: tr("Foto Disimpan Lokal", "Photo Saved Locally"),
+          message: tr(
+            "Foto berhasil diunggah, tapi belum tersimpan ke profil server (kemungkinan kolom foto profil belum ada di database). Foto tetap tampil di perangkat ini.",
+            "Photo uploaded, but could not be saved to server profile (profile photo column may be missing). It will still show on this device."
+          ),
+          category: "Profil",
+        });
+      } else {
+        notify({
+          type: "success",
+          title: tr("Foto Profil Diperbarui", "Profile Photo Updated"),
+          message: tr("Foto profil berhasil disimpan.", "Profile photo saved successfully."),
+          category: "Profil",
+        });
+      }
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : tr("Gagal mengunggah foto profil.", "Failed to upload profile photo."));
+      notify({
+        type: "error",
+        title: tr("Upload Foto Gagal", "Photo Upload Failed"),
+        message: err instanceof Error ? err.message : tr("Gagal mengunggah foto profil.", "Failed to upload profile photo."),
+        category: "Profil",
+      });
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
+
+  const handleRemoveProfilePhoto = () => {
+    if (!currentUser) return;
+    setProfilePhotoUrl("");
+    try { window.localStorage.removeItem(`lms.profile.photo.${currentUser.id}`); } catch {}
+    const res = updateOwnProfile({ profilePhotoUrl: "" });
+    notify({
+      type: res.ok ? "success" : "warning",
+      title: tr("Foto Profil", "Profile Photo"),
+      message: res.ok
+        ? tr("Foto profil dihapus.", "Profile photo removed.")
+        : tr("Foto dihapus dari tampilan lokal. Simpan profil untuk sinkronisasi server bila tersedia.", "Photo removed locally. Save profile to sync server if available."),
+      category: "Profil",
+    });
+  };
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -265,10 +350,24 @@ export default function PersonalProfileSettingsPage() {
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 sm:p-7 space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div className="flex items-start sm:items-center gap-4 min-w-0">
-            <div
-              className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br ${avatarGradient} text-white font-bold text-xl sm:text-2xl flex items-center justify-center shrink-0 shadow-md`}
-            >
-              {initials}
+            <div className="relative shrink-0">
+              <div
+                className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br ${avatarGradient} text-white font-bold text-xl sm:text-2xl flex items-center justify-center overflow-hidden shadow-md border border-white/60`}
+                title={tr("Foto profil", "Profile photo")}
+              >
+                {effectivePhotoUrl && !photoBroken ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={effectivePhotoUrl}
+                    alt={tr("Foto profil", "Profile photo")}
+                    className="w-full h-full object-cover"
+                    onError={() => setPhotoBroken(true)}
+                    onLoad={() => setPhotoBroken(false)}
+                  />
+                ) : (
+                  <span>{initials}</span>
+                )}
+              </div>
             </div>
             <div className="space-y-1.5 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -429,6 +528,50 @@ export default function PersonalProfileSettingsPage() {
               </div>
             )}
 
+            {/* Profile Photo */}
+            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div>
+                  <div className="text-sm font-bold text-slate-800">Foto Profil</div>
+                  <p className="text-[11px] text-slate-500 mt-1">Upload foto (JPG/PNG/WEBP/GIF, maks. 5 MB). Jika foto lama tidak tampil/kadaluarsa, upload ulang foto baru.</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <label className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${photoUploading ? 'opacity-60 pointer-events-none border-slate-200 bg-slate-100 text-slate-500' : 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'}`}>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      className="hidden"
+                      disabled={photoUploading}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.currentTarget.value = '';
+                        if (f) void handleProfilePhotoUpload(f);
+                      }}
+                    />
+                    <span>{photoUploading ? 'Mengunggah...' : (effectivePhotoUrl ? 'Ganti Foto' : 'Upload Foto')}</span>
+                  </label>
+                  {effectivePhotoUrl ? (
+                    <button
+                      type="button"
+                      onClick={handleRemoveProfilePhoto}
+                      className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
+                    >
+                      Hapus Foto
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+              {effectivePhotoUrl ? (
+                <div className="flex items-center gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={effectivePhotoUrl} alt="Preview foto profil" className="w-12 h-12 rounded-xl object-cover border border-slate-200 bg-white" onError={() => setPhotoBroken(true)} onLoad={() => setPhotoBroken(false)} />
+                  <p className="text-[11px] text-slate-500 break-all min-w-0">{effectivePhotoUrl}</p>
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-500">Belum ada foto profil. Avatar inisial akan digunakan.</p>
+              )}
+            </div>
+
             {/* Personal Identity */}
             <div className="space-y-4">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100 pb-2">
@@ -579,7 +722,7 @@ export default function PersonalProfileSettingsPage() {
                   >
                     {jobPositions.map((jp) => (
                       <option key={jp.id} value={jp.id}>
-                        {jp.positionName} — {jp.department}
+                        {jp.positionName} â€” {jp.department}
                       </option>
                     ))}
                   </select>
@@ -890,3 +1033,14 @@ export default function PersonalProfileSettingsPage() {
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
