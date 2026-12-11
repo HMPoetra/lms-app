@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { AlertTriangle, ChevronDown, Search, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, Search } from "lucide-react";
 import { useFeedback } from "@/context/FeedbackContext";
+import { FormModal } from "@/components/ui/FormModal";
 
 interface RepositoryModalFormProps {
   open: boolean;
@@ -55,74 +56,55 @@ export const RepositoryModalForm: React.FC<RepositoryModalFormProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
-      onClick={requestClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className={`w-full ${maxWidthClass} bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] my-auto`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3 bg-slate-50/70">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">{title}</h2>
-            {subtitle && (
-              <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
-            )}
-          </div>
+    <FormModal
+      open={open}
+      onClose={requestClose}
+      title={title}
+      subtitle={subtitle}
+      size={maxWidthClass === "max-w-lg" ? "md" : "lg"}
+      onSubmit={onSubmit}
+      closeOnBackdrop
+      footer={
+        <>
           <button
             type="button"
             onClick={requestClose}
-            aria-label="Tutup Form"
-            className="p-1.5 rounded-xl text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 transition"
+            className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition"
           >
-            <X className="w-4 h-4" />
+            Batal
           </button>
-        </div>
-
-        <form onSubmit={onSubmit} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
-          {usageWarning && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{usageWarning}</span>
-            </div>
-          )}
-
-          {validationError && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 flex items-start gap-2 font-medium">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{validationError}</span>
-            </div>
-          )}
-
-          {children}
-
-          <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={requestClose}
-              className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={submitDisabled}
-              className={`px-5 py-2 rounded-xl text-white font-semibold shadow-xs transition disabled:opacity-50 disabled:cursor-not-allowed ${
-                submitVariant === "danger"
-                  ? "bg-rose-600 hover:bg-rose-700"
-                  : "bg-blue-600 hover:bg-blue-700"
-              }`}
-            >
-              {submitLabel}
-            </button>
+          <button
+            type="submit"
+            disabled={submitDisabled}
+            className={`px-5 py-2 rounded-xl text-white font-semibold shadow-xs transition disabled:opacity-50 disabled:cursor-not-allowed ${
+              submitVariant === "danger"
+                ? "bg-rose-600 hover:bg-rose-700"
+                : "bg-blue-600 hover:bg-blue-700"
+            }`}
+          >
+            {submitLabel}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4 text-xs">
+        {usageWarning && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{usageWarning}</span>
           </div>
-        </form>
+        )}
+
+        {validationError && (
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 flex items-start gap-2 font-medium">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{validationError}</span>
+          </div>
+        )}
+
+        {children}
       </div>
-    </div>
+    </FormModal>
   );
 };
 

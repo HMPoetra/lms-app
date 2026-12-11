@@ -1,0 +1,1810 @@
+<!doctype html>
+<html lang="id">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Laporan Lengkap Keamanan, Uji Beban, dan Project - Megavision LMS</title>
+  <style>
+    :root {
+      --bg: #f5f8fc;
+      --card: #fff;
+      --ink: #162338;
+      --muted: #5f7088;
+      --line: #dbe6f2;
+      --brand: #0f4c81;
+      --brand2: #1d78c1;
+      --ok: #1f9d63;
+      --warn: #d48a00;
+      --risk: #d9534f;
+      --info: #4b74e6;
+      --soft: #eef5fc
+    }
+
+    * {
+      box-sizing: border-box
+    }
+
+    body {
+      margin: 0;
+      font-family: Segoe UI, Inter, Arial, sans-serif;
+      color: var(--ink);
+      background: linear-gradient(180deg, #eaf2fb 0, #f6f9fc 220px, #f6f9fc 100%);
+      line-height: 1.55
+    }
+
+    .wrap {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 24px 18px 40px
+    }
+
+    .hero {
+      background: linear-gradient(135deg, #0f4c81, #1a7dc8);
+      color: #fff;
+      border-radius: 22px;
+      padding: 28px;
+      box-shadow: 0 14px 30px rgba(15, 76, 129, .2)
+    }
+
+    .hero h1 {
+      margin: 0 0 8px;
+      font-size: 32px
+    }
+
+    .hero p {
+      margin: 0;
+      opacity: .95
+    }
+
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 16px
+    }
+
+    .meta span {
+      background: rgba(255, 255, 255, .13);
+      border: 1px solid rgba(255, 255, 255, .2);
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 12px
+    }
+
+    .grid {
+      display: grid;
+      gap: 16px
+    }
+
+    .kpis {
+      grid-template-columns: repeat(5, 1fr);
+      margin-top: 18px
+    }
+
+    .twoe {
+      grid-template-columns: 1fr 1fr
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: 0 4px 14px rgba(22, 35, 56, .04)
+    }
+
+    .kpi .label {
+      font-size: 12px;
+      color: var(--muted)
+    }
+
+    .kpi .value {
+      font-size: 28px;
+      font-weight: 800;
+      color: var(--brand);
+      margin-top: 4px
+    }
+
+    .kpi .note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px
+    }
+
+    h2 {
+      margin: 0 0 10px;
+      font-size: 20px;
+      color: #123b63
+    }
+
+    .sub {
+      margin: -2px 0 14px;
+      color: var(--muted);
+      font-size: 13px
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px
+    }
+
+    th,
+    td {
+      padding: 9px 8px;
+      border-bottom: 1px solid #e6edf5;
+      vertical-align: top
+    }
+
+    th {
+      background: #f6f9fd;
+      color: #24476f;
+      text-align: left;
+      font-size: 11.5px
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700
+    }
+
+    .ok {
+      background: #e8f7ef;
+      color: #167a4a
+    }
+
+    .warn {
+      background: #fff6dc;
+      color: #a86800
+    }
+
+    .risk {
+      background: #fdebec;
+      color: #c23b37
+    }
+
+    .info {
+      background: #eaf1ff;
+      color: #355fca
+    }
+
+    ul {
+      margin: 6px 0 0 18px;
+      padding: 0
+    }
+
+    li {
+      margin: 6px 0
+    }
+
+    .small {
+      font-size: 12px;
+      color: var(--muted)
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 14px;
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--muted)
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      display: inline-block;
+      margin-right: 6px;
+      vertical-align: middle
+    }
+
+    svg {
+      max-width: 100%;
+      height: auto;
+      display: block
+    }
+
+    .chart {
+      overflow: auto
+    }
+
+    .section {
+      margin-top: 18px
+    }
+
+    .pillrow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px
+    }
+
+    .pill {
+      padding: 7px 10px;
+      border: 1px solid #e3ebf5;
+      background: #f8fbff;
+      border-radius: 10px;
+      font-size: 12px
+    }
+
+    .footer {
+      margin-top: 18px;
+      color: var(--muted);
+      font-size: 12px;
+      padding: 8px 2px
+    }
+
+    .divider {
+      height: 1px;
+      background: var(--line);
+      margin: 12px 0
+    }
+
+    .note-box {
+      background: #f8fbff;
+      border: 1px solid #dbe8f7;
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 12.5px;
+      color: #38506d
+    }
+
+    @media (max-width:1100px) {
+      .kpis {
+        grid-template-columns: repeat(2, 1fr)
+      }
+
+      .twoe {
+        grid-template-columns: 1fr
+      }
+    }
+
+    @media print {
+      body {
+        background: #fff
+      }
+
+      .hero,
+      .card {
+        box-shadow: none
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <h1>Laporan Lengkap Keamanan, Uji Beban, dan Project</h1>
+      <p>Megavision LMS — ringkasan mudah dipahami tentang hasil pengujian keamanan, kemampuan menampung banyak
+        pengguna, serta gambaran seluruh fitur project.</p>
+      <div class="meta">
+        <span><strong>Tanggal:</strong> 11 Desember 2026</span>
+        <span><strong>Tempat uji:</strong> Komputer lokal (uji internal, bukan server publik)</span>
+        <span><strong>Cakupan:</strong> Uji celah input berbahaya, keamanan umum, uji beban, uji bot, kapasitas,
+          simulasi serangan membanjiri akses, fitur & alur kerja</span>
+        <span><strong>Catatan penting:</strong> Tidak dilakukan serangan DDoS sungguhan ke sistem publik/produksi</span>
+      </div>
+    </div>
+
+    <div class="grid kpis">
+      <div class="card kpi">
+        <div class="label">Uji input berbahaya (SQL Injection)</div>
+        <div class="value" style="color:var(--ok)">Aman (uji ini)</div>
+        <div class="note">Input berbahaya ditolak. Tidak ada cara masuk tanpa akun yang sah.</div>
+      </div>
+      <div class="card kpi">
+        <div class="label">Error server saat uji beban</div>
+        <div class="value" style="color:var(--ok)">0</div>
+        <div class="note">Tidak ada error 500 (server gagal) selama uji beban lokal.</div>
+      </div>
+      <div class="card kpi">
+        <div class="label">Kapasitas nyaman (sudah diuji)</div>
+        <div class="value">~20 pengguna bersamaan</div>
+        <div class="note">Respon masih cukup cepat dan stabil pada uji lokal.</div>
+      </div>
+      <div class="card kpi">
+        <div class="label">Batas tertinggi yang diuji</div>
+        <div class="value" style="color:var(--warn)">80 akses bersamaan</div>
+        <div class="note">Tidak error, tapi respon mulai melambat (sekitar 2,3 detik).</div>
+      </div>
+      <div class="card kpi">
+        <div class="label">Target 150 pengguna bersamaan</div>
+        <div class="value" style="color:var(--warn)">Belum terbukti</div>
+        <div class="note">Butuh uji di server uji/produksi yang mirip kondisi asli.</div>
+      </div>
+    </div>
+
+
+    <div class="section card" id="virtual-meeting-plan">
+      <h2>Prioritas Utama: Rencana Virtual Meeting Pribadi (Self-Hosted) 150-200 Orang Bersamaan</h2>
+      <p class="sub">Analisis praktis untuk membuat virtual meeting sendiri (tanpa bergantung Zoom/Google Meet sebagai
+        layanan utama), dengan target <strong>150-200 peserta aktif bersamaan</strong>, stabil, tanpa lag/overload.
+        Bahasa dibuat sederhana. Estimasi harga <strong>Desember 2026</strong> (bisa berubah). Asumsi kurs: <strong>USD
+          1 = Rp16.200</strong>, <strong>EUR 1 = Rp17.500</strong>. PPN asumsi <strong>11%</strong>.</p>
+
+      <div class="note-box" style="margin-bottom:14px">
+        <strong>Kesimpulan paling penting (langsung):</strong>
+        <ul>
+          <li><strong>Kondisi project Anda sekarang:</strong> kode LMS sudah memakai <strong>LiveKit</strong>
+            (<code>livekit-client</code>, <code>livekit-server-sdk</code>, ruang meeting <code>LiveMeetingRoom</code>).
+            Artinya pilihan paling masuk akal adalah <strong>self-host LiveKit</strong> (paling sedikit ubahan kode).
+          </li>
+          <li>Untuk <strong>150-200 orang bersamaan</strong> dengan aman, jangan pakai VPS kecil 1 buah. Pakai minimal
+            <strong>1 server meeting besar (dedicated CPU)</strong> + <strong>1 server TURN kecil</strong>. Lebih aman
+            lagi: 2 node meeting + 1 TURN untuk cadangan.</li>
+          <li><strong>Rekomendasi nyaman (Indonesia):</strong> server utama <strong>8 vCPU dedicated, 32 GB RAM, NVMe
+              200-400 GB, port 10 Gbps, trafik 10-20 TB/bulan</strong>, lokasi <strong>Singapore</strong> (atau
+            Jakarta). Perkiraan biaya server utama: <strong>Rp3,1-4,5 juta/bulan sebelum PPN</strong> (sekitar
+            <strong>Rp3,45-5,0 juta/bulan termasuk PPN</strong>).</li>
+          <li><strong>Cloudflare:</strong> pakai <strong>Free</strong> (cukup untuk DNS/SSL dasar) atau <strong>Pro
+              $20/bulan</strong> bila butuh WAF. <strong>Jangan</strong> proxy trafik video WebRTC/UDP lewat Cloudflare
+            biasa. Untuk koneksi peserta yang sulit (jaringan kantor ketat), pakai TURN; Cloudflare TURN biaya
+            <strong>$0,05/GB</strong> (±Rp810/GB sebelum PPN) setelah 1.000 GB gratis/bulan.</li>
+          <li><strong>Perkiraan total self-hosted realistis:</strong> <strong>Rp4,8-9,5 juta/bulan sebelum PPN</strong>
+            (±<strong>Rp5,3-10,5 juta/bulan termasuk PPN</strong>) termasuk server meeting + TURN + domain +
+            backup/monitoring sederhana. Ini biasanya lebih murah dari lisensi meeting pihak ketiga untuk 150-200
+            peserta, tapi butuh tim yang mau merawat server.</li>
+        </ul>
+      </div>
+
+      <div class="grid-2">
+        <div class="callout">
+          <h3 style="margin:0 0 8px;color:#123b63;font-size:16px">A. Arsitektur & spesifikasi teknis (150-200 concurrent
+            users)</h3>
+          <table>
+            <tr>
+              <th>Komponen</th>
+              <th>Pilihan software (open-source)</th>
+              <th>Fungsi sederhana</th>
+              <th>Rekomendasi</th>
+            </tr>
+            <tr>
+              <td>Mesin meeting (SFU)</td>
+              <td><strong>LiveKit</strong> (paling cocok dgn kode saat ini), Jitsi Meet (Jitsi Videobridge),
+                BigBlueButton</td>
+              <td>SFU = server menerima audio/video lalu meneruskan hanya yang perlu. Ini kunci agar 150-200 orang tidak
+                bikin aplikasi berat seperti P2P.</td>
+              <td><strong>LiveKit self-hosted</strong> (sesuai project). Jitsi cocok jika ingin UI meeting siap pakai.
+                BBB cocok kelas/whiteboard tapi lebih berat.</td>
+            </tr>
+            <tr>
+              <td>STUN</td>
+              <td>coturn / stun server</td>
+              <td>Membantu perangkat menemukan cara koneksi langsung.</td>
+              <td>Aktifkan STUN (bisa bawaan coturn/public STUN).</td>
+            </tr>
+            <tr>
+              <td>TURN</td>
+              <td><strong>coturn</strong> (self-host) atau Cloudflare TURN</td>
+              <td>"Jalur cadangan" saat peserta ada di WiFi kantor/firewall yang memblokir koneksi langsung UDP.</td>
+              <td>Wajib disiapkan. Buka port UDP 3478 + TCP 443 (TLS) untuk fallback.</td>
+            </tr>
+            <tr>
+              <td>Web/app</td>
+              <td>Next.js (sudah ada)</td>
+              <td>Tampilan LMS + tombol join meeting.</td>
+              <td>Tetap pakai app saat ini.</td>
+            </tr>
+            <tr>
+              <td>Proxy/reverse proxy</td>
+              <td>Nginx / Caddy / Traefik</td>
+              <td>Mengatur HTTPS dan meneruskan trafik web.</td>
+              <td>Caddy/Nginx + SSL Let's Encrypt.</td>
+            </tr>
+            <tr>
+              <td>Rekaman (opsional)</td>
+              <td>LiveKit Egress / Jibri (Jitsi)</td>
+              <td>Merekam meeting.</td>
+              <td>Pisahkan beban rekaman (server/worker terpisah) bila sering rekam.</td>
+            </tr>
+            <tr>
+              <td>Monitoring</td>
+              <td>Prometheus + Grafana + Uptime Kuma</td>
+              <td>Memantau CPU/RAM/bandwidth/error.</td>
+              <td>Wajib untuk cegah overload sebelum kejadian.</td>
+            </tr>
+          </table>
+        </div>
+        <div class="callout">
+          <h3 style="margin:0 0 8px;color:#123b63;font-size:16px">B. Spesifikasi server (minimum vs rekomendasi aman)
+          </h3>
+          <table>
+            <tr>
+              <th>Item</th>
+              <th>Minimum (hemat, risiko lebih tinggi)</th>
+              <th>Rekomendasi aman 150-200 orang</th>
+            </tr>
+            <tr>
+              <td>Topologi</td>
+              <td>1 server semua jadi satu</td>
+              <td><strong>2 server</strong>: (1) LiveKit/SFU + app pendukung, (2) TURN/cadangan/monitoring</td>
+            </tr>
+            <tr>
+              <td>CPU</td>
+              <td>8 vCPU (sebagian shared)</td>
+              <td><strong>8-16 vCPU dedicated</strong></td>
+            </tr>
+            <tr>
+              <td>RAM</td>
+              <td>16 GB</td>
+              <td><strong>32 GB</strong> (64 GB jika banyak room/rekaman)</td>
+            </tr>
+            <tr>
+              <td>Storage</td>
+              <td>100 GB SSD</td>
+              <td><strong>200-400 GB NVMe</strong> (rekaman simpan terpisah)</td>
+            </tr>
+            <tr>
+              <td>Port jaringan</td>
+              <td>1-3 Gbps</td>
+              <td><strong>10 Gbps</strong> (ideal) / minimal 2-5 Gbps stabil</td>
+            </tr>
+            <tr>
+              <td>Kuota bandwidth</td>
+              <td>5-10 TB/bulan</td>
+              <td><strong>20-40 TB/bulan</strong> (tergantung durasi, jumlah kamera aktif, resolusi)</td>
+            </tr>
+            <tr>
+              <td>Lokasi data center</td>
+              <td>Singapore</td>
+              <td><strong>Singapore</strong> (latency rendah ke Indonesia) atau <strong>Jakarta</strong> (paling dekat)
+              </td>
+            </tr>
+            <tr>
+              <td>OS</td>
+              <td>Ubuntu 22.04 LTS</td>
+              <td>Ubuntu 24.04 LTS + Docker</td>
+            </tr>
+            <tr>
+              <td>Aturan kapasitas aman</td>
+              <td>150 orang, kamera dibatasi</td>
+              <td><strong>150-200 orang total</strong> dengan kebijakan: pembicara/presenter kamera aktif, peserta lain
+                audio saja atau kamera dimatikan saat ramai; untuk acara besar pakai mode webinar/stream.</td>
+            </tr>
+          </table>
+          <p class="mini" style="margin-top:8px"><strong>Kenapa bisa lag?</strong> Bukan hanya jumlah orang, tapi jumlah
+            kamera aktif, resolusi (360p/720p), screen share, dan apakah ada yang pakai jaringan kantor yang memaksa
+            lewat TURN. Karena itu butuh batasan kamera + monitoring + bandwidth besar.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="section card">
+      <h2>C. Cloudflare (apa yang perlu, apa yang tidak boleh)</h2>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Item Cloudflare</th>
+              <th>Perlu?</th>
+              <th>Paket/setting</th>
+              <th>Sebelum PPN</th>
+              <th>Termasuk PPN 11%</th>
+              <th>Catatan (penting untuk WebRTC)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>DNS + SSL website/LMS</td>
+              <td><span class="badge ok">Perlu</span></td>
+              <td>Cloudflare <strong>Free</strong> (mulai) / <strong>Pro</strong> ($20/bulan)</td>
+              <td>Rp0 / $20 (Rp324.000)</td>
+              <td>Rp0 / Rp359.640</td>
+              <td>Untuk domain LMS, HTTPS, WAF dasar. Cocok untuk web/API biasa.</td>
+            </tr>
+            <tr>
+              <td>Proxy HTTP untuk halaman web</td>
+              <td><span class="badge ok">Boleh</span></td>
+              <td>Proxy ON (awan oranye) untuk domain web utama</td>
+              <td>Termasuk paket</td>
+              <td>Termasuk paket</td>
+              <td>Aman untuk website LMS.</td>
+            </tr>
+            <tr>
+              <td>Proxy untuk media meeting (UDP/WebRTC SFU/TURN)</td>
+              <td><span class="badge risk">Jangan</span></td>
+              <td>Subdomain <code>meet.</code> / <code>turn.</code> pakai <strong>DNS only</strong> (awan abu-abu)</td>
+              <td>Rp0</td>
+              <td>Rp0</td>
+              <td>WebRTC pakai UDP dan port khusus. Proxy HTTP biasa Cloudflare bisa bikin koneksi meeting gagal/lag.
+                Kecuali pakai produk khusus Cloudflare Calls/Spectrum sesuai kebutuhan.</td>
+            </tr>
+            <tr>
+              <td>Cloudflare TURN</td>
+              <td><span class="badge warn">Opsional (sangat membantu)</span></td>
+              <td>Pay as you go</td>
+              <td>1.000 GB gratis/bulan, lalu <strong>$0,05/GB</strong> (Rp810/GB)</td>
+              <td>±Rp899/GB (asumsi PPN)</td>
+              <td>Hanya dipakai ketika koneksi langsung gagal. Hemat jika mayoritas user bisa koneksi langsung
+                (STUN/direct UDP).</td>
+            </tr>
+            <tr>
+              <td>Cloudflare Calls SFU (managed)</td>
+              <td><span class="badge info">Alternatif, bukan self-hosted murni</span></td>
+              <td>Managed SFU</td>
+              <td>$0,05/GB egress (umum)</td>
+              <td>±Rp899/GB</td>
+              <td>Mudah, tapi infrastruktur media ada di pihak ketiga (Cloudflare). Tidak sesuai target "tanpa third
+                party" penuh.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section card">
+      <h2>D. Perbandingan penyedia server/hosting (relevan Indonesia, untuk WebRTC)</h2>
+      <p class="sub">Minimal 4 penyedia (plus 1 pembanding). Fokus: CPU dedicated, RAM, NVMe, bandwidth, lokasi, dan
+        cocok/tidak untuk trafik real-time WebRTC.</p>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Penyedia</th>
+              <th>Paket saran (150-200)</th>
+              <th>Spesifikasi</th>
+              <th>Lokasi</th>
+              <th>Port/Bandwidth</th>
+              <th>Sebelum PPN</th>
+              <th>Termasuk PPN 11%</th>
+              <th>Cocok untuk WebRTC?</th>
+              <th>Kelebihan / Kekurangan</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Biznet Gio</strong></td>
+              <td>NEO Lite LL 16.8 (minimum) / NEO Lite Pro / Dedicated</td>
+              <td>8 vCPU, 16 GB RAM, 60 GB SSD (Lite LL 16.8)</td>
+              <td>Jakarta</td>
+              <td>Port lokal cepat; kuota bandwidth perlu cek paket/term (VPS Indonesia umumnya cukup, tapi cek fair
+                use)</td>
+              <td>Promo Rp459.000/bln; Normal Rp839.000/bln</td>
+              <td>Rp509.490; Rp931.290</td>
+              <td><span class="badge warn">Cukup untuk mulai, perlu upgrade</span></td>
+              <td>+ Latency paling rendah ke user Indonesia, support lokal, bayar IDR. − RAM 16GB pas-pasan untuk
+                150-200 + rekaman; storage kecil; CPU bisa shared tergantung produk.</td>
+            </tr>
+            <tr>
+              <td><strong>IDCloudHost</strong></td>
+              <td>Cloud VPS Pro / paket 8 CPU 16GB 200GB (contoh)</td>
+              <td>8 CPU, 16 GB RAM, 200 GB SSD (contoh paket Pro)</td>
+              <td>Jakarta / Indonesia</td>
+              <td>Bandwidth besar (sering unmetered/fair use pada paket tertentu), port perlu konfirmasi</td>
+              <td>±Rp1.231.000/bln</td>
+              <td>±Rp1.366.410/bln</td>
+              <td><span class="badge warn">Cukup, cek CPU dedicated</span></td>
+              <td>+ Lokasi Indonesia, storage lebih lega, support lokal. − Untuk beban real-time berat sebaiknya
+                pastikan dedicated CPU dan network stabil; harga naik untuk spek lebih tinggi.</td>
+            </tr>
+            <tr>
+              <td><strong>Vultr (Singapore)</strong></td>
+              <td>High Frequency 8 vCPU / 32GB / 512GB NVMe</td>
+              <td>8 vCPU, 32 GB RAM, 512 GB NVMe, 7 TB transfer (contoh HF SG)</td>
+              <td>Singapore</td>
+              <td>Port cepat (hingga 10Gbps tergantung tipe), cocok trafik real-time</td>
+              <td>$192/bln = Rp3.110.400</td>
+              <td>Rp3.452.544</td>
+              <td><span class="badge ok">Sangat cocok (rekomendasi)</span></td>
+              <td>+ Performa bagus, lokasi SG dekat Indonesia, mudah scale, NVMe besar. − Billing USD; biaya
+                TURN/bandwidth tambahan jika trafik lewat batas.</td>
+            </tr>
+            <tr>
+              <td><strong>DigitalOcean (Singapore)</strong></td>
+              <td>General Purpose Dedicated 8 vCPU / 32GB</td>
+              <td>8 vCPU dedicated, 32 GB RAM, 200-300 GB SSD, transfer 6-7 TB (tergantung paket)</td>
+              <td>Singapore</td>
+              <td>Jaringan stabil, cocok produksi; outbound transfer ada kuota</td>
+              <td>$252/bln = Rp4.082.400</td>
+              <td>Rp4.531.464</td>
+              <td><span class="badge ok">Sangat cocok</span></td>
+              <td>+ Stabil, dokumentasi bagus, mudah dipakai tim. − Lebih mahal dari Vultr/Hetzner; transfer tambahan
+                $0.01/GB.</td>
+            </tr>
+            <tr>
+              <td><strong>Hetzner (EU) - pembanding murah</strong></td>
+              <td>CCX33 (8 vCPU/32GB/240GB)</td>
+              <td>8 vCPU dedicated, 32 GB RAM, 240 GB NVMe, trafik 20-40 TB (tergantung lokasi/plan)</td>
+              <td>Jerman/Finlandia (tidak ada SG/Jakarta)</td>
+              <td>Port cepat, trafik besar</td>
+              <td>€45,99/bln (±$54,99) = Rp890.838 (pakai asumsi USD)</td>
+              <td>Rp988.830</td>
+              <td><span class="badge warn">Bagus spek, kurang ideal untuk peserta Indonesia</span></td>
+              <td>+ Harga paling murah untuk spek besar. − Lokasi jauh dari Indonesia = latency lebih tinggi; bisa
+                berasa delay pada meeting interaktif.</td>
+            </tr>
+            <tr>
+              <td><strong>OVHcloud (opsional pembanding)</strong></td>
+              <td>VPS/Comfort/Scale (sesuaikan 8 vCPU/32GB)</td>
+              <td>Bervariasi (butuh cek paket SG/EU)</td>
+              <td>SG/EU (tergantung paket)</td>
+              <td>Bandwidth besar pada beberapa paket</td>
+              <td>±Rp1,2-4 juta/bln (tergantung paket)</td>
+              <td>±Rp1,33-4,44 juta/bln</td>
+              <td><span class="badge info">Perlu cek detail paket</span></td>
+              <td>+ Pilihan data center luas. − Harga/spesifikasi berubah-ubah; harus pastikan paket SG dengan CPU/RAM
+                cukup.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section card">
+      <h2>E. Domain & komponen pendukung</h2>
+      <div class="grid-2">
+        <div>
+          <h3 style="margin:0 0 8px;color:#123b63;font-size:16px">Perbandingan domain (contoh .com)</h3>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Registrar</th>
+                  <th>Harga .com (tahun 1)</th>
+                  <th>Perpanjangan</th>
+                  <th>Sebelum PPN</th>
+                  <th>Termasuk PPN 11%</th>
+                  <th>Catatan</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>IDwebhost</td>
+                  <td>Promo ±Rp144.900/thn</td>
+                  <td>±Rp209.900/thn (normal, cek halaman)</td>
+                  <td>Rp209.900</td>
+                  <td>Rp233.000 (pembulatan)</td>
+                  <td>Harga IDR lokal; sering promo; cek PPN di checkout.</td>
+                </tr>
+                <tr>
+                  <td>Rumahweb</td>
+                  <td>Promo ±Rp137.000-145.000/thn</td>
+                  <td>±Rp219.000/thn</td>
+                  <td>Rp219.000</td>
+                  <td>Rp243.090</td>
+                  <td>Registrar lokal populer; cek total akhir karena PPN/fitur tambahan.</td>
+                </tr>
+                <tr>
+                  <td>Cloudflare Registrar</td>
+                  <td>$10,44/thn (at-cost, contoh .com)</td>
+                  <td>$10,44/thn</td>
+                  <td>Rp169.128</td>
+                  <td>Rp187.732</td>
+                  <td>Harga at-cost, murah & stabil. Butuh akun Cloudflare; metode bayar terbatas.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="mini">Saran domain: <code>meet.namadomain.com</code> untuk meeting, <code>turn.namadomain.com</code>
+            untuk TURN. Beli 1 domain saja cukup.</p>
+        </div>
+        <div>
+          <h3 style="margin:0 0 8px;color:#123b63;font-size:16px">Komponen pendukung lain</h3>
+          <table>
+            <tr>
+              <th>Komponen</th>
+              <th>Kebutuhan</th>
+              <th>Estimasi biaya</th>
+            </tr>
+            <tr>
+              <td>Firewall</td>
+              <td>UFW/iptables + firewall cloud provider; buka port 80/443 TCP, 3478 UDP/TCP, 49152-65535 UDP
+                (media/TURN sesuai setup)</td>
+              <td>Rp0 (bawaan)</td>
+            </tr>
+            <tr>
+              <td>Monitoring</td>
+              <td>Prometheus + Grafana + alert (CPU/RAM/bandwidth/packet loss)</td>
+              <td>Rp0 self-host / Rp100-300 ribu/bulan jika pakai VPS kecil tambahan</td>
+            </tr>
+            <tr>
+              <td>Storage rekaman</td>
+              <td>Opsional. 1 jam rekaman bisa ratusan MB-GB tergantung kualitas</td>
+              <td>Object storage ±$5-10/bulan (Rp81.000-162.000) sebelum PPN</td>
+            </tr>
+            <tr>
+              <td>Backup/snapshot</td>
+              <td>Snapshot server mingguan</td>
+              <td>±20% biaya VPS (tergantung provider)</td>
+            </tr>
+            <tr>
+              <td>SSL</td>
+              <td>Let's Encrypt</td>
+              <td>Rp0</td>
+            </tr>
+            <tr>
+              <td>Admin/maintenance</td>
+              <td>Update OS, patch LiveKit/coturn, cek log, uji beban</td>
+              <td>Biaya internal tim (paling sering terlupakan)</td>
+            </tr>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="section card">
+      <h2>F. Estimasi biaya deployment self-hosted (150-200 orang bersamaan)</h2>
+      <p class="sub">Contoh paket realistis (bukan termurah). Pilih sesuai risiko. Harga estimasi sebelum/termasuk PPN
+        11%.</p>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Paket</th>
+              <th>Isi</th>
+              <th>Sebelum PPN / bulan</th>
+              <th>Termasuk PPN 11% / bulan</th>
+              <th>Sebelum PPN / tahun</th>
+              <th>Termasuk PPN 11% / tahun</th>
+              <th>Cocok untuk</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Paket A - Hemat (risiko sedang)</strong></td>
+              <td>1 VPS meeting (Vultr HF 8vCPU/32GB SG) + 1 VPS TURN kecil (2vCPU/4GB) + domain .com + Cloudflare Free
+              </td>
+              <td>Rp3.110.400 + Rp388.800 + Rp17.700 = <strong>Rp3.516.900</strong></td>
+              <td><strong>Rp3.903.759</strong></td>
+              <td><strong>Rp42.202.800</strong></td>
+              <td><strong>Rp46.845.108</strong></td>
+              <td>Mulai produksi kecil; perlu batas kamera aktif; belum ada HA/cadangan otomatis.</td>
+            </tr>
+            <tr>
+              <td><strong>Paket B - Rekomendasi aman</strong></td>
+              <td>1 server meeting dedicated (Vultr/DO 8vCPU/32GB SG) + 1 server TURN (2-4vCPU) + backup 20% + domain +
+                Cloudflare Pro + monitoring kecil</td>
+              <td>Rp4.082.400 + Rp583.200 + Rp816.480 + Rp17.700 + Rp324.000 + Rp162.000 = <strong>Rp5.985.780</strong>
+              </td>
+              <td><strong>Rp6.644.216</strong></td>
+              <td><strong>Rp71.829.360</strong></td>
+              <td><strong>Rp79.730.590</strong></td>
+              <td>Target 150-200 user lebih aman, ada backup & proteksi web. Masih 1 node meeting utama (perlu SOP
+                restart/failover).</td>
+            </tr>
+            <tr>
+              <td><strong>Paket C - Siap produksi (tanpa lag/overload lebih kuat)</strong></td>
+              <td>2 server meeting (active/passive atau 2 room pool) + 1 TURN + load balancer + backup + monitoring +
+                storage rekaman</td>
+              <td>Rp6.220.800 + Rp583.200 + Rp324.000 + Rp1.244.160 + Rp17.700 + Rp324.000 + Rp162.000 + Rp162.000 =
+                <strong>Rp9.037.860</strong></td>
+              <td><strong>Rp10.032.025</strong></td>
+              <td><strong>Rp108.454.320</strong></td>
+              <td><strong>Rp120.384.295</strong></td>
+              <td>Dipakai rutin 150-200 orang, perlu stabilitas tinggi, ada cadangan saat maintenance.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small"><strong>Catatan biaya:</strong> Belum termasuk biaya tenaga IT/admin (setup + maintenance), biaya
+        internet kantor, dan biaya TURN tambahan jika banyak peserta terpaksa lewat relay. Jika 10% dari 200 peserta
+        memakai TURN video 500 kbps selama 1 jam, estimasi trafik TURN bisa sekitar 45 GB/jam (±Rp36.450/jam sebelum PPN
+        dengan Cloudflare TURN $0,05/GB; self-host coturn biayanya masuk bandwidth server).</p>
+    </div>
+
+    <div class="section card">
+      <h2>G. Perbandingan: Self-Hosted vs Third-Party (Zoom / Google Meet / Microsoft Teams)</h2>
+      <p class="sub">Skenario: <strong>150-200 peserta bersamaan</strong>. Asumsi umum: 1 meeting utama besar, 1-2
+        host/admin. Harga resmi diambil dari halaman pricing publik (Des 2026) dan dikonversi ke IDR (USD 1 = Rp16.200).
+        PPN 11% ditampilkan sebagai estimasi pajak Indonesia.</p>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Aspek</th>
+              <th>Self-Hosted (LiveKit/Jitsi di server sendiri)</th>
+              <th>Zoom (Workplace Business)</th>
+              <th>Google Meet (Google Workspace)</th>
+              <th>Microsoft Teams (Teams Essentials)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Kapasitas peserta (150-200 bersamaan)</strong></td>
+              <td>Bisa 150-200 jika server cukup (8-16 vCPU, 32GB, bandwidth besar). Perlu desain SFU/TURN dan batas
+                kamera aktif.</td>
+              <td><strong>Business: sampai 300 peserta/meeting</strong>. Cocok untuk 150-200.</td>
+              <td><strong>Business Standard: 150 peserta</strong> (pas-pasan, tidak aman untuk 200). <strong>Business
+                  Plus: 500 peserta</strong> (aman untuk 200).</td>
+              <td><strong>Teams Essentials: sampai 300 peserta</strong>. Cocok untuk 150-200.</td>
+            </tr>
+            <tr>
+              <td><strong>Fitur utama</strong></td>
+              <td>Kontrol penuh: integrasi ke LMS, UI sendiri, data sendiri, rekaman bisa custom. Butuh development.
+              </td>
+              <td>Meeting 30 jam, recording cloud (sesuai paket), admin/SSO, waiting room, breakout, polling, dll.</td>
+              <td>Meet terintegrasi Gmail/Calendar/Drive, recording (Standard+), noise cancellation, hand raise, dll.
+              </td>
+              <td>Meeting sampai 30 jam, 300 peserta, chat, screen sharing, recording/transcript (sesuai fitur/region),
+                10GB storage/user.</td>
+            </tr>
+            <tr>
+              <td><strong>Durasi / kualitas / screen share / recording</strong></td>
+              <td>Tergantung server & konfigurasi. Bisa 1080p/screen share, tapi makin berat. Recording perlu
+                worker/storage tambahan.</td>
+              <td>HD video/screen share, recording cloud/transkrip sesuai paket. Stabilitas dikelola Zoom.</td>
+              <td>HD video, screen share, recording ke Drive (Standard+). Stabilitas dikelola Google.</td>
+              <td>HD video/screen share, recording/transcript tersedia. Stabilitas dikelola Microsoft.</td>
+            </tr>
+            <tr>
+              <td><strong>Keamanan / kontrol data</strong></td>
+              <td><span class="price-good">Sangat tinggi kontrolnya</span> (data di server sendiri). Tapi keamanan tetap
+                tanggung jawab tim Anda (patch, firewall, akses).</td>
+              <td>Enkripsi & kontrol admin bagus, tapi data/media lewat infrastruktur Zoom.</td>
+              <td>Kontrol admin Google Workspace bagus, data di ekosistem Google.</td>
+              <td>Kontrol admin Microsoft bagus, data di ekosistem Microsoft.</td>
+            </tr>
+            <tr>
+              <td><strong>Harga lisensi (sebelum PPN)</strong></td>
+              <td>Tidak ada lisensi per user. Biaya infra: <strong>Rp3,5-9,0 juta/bulan</strong> (paket A-C).</td>
+              <td>$18,33/user/bln (tahunan) = Rp296.946; atau $21,99/bln (bulanan) = Rp356.238. Minimal biasanya 1
+                lisensi host; untuk 10 host = $183,30-$219,90/bln.</td>
+              <td>Business Starter $7 (100 peserta) tidak cukup. Business Standard $14 = Rp226.800 (150 peserta,
+                pas-pasan). <strong>Business Plus $22 = Rp356.400/user/bln</strong> (500 peserta, aman untuk 200).</td>
+              <td><strong>$4/user/bln</strong> (tahunan) = Rp64.800/user/bln. Termurah untuk kapasitas 300 peserta.</td>
+            </tr>
+            <tr>
+              <td><strong>Harga (termasuk PPN 11%)</strong></td>
+              <td><strong>Rp3,9-10,0 juta/bulan</strong> (infra saja, asumsi PPN 11%).</td>
+              <td>1 host: Rp329.610/bln (annual plan) / Rp395.424/bln (monthly). 10 host: Rp3.296.100 / Rp3.954.242 per
+                bulan.</td>
+              <td>Business Plus 1 user: Rp395.604/bln. 10 user: Rp3.956.040/bln. (Standard 150 peserta =
+                Rp251.748/user/bln tapi tidak cukup untuk 200).</td>
+              <td>1 user: Rp71.928/bln. 10 user: Rp719.280/bln.</td>
+            </tr>
+            <tr>
+              <td><strong>Total tahunan (estimasi, sebelum PPN)</strong></td>
+              <td>Paket A: Rp42,2 juta. Paket B: Rp71,8 juta. Paket C: Rp108,5 juta.</td>
+              <td>1 host annual: $219,96/thn (Rp3.563.352). 10 host: Rp35.633.520/thn.</td>
+              <td>Business Plus 1 user: $264/thn (Rp4.276.800). 10 user: Rp42.768.000/thn.</td>
+              <td>1 user: $48/thn (Rp777.600). 10 user: Rp7.776.000/thn.</td>
+            </tr>
+            <tr>
+              <td><strong>Beban maintenance</strong></td>
+              <td><span class="price-high">Tinggi</span>: update server, keamanan, backup, monitoring, scaling,
+                troubleshooting WebRTC/TURN.</td>
+              <td>Rendah (vendor kelola).</td>
+              <td>Rendah (vendor kelola).</td>
+              <td>Rendah (vendor kelola).</td>
+            </tr>
+            <tr>
+              <td><strong>Skalabilitas</strong></td>
+              <td>Bisa sangat besar, tapi harus desain cluster (multi SFU node, load balancer, TURN pool). Butuh
+                engineer.</td>
+              <td>Mudah naik paket/add-on.</td>
+              <td>Mudah naik paket.</td>
+              <td>Mudah naik paket/Microsoft 365.</td>
+            </tr>
+            <tr>
+              <td><strong>Risiko downtime/overload</strong></td>
+              <td>Risiko ada di tim Anda (salah setting, bandwidth habis, server penuh). Bisa dikurangi dengan
+                arsitektur cadangan.</td>
+              <td>Risiko vendor, tapi SLA/operasional besar.</td>
+              <td>Risiko vendor, tapi infrastruktur global.</td>
+              <td>Risiko vendor, tapi infrastruktur global.</td>
+            </tr>
+            <tr>
+              <td><strong>Cocok kapan?</strong></td>
+              <td>Jika butuh kontrol penuh, integrasi LMS mendalam, data internal, atau biaya jangka panjang ingin
+                ditekan untuk banyak meeting.</td>
+              <td>Jika butuh cepat jalan, fitur lengkap, tim IT kecil.</td>
+              <td>Jika sudah pakai ekosistem Google Workspace.</td>
+              <td>Jika butuh opsi termurah untuk 300 peserta dan sudah cocok dengan ekosistem Microsoft.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note-box" style="margin-top:14px">
+        <strong>Rekomendasi akhir (jelas):</strong>
+        <ul>
+          <li><strong>Untuk kebutuhan Anda (150-200 orang, tanpa lag, kontrol sendiri, sudah pakai LiveKit di
+              kode):</strong> pilih <strong>Self-hosted LiveKit</strong> dengan <strong>Paket B</strong> (minimal) di
+            <strong>Singapore</strong> (Vultr/DO) + TURN terpisah + Cloudflare DNS/SSL. Ini paling masuk akal secara
+            teknis karena sistem Anda sudah LiveKit.</li>
+          <li><strong>Jika ingin paling cepat & minim risiko operasional:</strong> pilih <strong>Microsoft Teams
+              Essentials</strong> (paling murah untuk 300 peserta) atau <strong>Zoom Business</strong> (fitur meeting
+            paling matang). Tapi ini third-party (bukan self-hosted).</li>
+          <li><strong>Jika ingin hybrid:</strong> self-host LiveKit untuk meeting internal LMS, dan siapkan akun
+            Teams/Zoom cadangan untuk event kritis besar.</li>
+          <li><strong>Jangan klaim "pasti tanpa lag"</strong> sebelum uji beban 150-200 user real (kamera on/off, screen
+            share, jaringan Indonesia campuran). Wajib test dulu.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="section card">
+      <h2>H. Sumber harga & referensi (untuk verifikasi)</h2>
+      <p class="sub">Sumber resmi/halaman harga publik yang dipakai sebagai acuan. Harga dapat berubah sewaktu-waktu.
+      </p>
+      <div class="grid-2">
+        <div>
+          <h3 style="margin:0 0 8px;color:#123b63;font-size:15px">Server / Cloud / Cloudflare</h3>
+          <ul class="sources small">
+            <li>Cloudflare Plans: <a href="https://www.cloudflare.com/plans/" target="_blank"
+                rel="noopener">cloudflare.com/plans</a> (Free/Pro $20/bulan)</li>
+            <li>Cloudflare TURN pricing: <a href="https://developers.cloudflare.com/realtime/turn/pricing/"
+                target="_blank" rel="noopener">developers.cloudflare.com/realtime/turn/pricing</a> ($0.05/GB, 1.000 GB
+              gratis)</li>
+            <li>Cloudflare Calls/Turn FAQ: <a href="https://developers.cloudflare.com/realtime/turn/faq/"
+                target="_blank" rel="noopener">developers.cloudflare.com/realtime/turn/faq</a></li>
+            <li>DigitalOcean Droplets pricing: <a href="https://www.digitalocean.com/pricing/droplets" target="_blank"
+                rel="noopener">digitalocean.com/pricing/droplets</a></li>
+            <li>Vultr pricing (contoh HF/compute): <a href="https://www.vultr.com/pricing/" target="_blank"
+                rel="noopener">vultr.com/pricing</a></li>
+            <li>Hetzner Cloud: <a href="https://www.hetzner.com/cloud/" target="_blank"
+                rel="noopener">hetzner.com/cloud</a></li>
+            <li>Biznet Gio NEO Lite: <a href="https://www.biznetgio.com/product/neo-lite" target="_blank"
+                rel="noopener">biznetgio.com/product/neo-lite</a></li>
+            <li>IDCloudHost VPS/Cloud: <a href="https://idcloudhost.com/" target="_blank"
+                rel="noopener">idcloudhost.com</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3 style="margin:0 0 8px;color:#123b63;font-size:15px">Domain / Meeting / Referensi teknis</h3>
+          <ul class="sources small">
+            <li>Cloudflare Registrar pricing: <a href="https://cfdomainpricing.com/" target="_blank"
+                rel="noopener">cfdomainpricing.com</a> (referensi harga at-cost Cloudflare)</li>
+            <li>Rumahweb domain: <a href="https://www.rumahweb.com/domain-murah/" target="_blank"
+                rel="noopener">rumahweb.com/domain-murah</a></li>
+            <li>IDwebhost domain: <a href="https://idwebhost.com/" target="_blank" rel="noopener">idwebhost.com</a></li>
+            <li>Zoom pricing: <a href="https://zoom.us/pricing" target="_blank" rel="noopener">zoom.us/pricing</a></li>
+            <li>Google Workspace pricing: <a href="https://workspace.google.com/pricing" target="_blank"
+                rel="noopener">workspace.google.com/pricing</a></li>
+            <li>Microsoft Teams plans: <a
+                href="https://www.microsoft.com/en-us/microsoft-teams/compare-microsoft-teams-business-options"
+                target="_blank" rel="noopener">microsoft.com/.../compare-microsoft-teams-business-options</a></li>
+            <li>LiveKit self-hosting/deployment: <a href="https://docs.livekit.io/home/self-hosting/deployment/"
+                target="_blank" rel="noopener">docs.livekit.io/home/self-hosting/deployment</a></li>
+            <li>Jitsi requirements: <a
+                href="https://jitsi.github.io/handbook/docs/devops-guide/devops-guide-requirements/" target="_blank"
+                rel="noopener">jitsi.github.io/handbook/.../devops-guide-requirements</a></li>
+          </ul>
+        </div>
+      </div>
+      <p class="small" style="margin-top:10px"><strong>Asumsi perhitungan:</strong> USD 1 = Rp16.200, EUR 1 = Rp17.500,
+        PPN 11%. Harga provider luar negeri bisa berubah karena kurs/pajak/metode pembayaran. Harga promo provider lokal
+        bisa berubah. Angka "termasuk PPN" adalah estimasi perhitungan, bukan kutipan faktur resmi.</p>
+    </div>
+    <div class="section card">
+      <h2>Ringkasan Mudah Dipahami</h2>
+      <p class="sub">Kesimpulan utama dari hasil pengecekan dan pengujian.</p>
+      <ul>
+        <li><strong style="color:var(--ok)">Aman dari percobaan input berbahaya (SQL Injection):</strong> Saat dicoba
+          memasukkan perintah berbahaya di form login dan pengecekan sertifikat, sistem menolak input tersebut. Sistem
+          juga tidak menyusun perintah database dari teks input secara langsung.</li>
+        <li><strong style="color:var(--ok)">Keamanan dasar sudah ada:</strong> Login memakai sesi aman, password
+          disimpan dengan cara aman (tidak teks biasa), halaman penting hanya bisa dibuka sesuai peran
+          (admin/pelatih/peserta), file upload dibatasi jenisnya, dan ada aturan keamanan tambahan di browser/server.
+        </li>
+        <li><strong style="color:var(--ok)">Tahan percobaan bot login:</strong> Saat dicoba login salah berulang-ulang,
+          sistem awalnya menolak (salah password) lalu mulai membatasi percobaan (terlalu banyak permintaan). Ini
+          membantu menahan bot tebak password.</li>
+        <li><strong style="color:var(--warn)">Uji beban/capacity:</strong> Pada 20 akses bersamaan, sistem masih stabil.
+          Pada 80 akses bersamaan sekaligus, sistem tetap tidak error, tetapi waktu respon naik cukup tinggi (sekitar
+          2,3 detik). Artinya masih aman tapi sudah terasa lambat saat beban puncak.</li>
+        <li><strong style="color:var(--risk)">DDoS sungguhan tidak dilakukan:</strong> Yang dilakukan hanya simulasi
+          aman di lokal (membanjiri akses dalam jumlah besar) untuk melihat efeknya. Untuk perlindungan DDoS sungguhan
+          di internet, tetap butuh layanan pelindung di depan website (seperti firewall web/CDN).</li>
+        <li><strong style="color:var(--warn)">Pembaruan keamanan software (dependency):</strong> Ada catatan pembaruan
+          keamanan pada komponen Next.js. Saat dicoba diperbarui otomatis, gagal karena koneksi internet ke penyedia
+          paket bermasalah. Jadi pembaruan ini masih perlu dilakukan saat koneksi stabil.</li>
+        <li><strong style="color:var(--warn)">Target 150 pengguna bersamaan:</strong> Belum bisa diklaim aman 100%. Dari
+          hasil uji lokal, target ini mungkin bisa dicapai dengan penyesuaian dan server yang memadai, tetapi harus
+          dibuktikan dengan uji beban yang lebih realistis.</li>
+      </ul>
+      <div class="divider"></div>
+      <div class="pillrow">
+        <span class="pill"><strong>Input berbahaya:</strong> <span style="color:var(--ok);font-weight:700">Lulus (uji
+            terbatas)</span></span>
+        <span class="pill"><strong>Login & hak akses:</strong> <span
+            style="color:var(--ok);font-weight:700">Aktif</span></span>
+        <span class="pill"><strong>Pembatasan bot/spam:</strong> <span
+            style="color:var(--ok);font-weight:700">Aktif</span></span>
+        <span class="pill"><strong>150 pengguna bersamaan:</strong> <span
+            style="color:var(--warn);font-weight:700">Belum terbukti</span></span>
+      </div>
+    </div>
+
+    <div class="section grid twoe">
+      <div class="card">
+        <h2>Grafik Jumlah Permintaan per Detik</h2>
+        <p class="sub">Semakin tinggi, semakin banyak permintaan yang bisa diproses tiap detik (pada uji lokal).</p>
+        <div class="chart" id="rpsChart"></div>
+        <div class="legend"><span><i class="dot" style="background:#1d78c1"></i>Permintaan per detik</span></div>
+        <p class="small" style="margin-top:10px"><strong>Penjelasan singkat:</strong> “Beban puncak” adalah uji paling
+          berat yang kami coba (400 permintaan total, dengan 80 permintaan masuk bersamaan di waktu yang sama) untuk
+          meniru kondisi ramai mendadak.</p>
+        <div class="note-box" style="margin-top:10px"><strong>Kesimpulan grafik ini:</strong> Halaman utama paling cepat
+          diproses (117,9 permintaan/detik). Saat uji login dengan input berbahaya angkanya terlihat tinggi
+          (151,2/detik) karena sistem langsung menolak input yang salah. Pada beban puncak sistem masih memproses 76,7
+          permintaan/detik, tetapi angka ini harus dibaca bersama grafik waktu respon karena respon bisa tetap berhasil
+          namun terasa lambat.</div>
+      </div>
+      <div class="card">
+        <h2>Grafik Waktu Respon (milidetik)</h2>
+        <p class="sub">Semakin kecil lebih baik. Milidetik (ms) = sepersejuta detik; 1.000 ms = 1 detik.</p>
+        <div class="chart" id="latChart"></div>
+        <div class="legend"><span><i class="dot" style="background:#66aee6"></i>Rata-rata</span><span><i class="dot"
+              style="background:#f2b24b"></i>95% selesai (P95)</span><span><i class="dot"
+              style="background:#ef8a4a"></i>99% selesai (P99)</span><span><i class="dot"
+              style="background:#d9534f"></i>Paling lambat</span></div>
+        <p class="small" style="margin-top:10px"><strong>Penjelasan istilah:</strong> <em>Rata-rata</em> = waktu respon
+          pada umumnya. <em>95% selesai (P95)</em> = dari 100 permintaan, sekitar 95 permintaan selesai dalam waktu ini
+          atau lebih cepat (ini gambaran yang paling dekat dengan pengalaman kebanyakan pengguna). <em>99% selesai</em>
+          = hampir semua permintaan, termasuk yang agak lambat. <em>Paling lambat</em> = waktu terlama yang tercatat.
+        </p>
+        <p class="small" style="margin-top:6px"><strong>Apa itu “Beban puncak”?</strong> Beban puncak adalah skenario
+          uji paling berat: kami mengirim <strong>400 permintaan total</strong> dengan <strong>80 permintaan masuk
+            bersamaan</strong> pada saat yang sama. Tujuannya meniru kondisi website sedang ramai mendadak (misalnya
+          banyak orang membuka halaman bersamaan), lalu melihat apakah sistem tetap jalan dan seberapa cepat responnya.
+        </p>
+        <div class="note-box" style="margin-top:10px"><strong>Kesimpulan grafik ini:</strong> Saat beban normal (20
+          akses bersamaan), respon masih nyaman (95% selesai 766 ms / 0,77 detik). Saat beban puncak (80 akses
+          bersamaan), sistem <strong>tidak error</strong>, tetapi waktu respon naik jauh: 95% selesai 2.344 ms (2,34
+          detik) dan paling lambat 2.442 ms (2,44 detik). Artinya sistem masih kuat menahan beban, tetapi sudah mulai
+          lambat untuk pengguna pada kondisi ramai mendadak.</div>
+      </div>
+    </div>
+
+    <div class="section grid twoe">
+      <div class="card">
+        <h2>Grafik Hasil Respon Sistem</h2>
+        <p class="sub">Warna hijau = berhasil. Kuning/merah pada uji tertentu bisa berarti sistem memang sedang menolak
+          akses yang salah/berlebihan (ini bagus).</p>
+        <div class="chart" id="statusChart"></div>
+        <div class="legend"><span><i class="dot" style="background:#1f9d63"></i>Berhasil</span><span><i class="dot"
+              style="background:#4b74e6"></i>Input ditolak (salah format)</span><span><i class="dot"
+              style="background:#f2b24b"></i>Ditolak (belum login/salah)</span><span><i class="dot"
+              style="background:#d9534f"></i>Dibatasi (terlalu sering)</span></div>
+        <p class="small" style="margin-top:10px"><strong>Cara baca:</strong> Tidak semua warna merah/kuning itu buruk.
+          Pada uji login salah dan uji input berbahaya, respon “ditolak/dibatasi” justru menunjukkan proteksi bekerja.
+        </p>
+        <div class="note-box" style="margin-top:10px"><strong>Kesimpulan grafik ini:</strong> Uji akses normal (cek
+          sistem, halaman utama, beban puncak) berhasil semua (hijau). Uji login salah menghasilkan campuran “ditolak”
+          dan “dibatasi” (sistem mulai menahan percobaan berulang). Uji input berbahaya ditolak semua (biru), artinya
+          sistem menolak format/input yang mencurigakan.</div>
+      </div>
+      <div class="card">
+        <h2>Grafik Kapasitas Maksimum (Hasil Uji)</h2>
+        <p class="sub">Ini gambaran dari uji lokal, bukan jaminan angka resmi di server produksi.</p>
+        <div class="chart" id="capChart"></div>
+        <div class="legend"><span><i class="dot" style="background:#1f9d63"></i>Zona nyaman</span><span><i class="dot"
+              style="background:#f2b24b"></i>Puncak yang sudah diuji</span><span><i class="dot"
+              style="background:#d9534f"></i>Target belum dibuktikan</span></div>
+        <p class="small" style="margin-top:8px"><strong>Penjelasan sederhana tentang “150 pengguna bersamaan”:</strong>
+          150 orang aktif di website biasanya tidak menekan tombol di detik yang sama persis. Karena itu, target 150
+          pengguna aktif perlu diuji dengan cara yang lebih realistis (ada jeda pikir/klik). Kalau yang dimaksud 150
+          permintaan masuk di detik yang sama persis, biasanya butuh server dan pelindung tambahan.</p>
+        <div class="note-box" style="margin-top:10px"><strong>Kesimpulan grafik ini:</strong> Batas aman yang sudah
+          terasa nyaman di uji lokal adalah sekitar 20 akses bersamaan. Pada 80 akses bersamaan, sistem masih berhasil
+          tanpa error tetapi sudah melambat. Angka 150 pengguna bersamaan masih target (belum dibuktikan), jadi belum
+          boleh diklaim siap 100% sebelum uji di server uji/produksi.</div>
+      </div>
+    </div>
+
+    <div class="section card">
+      <h2>Detail Hasil Pengujian (Bahasa Sederhana)</h2>
+      <p class="sub">Hasil pengujian lokal yang dilakukan dengan aman (tanpa serangan ke sistem publik).</p>
+      <div style="overflow:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Jenis Uji</th>
+              <th>Yang Diuji</th>
+              <th>Cara Uji</th>
+              <th>Hasil</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Input berbahaya (SQL Injection)</td>
+              <td>Form login</td>
+              <td>Dicoba isi email/password dengan teks berbahaya seperti perintah database palsu</td>
+              <td>Sistem menolak (20 dari 20 percobaan ditolak). Tidak bisa masuk tanpa akun sah.</td>
+              <td><span class="badge ok">Lulus</span></td>
+            </tr>
+            <tr>
+              <td>Input berbahaya (SQL Injection)</td>
+              <td>Cek nomor seri sertifikat</td>
+              <td>Dicoba masukkan nomor seri berisi perintah berbahaya</td>
+              <td>Sistem menolak karena format nomor seri tidak sesuai.</td>
+              <td><span class="badge ok">Lulus</span></td>
+            </tr>
+            <tr>
+              <td>Input berbahaya (tinjauan kode)</td>
+              <td>Cara aplikasi mengambil data</td>
+              <td>Dicek apakah aplikasi menyusun perintah database dari teks input langsung</td>
+              <td>Tidak ditemukan pola berbahaya seperti itu. Pengambilan data memakai cara yang lebih aman.</td>
+              <td><span class="badge ok">Risiko rendah</span></td>
+            </tr>
+            <tr>
+              <td>Keamanan umum</td>
+              <td>Akses data tanpa login</td>
+              <td>Dicoba buka data LMS tanpa sesi login</td>
+              <td>Sistem menolak (harus login).</td>
+              <td><span class="badge ok">Lulus</span></td>
+            </tr>
+            <tr>
+              <td>Keamanan umum</td>
+              <td>Percobaan buka file rahasia dengan trik alamat (path traversal)</td>
+              <td>Dicoba akses file di luar folder yang diizinkan lewat alamat file</td>
+              <td>Akses ditolak (juga butuh login). Ada pengecekan nama file yang aman.</td>
+              <td><span class="badge ok">Lulus</span></td>
+            </tr>
+            <tr>
+              <td>Keamanan umum</td>
+              <td>Login & sesi</td>
+              <td>Tinjauan cara login disimpan</td>
+              <td>Password tidak disimpan polos, sesi login memakai tanda tangan aman, cookie sesi diatur aman, dan sesi
+                bisa dicabut.</td>
+              <td><span class="badge ok">Baik</span></td>
+            </tr>
+            <tr>
+              <td>Keamanan umum</td>
+              <td>Pengaturan keamanan browser/server</td>
+              <td>Tinjauan pengaturan keamanan</td>
+              <td>Pengaturan keamanan dasar sudah aktif. Masih ada pengaturan yang bisa diperketat lagi untuk
+                perlindungan script berbahaya (XSS).</td>
+              <td><span class="badge warn">Perlu ditingkatkan</span></td>
+            </tr>
+            <tr>
+              <td>Uji bot</td>
+              <td>Login salah berulang</td>
+              <td>40 kali percobaan login salah, 8 percobaan bersamaan</td>
+              <td>18 percobaan ditolak sebagai login salah, 22 percobaan dibatasi karena terlalu sering. Sistem pembatas
+                aktif.</td>
+              <td><span class="badge ok">Lulus</span></td>
+            </tr>
+            <tr>
+              <td>Uji bot</td>
+              <td>Pembatasan akses API (jalur data)</td>
+              <td>Pengecekan aturan pembatasan</td>
+              <td>Pembatasan akses berlebihan ditambahkan untuk jalur API agar bot/spam lebih mudah ditahan.</td>
+              <td><span class="badge ok">Sudah ditambah</span></td>
+            </tr>
+            <tr>
+              <td>Uji beban</td>
+              <td>Cek kesehatan sistem</td>
+              <td>120 permintaan, 20 bersamaan</td>
+              <td>Semua berhasil (120/120). Rata-rata 0,35 detik; 95% permintaan selesai di 0,77 detik; paling lambat
+                0,84 detik.</td>
+              <td><span class="badge ok">Stabil</span></td>
+            </tr>
+            <tr>
+              <td>Uji beban</td>
+              <td>Halaman utama publik</td>
+              <td>80 permintaan, 10 bersamaan</td>
+              <td>Semua berhasil (80/80). Rata-rata 0,07 detik; 95% permintaan selesai di 0,15 detik.</td>
+              <td><span class="badge ok">Stabil</span></td>
+            </tr>
+            <tr>
+              <td>Uji kapasitas (puncak)</td>
+              <td>Cek kesehatan sistem (beban lebih besar)</td>
+              <td>400 permintaan, 80 bersamaan</td>
+              <td>Semua berhasil (400/400) tanpa error server, tapi waktu respon naik: rata-rata 0,98 detik; 95%
+                permintaan 2,34 detik; paling lambat 2,44 detik.</td>
+              <td><span class="badge warn">Lulus, tapi lambat</span></td>
+            </tr>
+            <tr>
+              <td>Simulasi DDoS (aman)</td>
+              <td>Banjir akses lokal</td>
+              <td>400 permintaan, 80 bersamaan (uji internal)</td>
+              <td>Tidak ada error server, tapi respon melambat. Ini bukan serangan DDoS sungguhan ke internet.</td>
+              <td><span class="badge warn">Simulasi saja</span></td>
+            </tr>
+            <tr>
+              <td>Kesiapan lawan DDoS</td>
+              <td>Perlindungan saat ini</td>
+              <td>Tinjauan pengaturan</td>
+              <td>Sudah ada pembatasan permintaan, pengecekan asal permintaan, batas ukuran data, dan cek kesehatan
+                ringan. Belum ada pelindung DDoS level jaringan/CDN/WAF produksi.</td>
+              <td><span class="badge warn">Butuh perlindungan produksi</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section card">
+      <h2>Tabel Angka Hasil Uji Beban</h2>
+      <p class="sub">Angka detail untuk bukti pengujian. “Permintaan bersamaan” berarti beberapa permintaan masuk pada
+        waktu yang sama.</p>
+      <div style="overflow:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Skenario</th>
+              <th>Jumlah permintaan</th>
+              <th>Permintaan bersamaan</th>
+              <th>Permintaan/detik</th>
+              <th>Berhasil</th>
+              <th>Gagal (sesuai uji)</th>
+              <th>Hasil respon</th>
+              <th>Paling cepat (ms)</th>
+              <th>Rata-rata (ms)</th>
+              <th>Biasanya (ms)</th>
+              <th>95% selesai (ms)</th>
+              <th>99% selesai (ms)</th>
+              <th>Paling lambat (ms)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Cek kesehatan sistem</td>
+              <td>120</td>
+              <td>20</td>
+              <td>52,86</td>
+              <td>120</td>
+              <td>0</td>
+              <td>Berhasil: 120</td>
+              <td>134,8</td>
+              <td>347,5</td>
+              <td>276,7</td>
+              <td>766,0</td>
+              <td>776,8</td>
+              <td>844,9</td>
+            </tr>
+            <tr>
+              <td>Halaman utama publik</td>
+              <td>80</td>
+              <td>10</td>
+              <td>117,92</td>
+              <td>80</td>
+              <td>0</td>
+              <td>Berhasil: 80</td>
+              <td>17,3</td>
+              <td>68,8</td>
+              <td>48,1</td>
+              <td>148,0</td>
+              <td>149,3</td>
+              <td>149,3</td>
+            </tr>
+            <tr>
+              <td>Login salah (uji bot)</td>
+              <td>40</td>
+              <td>8</td>
+              <td>43,18</td>
+              <td>0</td>
+              <td>40 (memang ditolak)</td>
+              <td>Salah login: 18, Dibatasi: 22</td>
+              <td>10,5</td>
+              <td>173,1</td>
+              <td>29,4</td>
+              <td>553,4</td>
+              <td>554,6</td>
+              <td>554,6</td>
+            </tr>
+            <tr>
+              <td>Login dengan input berbahaya</td>
+              <td>20</td>
+              <td>5</td>
+              <td>151,22</td>
+              <td>0</td>
+              <td>20 (memang ditolak)</td>
+              <td>Input ditolak: 20</td>
+              <td>7,1</td>
+              <td>29,2</td>
+              <td>31,1</td>
+              <td>37,6</td>
+              <td>37,6</td>
+              <td>37,6</td>
+            </tr>
+            <tr>
+              <td>Cek kesehatan sistem (beban puncak)</td>
+              <td>400</td>
+              <td>80</td>
+              <td>76,66</td>
+              <td>400</td>
+              <td>0</td>
+              <td>Berhasil: 400</td>
+              <td>-</td>
+              <td>979,0</td>
+              <td>691,3</td>
+              <td>2344,5</td>
+              <td>2415,4</td>
+              <td>2442,6</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section grid twoe">
+      <div class="card">
+        <h2>Gambar Alur Kerja Sistem</h2>
+        <p class="sub">Cara kerja aplikasi dari pengguna sampai data tersimpan.</p>
+        <div class="chart">
+          <svg viewBox="0 0 860 360" width="860" height="360" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <style>
+                .b {
+                  fill: #f7fbff;
+                  stroke: #8fb2d9;
+                  stroke-width: 1.5
+                }
+
+                .t {
+                  font: 13px Segoe UI, Arial;
+                  fill: #17324d
+                }
+
+                .s {
+                  font: 11px Segoe UI, Arial;
+                  fill: #5a6e85
+                }
+
+                .h {
+                  font: 12px Segoe UI, Arial;
+                  fill: #0f4c81;
+                  font-weight: 700
+                }
+
+                .a {
+                  stroke: #6f93b8;
+                  stroke-width: 1.6;
+                  fill: none;
+                  marker-end: url(#m)
+                }
+              </style>
+              <marker id="m" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                <path d="M0,0 L8,3 L0,6 z" fill="#6f93b8" />
+              </marker>
+            </defs>
+            <rect class="b" x="20" y="30" rx="12" width="170" height="70" /><text class="h" x="45"
+              y="55">Pengguna</text><text class="s" x="45" y="75">Admin / Pelatih / Peserta</text><text class="s" x="45"
+              y="90">Login dan pakai fitur</text>
+            <rect class="b" x="250" y="30" rx="12" width="170" height="70" /><text class="h" x="275" y="55">Tampilan
+              Website</text><text class="s" x="275" y="75">Halaman dashboard, quiz,</text><text class="s" x="275"
+              y="90">modul, jadwal, dll</text>
+            <rect class="b" x="480" y="20" rx="12" width="170" height="90" /><text class="h" x="500" y="45">Pemeriksaan
+              Akses</text><text class="s" x="500" y="65">Cek login & peran</text><text class="s" x="500" y="80">Batasi
+              akses berlebihan</text><text class="s" x="500" y="95">Arahkan/tolak jika perlu</text>
+            <rect class="b" x="700" y="30" rx="12" width="140" height="70" /><text class="h" x="725" y="55">Proses
+              Sistem</text><text class="s" x="725" y="75">Login, data LMS,</text><text class="s" x="725" y="90">quiz,
+              upload</text>
+            <rect class="b" x="250" y="160" rx="12" width="170" height="75" /><text class="h" x="270" y="185">Aturan
+              Aplikasi</text><text class="s" x="270" y="205">Validasi input & aturan bisnis</text><text class="s"
+              x="270" y="220">Cek izin pengguna</text>
+            <rect class="b" x="480" y="160" rx="12" width="170" height="75" /><text class="h" x="505" y="185">Database
+              (Supabase)</text><text class="s" x="505" y="205">Simpan & ambil data</text><text class="s" x="505"
+              y="220">Pakai cache sementara</text>
+            <rect class="b" x="700" y="160" rx="12" width="140" height="75" /><text class="h" x="725"
+              y="185">Penyimpanan File</text><text class="s" x="725" y="205">Materi/upload</text><text class="s" x="725"
+              y="220">Akses file aman</text>
+            <rect class="b" x="480" y="280" rx="12" width="170" height="60" /><text class="h" x="505" y="305">Catatan
+              Aktivitas</text><text class="s" x="505" y="325">Progress, quiz, riwayat</text>
+            <path class="a" d="M190,65 L250,65" />
+            <path class="a" d="M420,65 L480,65" />
+            <path class="a" d="M650,65 L700,65" />
+            <path class="a" d="M770,100 L770,130 L335,130 L335,160" />
+            <path class="a" d="M420,198 L480,198" />
+            <path class="a" d="M650,198 L700,198" />
+            <path class="a" d="M565,235 L565,280" />
+            <path class="a" d="M480,310 L335,310 L335,235" />
+          </svg>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Flowchart Pengujian</h2>
+        <p class="sub">Langkah pengujian yang dilakukan dari awal sampai laporan.</p>
+        <div class="chart">
+          <svg viewBox="0 0 860 360" width="860" height="360" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <style>
+                .b {
+                  fill: #f7fbff;
+                  stroke: #8fb2d9;
+                  stroke-width: 1.5
+                }
+
+                .d {
+                  fill: #fffaf0;
+                  stroke: #e0b45a;
+                  stroke-width: 1.5
+                }
+
+                .t {
+                  font: 12px Segoe UI, Arial;
+                  fill: #17324d
+                }
+
+                .a {
+                  stroke: #6f93b8;
+                  stroke-width: 1.6;
+                  fill: none;
+                  marker-end: url(#m2)
+                }
+              </style>
+              <marker id="m2" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                <path d="M0,0 L8,3 L0,6 z" fill="#6f93b8" />
+              </marker>
+            </defs>
+            <rect class="b" x="30" y="40" rx="10" width="150" height="50" /><text class="t" x="55" y="70">Mulai / cek
+              sistem</text>
+            <rect class="b" x="220" y="40" rx="10" width="170" height="50" /><text class="t" x="240" y="63">Pilih bagian
+              penting</text><text class="t" x="245" y="79">(login, data, file)</text>
+            <rect class="b" x="430" y="40" rx="10" width="170" height="50" /><text class="t" x="448" y="63">Uji
+              keamanan</text><text class="t" x="445" y="79">(input berbahaya, akses)</text>
+            <rect class="b" x="640" y="40" rx="10" width="180" height="50" /><text class="t" x="660" y="63">Uji
+              beban/bot/burst</text><text class="t" x="690" y="79">(simulasi aman)</text>
+            <polygon class="d" points="430,165 520,125 610,165 520,205" /><text class="t" x="487" y="162">Ada masalah
+              /</text><text class="t" x="492" y="178">perlu perbaikan?</text>
+            <rect class="b" x="220" y="250" rx="10" width="190" height="55" /><text class="t" x="244" y="273">Perbaiki &
+              rapikan</text><text class="t" x="236" y="289">(pembatasan, cache, cek)</text>
+            <rect class="b" x="470" y="250" rx="10" width="170" height="55" /><text class="t" x="495" y="273">Cek
+              ulang</text><text class="t" x="500" y="289">(build/tes ulang)</text>
+            <rect class="b" x="680" y="250" rx="10" width="140" height="55" /><text class="t" x="705" y="273">Buat
+              laporan</text><text class="t" x="710" y="289">HTML + saran</text>
+            <path class="a" d="M180,65 L220,65" />
+            <path class="a" d="M390,65 L430,65" />
+            <path class="a" d="M600,65 L640,65" />
+            <path class="a" d="M730,90 L730,110 L520,110 L520,125" />
+            <path class="a" d="M430,165 L315,165 L315,250" /><text class="t" x="345" y="155">Ya</text>
+            <path class="a" d="M610,165 L750,165 L750,250" /><text class="t" x="660" y="155">Tidak / cukup</text>
+            <path class="a" d="M410,278 L470,278" />
+            <path class="a" d="M640,278 L680,278" />
+            <path class="a" d="M555,250 L555,205" />
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="section grid twoe">
+      <div class="card">
+        <h2>Gambar Use Case (Siapa Bisa Apa)</h2>
+        <p class="sub">Gambaran sederhana peran pengguna dan fitur yang bisa dipakai.</p>
+        <div class="chart">
+          <svg viewBox="0 0 860 420" width="860" height="420" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <style>
+                .t {
+                  font: 12px Segoe UI, Arial;
+                  fill: #17324d
+                }
+
+                .s {
+                  font: 11px Segoe UI, Arial;
+                  fill: #556
+                }
+
+                .u {
+                  fill: #fff;
+                  stroke: #8fb2d9;
+                  stroke-width: 1.4
+                }
+
+                .a {
+                  stroke: #7a98b8;
+                  stroke-width: 1.2;
+                  fill: none
+                }
+              </style>
+            </defs>
+            <rect x="220" y="20" width="430" height="380" rx="16" fill="#fbfdff" stroke="#b9cee3" />
+            <text class="t" x="390" y="45" font-weight="700">Sistem Megavision LMS</text>
+            <circle cx="90" cy="95" r="18" fill="#eef5fc" stroke="#7fa3c7" />
+            <line x1="90" y1="113" x2="90" y2="150" stroke="#7fa3c7" />
+            <line x1="65" y1="126" x2="115" y2="126" stroke="#7fa3c7" />
+            <line x1="90" y1="150" x2="72" y2="178" stroke="#7fa3c7" />
+            <line x1="90" y1="150" x2="108" y2="178" stroke="#7fa3c7" /><text class="t" x="72" y="198">Admin</text>
+            <circle cx="90" cy="250" r="18" fill="#eef5fc" stroke="#7fa3c7" />
+            <line x1="90" y1="268" x2="90" y2="305" stroke="#7fa3c7" />
+            <line x1="65" y1="281" x2="115" y2="281" stroke="#7fa3c7" />
+            <line x1="90" y1="305" x2="72" y2="333" stroke="#7fa3c7" />
+            <line x1="90" y1="305" x2="108" y2="333" stroke="#7fa3c7" /><text class="t" x="70" y="353">Pelatih</text>
+            <circle cx="760" cy="170" r="18" fill="#eef5fc" stroke="#7fa3c7" />
+            <line x1="760" y1="188" x2="760" y2="225" stroke="#7fa3c7" />
+            <line x1="735" y1="201" x2="785" y2="201" stroke="#7fa3c7" />
+            <line x1="760" y1="225" x2="742" y2="253" stroke="#7fa3c7" />
+            <line x1="760" y1="225" x2="778" y2="253" stroke="#7fa3c7" /><text class="t" x="740" y="273">Peserta</text>
+            <circle cx="760" cy="330" r="18" fill="#eef5fc" stroke="#7fa3c7" />
+            <line x1="760" y1="348" x2="760" y2="372" stroke="#7fa3c7" />
+            <line x1="740" y1="358" x2="780" y2="358" stroke="#7fa3c7" /><text class="t" x="724" y="392">Kepala
+              Admin</text>
+            <ellipse class="u" cx="350" cy="90" rx="95" ry="28" /><text class="t" x="305" y="95">Login / Kelola
+              Profil</text>
+            <ellipse class="u" cx="545" cy="90" rx="85" ry="28" /><text class="t" x="500" y="95">Kelola
+              User/Peran</text>
+            <ellipse class="u" cx="350" cy="155" rx="100" ry="28" /><text class="t" x="292" y="160">Kelola Modul &
+              Materi</text>
+            <ellipse class="u" cx="555" cy="155" rx="78" ry="28" /><text class="t" x="513" y="160">Kelola Quiz</text>
+            <ellipse class="u" cx="350" cy="220" rx="100" ry="28" /><text class="t" x="296" y="225">Jadwal /
+              Meeting</text>
+            <ellipse class="u" cx="555" cy="220" rx="80" ry="28" /><text class="t" x="507" y="225">Nilai &
+              Sertifikat</text>
+            <ellipse class="u" cx="350" cy="285" rx="100" ry="28" /><text class="t" x="293" y="290">Kerjakan
+              Quiz/Materi</text>
+            <ellipse class="u" cx="555" cy="285" rx="82" ry="28" /><text class="t" x="507" y="290">Lihat Progress</text>
+            <ellipse class="u" cx="450" cy="345" rx="110" ry="28" /><text class="t" x="382" y="350">Laporan / Monitoring
+              / Audit</text>
+            <line class="a" x1="115" y1="120" x2="255" y2="95" />
+            <line class="a" x1="115" y1="120" x2="460" y2="90" />
+            <line class="a" x1="115" y1="125" x2="250" y2="155" />
+            <line class="a" x1="115" y1="130" x2="455" y2="220" />
+            <line class="a" x1="115" y1="145" x2="340" y2="345" />
+            <line class="a" x1="115" y1="270" x2="255" y2="100" />
+            <line class="a" x1="115" y1="275" x2="250" y2="160" />
+            <line class="a" x1="115" y1="285" x2="477" y2="160" />
+            <line class="a" x1="115" y1="295" x2="250" y2="220" />
+            <line class="a" x1="115" y1="315" x2="475" y2="225" />
+            <line class="a" x1="735" y1="190" x2="445" y2="95" />
+            <line class="a" x1="735" y1="200" x2="450" y2="285" />
+            <line class="a" x1="735" y1="210" x2="473" y2="285" />
+            <line class="a" x1="735" y1="225" x2="250" y2="225" />
+            <line class="a" x1="735" y1="350" x2="545" y2="95" />
+            <line class="a" x1="735" y1="345" x2="560" y2="345" />
+            <line class="a" x1="735" y1="335" x2="635" y2="225" />
+          </svg>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Daftar Fitur Seluruh Project</h2>
+        <p class="sub">Ringkasan fitur utama yang ada di Megavision LMS.</p>
+        <table>
+          <tr>
+            <th>Bagian</th>
+            <th>Fitur</th>
+          </tr>
+          <tr>
+            <td>Login & Hak Akses</td>
+            <td>Login/logout, sesi login aman, cek sesi otomatis, pembagian peran (admin/kepala admin/pelatih/peserta),
+              halaman penting dilindungi.</td>
+          </tr>
+          <tr>
+            <td>Dashboard</td>
+            <td>Ringkasan data penting, statistik, dan akses cepat sesuai peran.</td>
+          </tr>
+          <tr>
+            <td>Modul & Materi</td>
+            <td>Kelola modul, materi, urutan belajar, syarat sebelum lanjut, upload materi/file, lihat materi, dan
+              gambar cadangan jika gambar bermasalah.</td>
+          </tr>
+          <tr>
+            <td>Quiz / Evaluasi</td>
+            <td>Kelola quiz, kategori soal (pilihan ganda/esai/studi kasus/SOP dll), pengerjaan quiz, live quiz,
+              penilaian, catatan kejadian live quiz, dan rekap nilai.</td>
+          </tr>
+          <tr>
+            <td>Jadwal & Meeting</td>
+            <td>Jadwal training, ruang meeting/sesi virtual, gabung dan kelola meeting.</td>
+          </tr>
+          <tr>
+            <td>Library & Repository</td>
+            <td>Pusat data/referensi, penyimpanan resource, dan pengelolaan file/dokumen.</td>
+          </tr>
+          <tr>
+            <td>Pengguna</td>
+            <td>Kelola user, import data, profil, foto profil, dan pengaturan peran.</td>
+          </tr>
+          <tr>
+            <td>Portal Peserta</td>
+            <td>Halaman belajar peserta, progress belajar, transcript/rapor, dan sertifikat.</td>
+          </tr>
+          <tr>
+            <td>Sertifikat & Verifikasi</td>
+            <td>Pembuatan/lihat sertifikat dan cek keaslian nomor seri sertifikat.</td>
+          </tr>
+          <tr>
+            <td>Catatan & Keamanan</td>
+            <td>Catatan aktivitas (audit), validasi input, cek asal permintaan, pembatasan spam/bot, upload aman, dan
+              pengaturan keamanan website.</td>
+          </tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="section card">
+      <h2>Rekomendasi Prioritas (untuk target 150 pengguna bersamaan)</h2>
+      <p class="sub">Setiap rekomendasi diberi hasil tes, status, penyebab/celah, dan akibatnya dengan bahasa sederhana.
+      </p>
+      <div style="overflow:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Prioritas</th>
+              <th>Bagian</th>
+              <th>Hasil Tes / Bukti</th>
+              <th>Status</th>
+              <th>Celah / Alasan / Sebab</th>
+              <th>Akibat Jika Tidak Diperbaiki</th>
+              <th>Saran Perbaikan</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="badge risk">Tinggi</span></td>
+              <td>Uji 150 pengguna di server uji (staging)</td>
+              <td>Uji lokal: 20 akses bersamaan ke cek sistem = semua berhasil, 95% selesai dalam 0,77 detik (stabil).
+                Saat dinaikkan ke 80 akses bersamaan (400 permintaan) = semua berhasil, tapi 95% selesai dalam 2,34
+                detik (mulai lambat). <strong>Belum ada uji 150 pengguna aktif dengan pola penggunaan nyata.</strong>
+              </td>
+              <td><span class="badge warn">Sebagian lulus / target belum terbukti</span></td>
+              <td>Pengujian baru dilakukan di komputer lokal, bukan di server uji/produksi. Belum ada simulasi campuran
+                aktivitas nyata (login, buka dashboard, buka materi, kerjakan quiz) dan belum ada jeda antar aksi
+                pengguna.</td>
+              <td>Target 150 pengguna bersamaan belum bisa dipastikan aman. Saat ramai sungguhan, website bisa terasa
+                lambat, antre, atau gagal saat login/submit quiz.</td>
+              <td>Lakukan uji beban di server uji dengan 150 pengguna aktif (campuran aktivitas + jeda 5-10 detik),
+                termasuk skenario ramai saat jam masuk/login bersamaan. Catat waktu respon, error, dan beban
+                server/database.</td>
+            </tr>
+            <tr>
+              <td><span class="badge risk">Tinggi</span></td>
+              <td>Perlindungan dari serangan banjir akses (DDoS)</td>
+              <td>Simulasi aman lokal: 400 permintaan, 80 bersamaan. Hasilnya semua berhasil (tidak ada error server),
+                tapi respon melambat sampai 2,44 detik. <strong>Tidak dilakukan serangan DDoS sungguhan ke
+                  internet.</strong></td>
+              <td><span class="badge warn">Simulasi aman lulus, perlindungan produksi belum ada</span></td>
+              <td>Belum ada pelindung depan website untuk trafik besar dari internet (misalnya firewall web/CDN).
+                Pembatasan yang ada sekarang masih di dalam aplikasi dan cocok untuk uji lokal/satu server.</td>
+              <td>Jika diserang banjir akses dari banyak sumber di internet, server bisa kehabisan tenaga
+                (CPU/memori/database) sehingga website lambat atau tidak bisa dibuka oleh pengguna asli.</td>
+              <td>Pasang layanan pelindung depan website (CDN/WAF), aktifkan pembatasan bot/trafik berlebihan, dan
+                simpan halaman publik yang sering dibuka agar tidak selalu membebani server utama.</td>
+            </tr>
+            <tr>
+              <td><span class="badge risk">Tinggi</span></td>
+              <td>Pembatasan bot/spam untuk banyak server</td>
+              <td>Uji bot login salah (40 percobaan, 8 bersamaan): 18 ditolak karena salah login, 22 dibatasi karena
+                terlalu sering. Uji input berbahaya: 20/20 ditolak. Pembatasan juga sudah dipasang di jalur cek sesi,
+                data LMS, cek kesehatan sistem, dan API umum.</td>
+              <td><span class="badge ok">Lulus (uji lokal/satu proses)</span></td>
+              <td>Pembatasan saat ini masih disimpan di memori aplikasi yang sedang berjalan. Jika website dijalankan di
+                banyak server/instance, hitungan pembatasan tidak saling berbagi. Hitungan juga bisa reset saat aplikasi
+                restart.</td>
+              <td>Pada sistem produksi dengan banyak server, bot bisa menyebar serangan ke beberapa server sehingga
+                pembatasan mudah lolos. Dampaknya: percobaan tebak password/spam API meningkat dan database ikut
+                terbebani.</td>
+              <td>Gunakan penyimpanan pembatasan terpusat (misalnya Redis) agar semua server memakai hitungan yang sama.
+                Tetap bedakan batas untuk login, halaman publik, dan API penting.</td>
+            </tr>
+            <tr>
+              <td><span class="badge warn">Sedang</span></td>
+              <td>Pembaruan keamanan software</td>
+              <td>Pengecekan keamanan paket sebelumnya menemukan masalah pada Next.js/postcss (1 tingkat tinggi, 1
+                sedang). Saat dicoba update otomatis, proses <strong>gagal</strong> karena koneksi ke penyedia paket
+                bermasalah (error jaringan).</td>
+              <td><span class="badge risk">Gagal / belum selesai</span></td>
+              <td>Koneksi jaringan ke registry npm bermasalah saat pengujian, jadi versi aman belum sempat dipasang dan
+                diverifikasi.</td>
+              <td>Celah keamanan yang sudah diketahui pada paket tersebut masih bisa ada sampai update dipasang.
+                Dampaknya tergantung jenis celah (misalnya gangguan layanan atau risiko keamanan lain).</td>
+              <td>Lakukan update saat koneksi stabil, lalu jalankan cek keamanan paket lagi dan uji ulang aplikasi
+                sebelum dipakai di produksi.</td>
+            </tr>
+            <tr>
+              <td><span class="badge warn">Sedang</span></td>
+              <td>Pemantauan saat website ramai</td>
+              <td>Belum ada dashboard pemantauan otomatis. Bukti performa saat ini hanya dari uji manual (jumlah
+                permintaan, waktu respon, dan hasil respon).</td>
+              <td><span class="badge risk">Belum ada</span></td>
+              <td>Belum ada alat pemantau untuk melihat waktu respon lambat, jumlah error, lonjakan trafik, dan bagian
+                mana yang paling berat secara otomatis.</td>
+              <td>Kalau website tiba-tiba lambat saat ramai, tim akan sulit mencari penyebabnya dengan cepat (apakah
+                dari server, database, atau fitur tertentu).</td>
+              <td>Pasang alat monitoring (APM/log), buat peringatan otomatis untuk error/latency tinggi, dan pantau
+                grafik beban saat jam sibuk.</td>
+            </tr>
+            <tr>
+              <td><span class="badge warn">Sedang</span></td>
+              <td>Kecepatan database dan cache</td>
+              <td>Sudah ada perbaikan sederhana: data snapshot disimpan sementara lebih lama (4 detik jadi 10 detik) dan
+                cek kesehatan sistem dibuat ringan (cek database hanya bila diminta). Hasilnya 20 akses bersamaan
+                stabil, tapi 80 akses bersamaan mulai lambat (95% = 2,34 detik).</td>
+              <td><span class="badge warn">Sebagian</span></td>
+              <td>Beberapa data masih diambil dalam jumlah besar sekaligus. Penyimpanan sementara masih per proses
+                (belum terpusat), dan belum ada uji database dengan pola 150 pengguna nyata.</td>
+              <td>Saat beban puncak, database bisa menjadi titik lambat sehingga halaman utama/dashboard/quiz terasa
+                berat walau tidak error.</td>
+              <td>Rapikan query data yang berat, tambahkan index database yang sesuai, batasi data yang diambil
+                (pagination), dan gunakan cache terpusat untuk data yang sering dibaca.</td>
+            </tr>
+            <tr>
+              <td><span class="badge info">Rendah</span></td>
+              <td>Pengaturan keamanan browser (CSP)</td>
+              <td>Pengaturan keamanan website sudah aktif (pembatasan frame, tipe konten, referrer, izin browser, dll).
+                Namun aturan script masih longgar karena masih mengizinkan script inline.</td>
+              <td><span class="badge warn">Sebagian</span></td>
+              <td>Masih ada kebutuhan kompatibilitas script/style bawaan, jadi aturan belum dibuat sangat ketat.</td>
+              <td>Jika suatu saat ada celah script berbahaya (XSS), dampaknya bisa lebih besar karena aturan browser
+                masih memberi ruang untuk script tertentu berjalan.</td>
+              <td>Perketat aturan keamanan browser secara bertahap (pakai nonce/hash), lalu kurangi izin script inline
+                setelah komponen yang terkait dirapikan.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section note-box">
+      <strong>Kesimpulan akhir:</strong> Dari pengujian lokal yang aman, aplikasi ini menunjukkan dasar keamanan yang
+      cukup baik (input berbahaya ditolak, login/hak akses aktif, pembatasan bot aktif). Untuk beban akses, sistem masih
+      stabil di 20 akses bersamaan dan masih berhasil di 80 akses bersamaan tetapi sudah mulai lambat. Karena itu, klaim
+      <strong>150 pengguna bersamaan</strong> belum bisa dipastikan sampai diuji di server uji/produksi dengan skenario
+      yang realistis dan dilengkapi pelindung produksi (WAF/CDN/pembatasan terpusat).
+      <br /><br />
+      <strong>Catatan:</strong> Laporan ini adalah gambaran pada waktu pengujian (point-in-time), bukan jaminan keamanan
+      mutlak. Tidak ada serangan DDoS sungguhan yang dilakukan.
+    </div>
+
+    <div class="footer">
+      Laporan HTML ini dibuat untuk memudahkan pembacaan hasil pengujian dan gambaran project. File:
+      <code>reports/security-performance-project-report-2026-12-11.html</code>
+    </div>
+  </div>
+
+  <script>
+    const data = [
+      { name: 'Cek sistem', rps: 52.86, avg: 347.5, p95: 766.0, p99: 776.8, max: 844.9, s200: 120, s400: 0, s401: 0, s429: 0 },
+      { name: 'Halaman utama', rps: 117.92, avg: 68.8, p95: 148.0, p99: 149.3, max: 149.3, s200: 80, s400: 0, s401: 0, s429: 0 },
+      { name: 'Login salah', rps: 43.18, avg: 173.1, p95: 553.4, p99: 554.6, max: 554.6, s200: 0, s400: 0, s401: 18, s429: 22 },
+      { name: 'Input berbahaya', rps: 151.22, avg: 29.2, p95: 37.6, p99: 37.6, max: 37.6, s200: 0, s400: 20, s401: 0, s429: 0 },
+      { name: 'Beban puncak', rps: 76.66, avg: 979.0, p95: 2344.5, p99: 2415.4, max: 2442.6, s200: 400, s400: 0, s401: 0, s429: 0 },
+    ];
+    function e(s) { return String(s).replace(/[&<>]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[m])) }
+    function bar(id, labels, values, color, maxY) {
+      const w = 760, h = 320, m = { t: 20, r: 20, b: 65, l: 55 }, iw = w - m.l - m.r, ih = h - m.t - m.b, max = maxY || Math.max(...values) * 1.2;
+      let g = '';
+      for (let i = 0; i <= 4; i++) { const y = m.t + ih - (ih * i / 4), v = max * i / 4; g += `<line x1="${m.l}" y1="${y}" x2="${w - m.r}" y2="${y}" stroke="#e7edf5"/>`; g += `<text x="${m.l - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#6b7c91">${Math.round(v)}</text>`; }
+      const bw = iw / values.length * 0.55, gap = iw / values.length * 0.45;
+      values.forEach((v, i) => { const x = m.l + i * (bw + gap) + gap / 2, bh = ih * (v / max), y = m.t + ih - bh; g += `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="8" fill="${color}"/>`; g += `<text x="${x + bw / 2}" y="${y - 6}" text-anchor="middle" font-size="11" fill="#24476f" font-weight="700">${v}</text>`; g += `<text x="${x + bw / 2}" y="${h - 18}" text-anchor="middle" font-size="11" fill="#5f7088">${e(labels[i])}</text>`; });
+      g += `<line x1="${m.l}" y1="${m.t + ih}" x2="${w - m.r}" y2="${m.t + ih}" stroke="#bfd0e2"/>`;
+      document.getElementById(id).innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${g}</svg>`;
+    }
+    function grouped(id, labels, series) {
+      const w = 760, h = 330, m = { t: 20, r: 20, b: 65, l: 60 }, iw = w - m.l - m.r, ih = h - m.t - m.b, max = Math.max(...series.flatMap(s => s.values)) * 1.15;
+      let g = ''; for (let i = 0; i <= 5; i++) { const y = m.t + ih - (ih * i / 5), v = max * i / 5; g += `<line x1="${m.l}" y1="${y}" x2="${w - m.r}" y2="${y}" stroke="#e7edf5"/>`; g += `<text x="${m.l - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#6b7c91">${Math.round(v)}</text>`; }
+      const gw = iw / labels.length, pad = gw * 0.16, bw = (gw - pad * 2) / series.length;
+      labels.forEach((lab, gi) => { series.forEach((s, si) => { const v = s.values[gi], bh = ih * (v / max), x = m.l + gi * gw + pad + si * bw + 2, y = m.t + ih - bh, w2 = bw - 4; g += `<rect x="${x}" y="${y}" width="${w2}" height="${Math.max(0, bh)}" rx="4" fill="${s.color}"/>`; }); g += `<text x="${m.l + gi * gw + gw / 2}" y="${h - 18}" text-anchor="middle" font-size="11" fill="#5f7088">${e(lab)}</text>`; });
+      g += `<line x1="${m.l}" y1="${m.t + ih}" x2="${w - m.r}" y2="${m.t + ih}" stroke="#bfd0e2"/>`;
+      document.getElementById(id).innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${g}</svg>`;
+    }
+    function stacked(id) {
+      const labels = data.map(d => d.name), keys = [['s200', '#1f9d63'], ['s400', '#4b74e6'], ['s401', '#f2b24b'], ['s429', '#d9534f']];
+      const totals = data.map(d => d.s200 + d.s400 + d.s401 + d.s429), max = Math.max(...totals) * 1.2;
+      const w = 760, h = 330, m = { t: 20, r: 20, b: 65, l: 55 }, iw = w - m.l - m.r, ih = h - m.t - m.b; let g = '';
+      for (let i = 0; i <= 5; i++) { const y = m.t + ih - (ih * i / 5), v = max * i / 5; g += `<line x1="${m.l}" y1="${y}" x2="${w - m.r}" y2="${y}" stroke="#e7edf5"/>`; g += `<text x="${m.l - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#6b7c91">${Math.round(v)}</text>`; }
+      const gw = iw / labels.length, bw = gw * 0.5;
+      data.forEach((d, gi) => { let yb = m.t + ih; const x = m.l + gi * gw + (gw - bw) / 2; keys.forEach(([k, c]) => { const v = d[k]; if (!v) return; const bh = ih * (v / max), y = yb - bh; g += `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" fill="${c}" rx="5"/>`; if (bh > 16) g += `<text x="${x + bw / 2}" y="${y + bh / 2 + 4}" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">${v}</text>`; yb = y; }); g += `<text x="${x + bw / 2}" y="${h - 18}" text-anchor="middle" font-size="11" fill="#5f7088">${e(labels[gi])}</text>`; });
+      g += `<line x1="${m.l}" y1="${m.t + ih}" x2="${w - m.r}" y2="${m.t + ih}" stroke="#bfd0e2"/>`;
+      document.getElementById(id).innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${g}</svg>`;
+    }
+    function capacity(id) {
+      const w = 760, h = 340, m = { t: 20, r: 20, b: 20, l: 190 }, iw = w - m.l - m.r;
+      const rows = [
+        { label: 'Zona nyaman (sudah diuji)', val: 20, max: 160, color: '#1f9d63', text: '20 akses bersamaan', detail: '95% selesai 0,77 detik (masih nyaman)' },
+        { label: 'Puncak yang sudah diuji', val: 80, max: 160, color: '#f2b24b', text: '80 akses bersamaan', detail: '0 error, tapi 95% selesai 2,34 detik (mulai lambat)' },
+        { label: 'Target 150 pengguna bersamaan', val: 150, max: 160, color: '#d9534f', text: '150 (target)', detail: 'Belum dibuktikan: perlu uji di server uji + penguatan server' }
+      ];
+      let g = '';
+      rows.forEach((r, i) => {
+        const y = m.t + i * 95; const barW = iw * (r.val / r.max);
+        g += `<text x="${m.l - 10}" y="${y + 18}" text-anchor="end" font-size="12" fill="#314a66">${e(r.label)}</text>`;
+        g += `<rect x="${m.l}" y="${y}" width="${iw}" height="28" rx="8" fill="#edf2f8"/>`;
+        g += `<rect x="${m.l}" y="${y}" width="${barW}" height="28" rx="8" fill="${r.color}"/>`;
+        g += `<text x="${m.l + 8}" y="${y + 19}" font-size="12" fill="#ffffff" font-weight="700">${e(r.text)}</text>`;
+        g += `<text x="${m.l}" y="${y + 48}" font-size="11.5" fill="#5f7088">${e(r.detail)}</text>`;
+      });
+      document.getElementById(id).innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${g}</svg>`;
+    }
+    bar('rpsChart', data.map(d => d.name), data.map(d => d.rps), '#1d78c1');
+    grouped('latChart', data.map(d => d.name), [
+      { name: 'Rata-rata', color: '#66aee6', values: data.map(d => d.avg) },
+      { name: '95% selesai', color: '#f2b24b', values: data.map(d => d.p95) },
+      { name: '99% selesai', color: '#ef8a4a', values: data.map(d => d.p99) },
+      { name: 'Paling lambat', color: '#d9534f', values: data.map(d => d.max) },
+    ]);
+    stacked('statusChart');
+    capacity('capChart');
+  </script>
+</body>
+
+</html>

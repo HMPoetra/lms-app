@@ -1,8 +1,9 @@
-import { NextResponse } from "next/server";
+﻿import { NextResponse } from "next/server";
 import {
   getScopedStateForUser,
   resolveAuthenticatedUserFromRequest,
 } from "@/lib/server-lms-service";
+import { getClientIpFromHeaders, rateLimiter } from "@/lib/server-security";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,15 @@ export async function GET(request: Request) {
       return NextResponse.json(
         { ok: false, error: "Autentikasi diperlukan untuk memuat data LMS." },
         { status: 401, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const ip = getClientIpFromHeaders(request.headers);
+    const rl = rateLimiter.check(`state:${actor.id}:${ip}`, 120, 60_000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { ok: false, error: "Terlalu banyak permintaan data. Tunggu beberapa detik." },
+        { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": String(Math.max(1, Math.ceil((rl.resetAtMs - Date.now()) / 1000))) } }
       );
     }
 

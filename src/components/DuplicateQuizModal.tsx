@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Copy, Layers, Loader2, X } from "lucide-react";
 import { ModuleQuizPackage, useLMS } from "@/context/LMSContext";
 import { useFeedback } from "@/context/FeedbackContext";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 interface DuplicateQuizModalProps {
   sourcePackage: ModuleQuizPackage;
@@ -159,12 +160,11 @@ export const DuplicateQuizModal: React.FC<DuplicateQuizModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[70] bg-slate-900/45 flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+    <ModalPortal
       onClick={(e) => {
         if (e.target === e.currentTarget && !submitting) onClose();
       }}
-    >
+     zIndex={70} role="dialog" aria-modal="true">
       <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden lms-quiz-card-enter my-auto">
         <div className="px-5 py-4 bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 text-white flex items-start justify-between gap-3">
           <div>
@@ -301,7 +301,7 @@ export const DuplicateQuizModal: React.FC<DuplicateQuizModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </ModalPortal>
   );
 };
 

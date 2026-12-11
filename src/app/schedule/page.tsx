@@ -31,6 +31,7 @@ import {
   convertDurationToHours,
   validateScheduleProposal,
 } from "@/context/LMSContext";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 const MONTHS = [
   { num: "01", name: "Januari" },
@@ -734,9 +735,14 @@ export default function SchedulePage() {
 
       {/* MODAL FORM TAMBAH / EDIT JADWAL */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 my-8">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+        <ModalPortal
+          scrollInContent
+          onClose={() => setModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col p-6 shadow-2xl border border-slate-200">
+            <div className="shrink-0 flex items-center justify-between pb-4 border-b border-slate-100">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
                   {editingId ? "Edit Jadwal Batch Pelatihan" : "Tambah Jadwal Batch Baru 2026"}
@@ -753,8 +759,9 @@ export default function SchedulePage() {
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="space-y-4 mt-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <form onSubmit={handleSave} className="mt-4 flex min-h-0 flex-1 flex-col">
+              <div className="min-h-0 flex-1 overflow-y-auto space-y-4 pr-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Batch Code (Auto-Generated)
@@ -1026,7 +1033,9 @@ export default function SchedulePage() {
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              </div>
+
+              <div className="mt-3 flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 pt-3">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
@@ -1043,7 +1052,7 @@ export default function SchedulePage() {
               </div>
             </form>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

@@ -33,6 +33,7 @@ import type {
   VirtualRoomVisibility,
 } from "@/lib/meeting-types";
 import { buildMeetingInviteUrl } from "@/lib/meeting-client-prefs";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 interface InvitableUser {
   id: string;
@@ -900,10 +901,10 @@ export default function ManageVirtualMeetingsPage() {
 
       {/* Edit Room Settings Modal */}
       {editingRoom && (
-        <div
+        <ModalPortal
+          onClose={() => setEditingRoom(null)}
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4"
         >
           <form
             onSubmit={handleSaveEdit}
@@ -1136,7 +1137,7 @@ export default function ManageVirtualMeetingsPage() {
               </button>
             </div>
           </form>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

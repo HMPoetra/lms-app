@@ -33,6 +33,7 @@ import {
   TieredSessionUnlockRule,
   useLMS,
 } from "@/context/LMSContext";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 interface TieredSchoolProgramsSectionProps {
   canManage: boolean;
@@ -1175,7 +1176,11 @@ export const TieredSchoolProgramsSection: React.FC<
 
       {/* Modal Create / Edit Program Sekolah Berjenjang */}
       {programModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+        <ModalPortal
+          onClose={() => setProgramModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+        >
           <div className="bg-white rounded-2xl max-w-xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-y-auto my-auto p-5 sm:p-6 shadow-2xl overflow-hidden my-auto border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base sm:text-lg font-bold text-slate-900">
@@ -1327,12 +1332,16 @@ export const TieredSchoolProgramsSection: React.FC<
               </div>
             </form>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Modal Create / Edit Session Builder */}
       {sessionModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+        <ModalPortal
+          onClose={() => setSessionModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+        >
           <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-y-auto my-auto p-5 sm:p-6 shadow-2xl overflow-hidden my-auto border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
@@ -1795,7 +1804,7 @@ export const TieredSchoolProgramsSection: React.FC<
               </div>
             </form>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

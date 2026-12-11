@@ -39,6 +39,7 @@ import {
   convertDurationToHours,
   computeWeightedGrade,
 } from "@/context/LMSContext";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 export default function UsersDataMatrixPage() {
   const {
@@ -1084,7 +1085,11 @@ export default function UsersDataMatrixPage() {
 
       {/* MODAL 1: FORM CRUD DATA USER (15 ATRIBUT EKSPLISIT) */}
       {crudModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <ModalPortal
+          onClose={() => setCrudModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+        >
           <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 my-8">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200">
               <div>
@@ -1416,7 +1421,7 @@ export default function UsersDataMatrixPage() {
               </div>
             </form>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* MODAL 2: RINCIAN TRANSKRIP QUIZ & SIMULASI INPUT SKOR REAL-TIME */}
@@ -1455,7 +1460,11 @@ export default function UsersDataMatrixPage() {
         );
 
         return (
-          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <ModalPortal
+            onClose={() => setTranscriptTarget(null)}
+            role="dialog"
+            aria-modal="true"
+          >
             <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200">
               <div className="flex items-center justify-between pb-3 border-b border-slate-200">
                 <div>
@@ -1865,13 +1874,17 @@ export default function UsersDataMatrixPage() {
                 </div>
               </form>
             </div>
-          </div>
+          </ModalPortal>
         );
       })()}
 
       {/* MODAL 3: AUDIT INTEGRITAS & DETEKSI KECURANGAN UJIAN (PROCTORING AUDIT LOG) */}
       {proctoringModalTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <ModalPortal
+          onClose={() => setProctoringModalTargetId(null)}
+          role="dialog"
+          aria-modal="true"
+        >
           <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 my-8">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div className="flex items-center gap-3">
@@ -2005,7 +2018,7 @@ export default function UsersDataMatrixPage() {
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* MODAL 4: PROFIL 360° PESERTA, PROGRES, SUBMISSION & MANAJEMEN SERTIFIKAT */}
@@ -2028,7 +2041,11 @@ export default function UsersDataMatrixPage() {
         );
 
         return (
-          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <ModalPortal
+            onClose={() => setDetailTargetId(null)}
+            role="dialog"
+            aria-modal="true"
+          >
             <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200 space-y-5 text-xs">
               <div className="flex items-start justify-between border-b border-slate-200 pb-3">
                 <div>
@@ -2216,7 +2233,7 @@ export default function UsersDataMatrixPage() {
                 )}
               </div>
             </div>
-          </div>
+          </ModalPortal>
         );
       })()}
 

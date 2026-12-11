@@ -33,6 +33,7 @@ import type {
   ModuleHistorySourcesPayload,
   ModuleTrainingHistoryRecord,
 } from "@/lib/module-history-types";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 export interface ModuleTrainingHistoryModalProps {
   open: boolean;
@@ -158,15 +159,6 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
       setSelectedResources([]);
     }
   }, [open, mode, initialRecord, fixedModuleId, modules, defaultInstructorName]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving) onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, saving, onClose]);
 
   const moduleSchedules = useMemo(
     () => (sources?.schedules || []).filter((s) => s.moduleId === moduleId),
@@ -381,10 +373,9 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+    <ModalPortal
       onClick={() => !saving && onClose()}
-    >
+     role="dialog" aria-modal="true">
       <div
         className="w-full max-w-4xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)]"
         onClick={(e) => e.stopPropagation()}
@@ -1140,7 +1131,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
           </div>
         </form>
       </div>
-    </div>
+    </ModalPortal>
   );
 };
 

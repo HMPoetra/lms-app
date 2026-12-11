@@ -1,4 +1,4 @@
-﻿import {
+import {
   AssessmentSubmissionRecord,
   AuditLogItem,
   CaseStudyTask,
@@ -52,7 +52,7 @@ import {
 
 export type DbUserRow = UserAccount & { passwordHash: string };
 
-const SNAPSHOT_CACHE_TTL_MS = 4000;
+const SNAPSHOT_CACHE_TTL_MS = 10000;
 const USER_BY_ID_CACHE_TTL_MS = 10000;
 const NOT_REVOKED_TOKEN_TTL_MS = 15000;
 

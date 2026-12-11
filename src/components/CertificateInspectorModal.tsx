@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import React, { useEffect } from "react";
+import React from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -21,6 +21,7 @@ import {
   useLMS,
   UserTrainingEnrollment,
 } from "@/context/LMSContext";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 interface CertificateInspectorModalProps {
   enrollment: UserTrainingEnrollment;
@@ -48,14 +49,6 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
     users.find((u) => u.role === "kepala_admin" && u.isActive)?.fullName ||
     "Kepala Admin TC";
 
-  useEffect(() => {
-    const handleKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
-
   const isRevoked = enrollment.certificateStatus === "revoked";
   const isEligible = Boolean(!isRevoked && eligibility.isEligibleForCertificate);
   const serialNumber =
@@ -64,13 +57,12 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
   const { letter, predicate } = getGradeLetterAndPredicate(eligibility.finalGrade);
 
   return (
-    <div
-      className="fixed inset-0 z-[110] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+    <ModalPortal
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={`Inspect E-Sertifikat ${enrollment.fullName}`}
-    >
+     zIndex={110}>
       <div
         className="w-full max-w-4xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col"
         onClick={(ev) => ev.stopPropagation()}
@@ -319,7 +311,7 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
           </div>
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };
 

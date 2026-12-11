@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { NextResponse } from "next/server";
 import type {
   AssessmentSubmissionAnswerItem,
+  AssessmentSubmissionRecord,
   ModuleQuizPackage,
   UserAccount,
 } from "./lms-types";
@@ -1313,4 +1314,116 @@ export async function getLiveQuizControlRoomData(quizPackageId: string): Promise
     top3,
     questionReviews,
   };
+}
+
+/**
+ * Purges deleted assessment submissions from live quiz room (`qlive_`) and public attempt limit counters (`qatt_`)
+ * so deleted participants disappear from Live Score and can re-take the quiz if needed.
+ */
+export async function purgeDeletedSubmissionsFromLiveQuizMeta(
+  deletedSubmissions: AssessmentSubmissionRecord[]
+): Promise<void> {
+  if (!Array.isArray(deletedSubmissions) || deletedSubmissions.length === 0) {
+    return;
+  }
+
+  const byPkgId = new Map<string, AssessmentSubmissionRecord[]>();
+  for (const sub of deletedSubmissions) {
+    if (!sub?.quizPackageId) continue;
+    const list = byPkgId.get(sub.quizPackageId) || [];
+    list.push(sub);
+    byPkgId.set(sub.quizPackageId, list);
+  }
+
+  for (const [quizPackageId, subs] of byPkgId.entries()) {
+    const deletedSubIds = new Set(subs.map((s) => s.id));
+    const deletedNormKeys = new Set(
+      subs.map((s) =>
+        normalizeParticipantLookupKey(
+          s.participantName,
+          s.participantUnit || "Peserta"
+        )
+      )
+    );
+    const removedGuestKeys = new Set<string>();
+
+    // 1. Clean qlive_ session participants & cheat events for deleted entries
+    const liveKey = getLiveQuizMetaKey(quizPackageId);
+    const session = await readSystemMetaJson<LiveQuizSessionState>(liveKey);
+    if (session && Array.isArray(session.participants)) {
+      const nextParticipants: LiveQuizParticipantEntry[] = [];
+      for (const p of session.participants) {
+        const matchSub = p.submissionId !== null && deletedSubIds.has(p.submissionId);
+        const matchEnr = subs.some(
+          (s) => s.enrollmentId && p.participantKey === `enr_${s.enrollmentId}`
+        );
+        const matchName =
+          p.status === "finished" &&
+          deletedNormKeys.has(
+            normalizeParticipantLookupKey(p.participantName, p.participantUnit)
+          );
+        if (matchSub || matchEnr || matchName) {
+          removedGuestKeys.add(p.participantKey);
+        } else {
+          nextParticipants.push(p);
+        }
+      }
+
+      if (nextParticipants.length !== session.participants.length) {
+        session.participants = nextParticipants;
+        if (removedGuestKeys.size > 0 && Array.isArray(session.cheatEvents)) {
+          session.cheatEvents = session.cheatEvents.filter(
+            (evt) => !removedGuestKeys.has(evt.participantKey)
+          );
+        }
+        if (nextParticipants.length === 0 && session.status === "completed") {
+          session.status = "waiting_lobby";
+          session.endedAt = null;
+          session.manualEnded = false;
+        }
+        await writeSystemMetaJson(liveKey, session);
+      }
+    }
+
+    // 2. Clean/decrement qatt_ attempt counter so deleted participant isn't locked out
+    const attKey = getAttemptCounterMetaKey(quizPackageId);
+    const attStore = await readSystemMetaJson<AttemptCounterStore>(attKey);
+    if (attStore?.byKey) {
+      let changed = false;
+      for (const sub of subs) {
+        const candidateKeys = buildParticipantAttemptIdentifiers({
+          participantName: sub.participantName,
+          participantUnit: sub.participantUnit,
+        });
+        // Also match any nm:<name>|* entry if participantUnit varied slightly
+        const normNameOnly = String(sub.participantName || "")
+          .trim()
+          .toLowerCase()
+          .replace(/\s+/g, " ");
+        if (normNameOnly.length >= 2) {
+          for (const existingKey of Object.keys(attStore.byKey)) {
+            if (existingKey.startsWith(`nm:${normNameOnly}|`)) {
+              candidateKeys.push(existingKey);
+            }
+          }
+        }
+        for (const gk of removedGuestKeys) {
+          candidateKeys.push(`gk:${gk}`);
+        }
+        for (const key of new Set(candidateKeys)) {
+          const cur = attStore.byKey[key];
+          if (!cur) continue;
+          changed = true;
+          if (cur.count <= 1) {
+            delete attStore.byKey[key];
+          } else {
+            attStore.byKey[key] = { ...cur, count: cur.count - 1 };
+          }
+        }
+      }
+      if (changed) {
+        await writeSystemMetaJson(attKey, attStore);
+      }
+    }
+  }
 }

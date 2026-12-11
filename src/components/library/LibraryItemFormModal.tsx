@@ -17,6 +17,7 @@ import {
   LibraryCategory,
   LibraryItemRecord,
 } from "@/lib/library-types";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 const CUSTOM_DIVISION_SENTINEL = "__custom_division__";
 
@@ -99,17 +100,6 @@ export const LibraryItemFormModal: React.FC<LibraryItemFormModalProps> = ({
       setIsPinned(false);
     }
   }, [open, mode, initialItem, normalizedDivisions]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, saving, onClose]);
 
   if (!open) return null;
 
@@ -207,8 +197,7 @@ export const LibraryItemFormModal: React.FC<LibraryItemFormModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+    <ModalPortal
       onClick={() => {
         if (!saving) onClose();
       }}
@@ -479,6 +468,6 @@ export const LibraryItemFormModal: React.FC<LibraryItemFormModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

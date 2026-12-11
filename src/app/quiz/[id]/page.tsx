@@ -66,6 +66,7 @@ import {
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
 import { MaterialFileDropzone } from "@/components/MaterialFileDropzone";
 import { QuizAttemptLimitField } from "@/components/QuizAttemptLimitField";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 const InAppResourceModal = dynamic(
   () =>
@@ -3304,12 +3305,11 @@ export default function QuizDetailPage() {
           MODAL ATUR MODUL TERKAIT & DETAIL QUIZ
          ===================================================================== */}
       {editingModulesPkg && (
-        <div
-          className="fixed inset-0 z-[55] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+        <ModalPortal
           onClick={(e) => {
             if (e.target === e.currentTarget) setEditingModulesPkg(null);
           }}
-        >
+         zIndex={55} role="dialog" aria-modal="true">
           <form
             onSubmit={handleSaveEditedModules}
             className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 text-xs"
@@ -3455,7 +3455,7 @@ export default function QuizDetailPage() {
               </button>
             </div>
           </form>
-        </div>
+        </ModalPortal>
       )}
 
       {/* MODAL INSPEKSI RINCIAN JAWABAN & LETAK KESALAHAN PENGISI */}

@@ -14,6 +14,7 @@ import Link from "next/link";
 import type { ModuleQuizPackage } from "@/lib/lms-types";
 import { deriveQuizShareCode } from "@/lib/lms-engine";
 import { generateQrMatrix } from "@/lib/qr-code";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 interface QuizShareModalProps {
   pkg: ModuleQuizPackage | null;
@@ -86,10 +87,10 @@ export const QuizShareModal: React.FC<QuizShareModalProps> = ({ pkg, onClose }) 
   };
 
   return (
-    <div
+    <ModalPortal
+      onClose={onClose}
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
     >
       <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full shadow-2xl overflow-hidden max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col my-auto">
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/70">
@@ -224,6 +225,6 @@ export const QuizShareModal: React.FC<QuizShareModalProps> = ({ pkg, onClose }) 
           </div>
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

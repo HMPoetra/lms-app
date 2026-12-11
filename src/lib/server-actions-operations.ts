@@ -60,9 +60,10 @@ function toBoundedScore(raw: unknown): number | null {
 
 function canGradeModuleOrEnrollment(
   actor: UserAccount,
-  mod?: { ownerTrainerId?: string; createdBy?: string },
+  snap: LMSStoreSnapshot,
+  mod?: { id?: number; ownerTrainerId?: string; createdBy?: string },
   enr?: UserTrainingEnrollment,
-  pkg?: { createdBy?: string }
+  pkg?: { id?: string; moduleId?: number; linkedModuleIds?: number[]; createdBy?: string }
 ): boolean {
   if (actor.role !== "trainer") return true;
   if (enr && enr.trainerId === actor.id) return true;
@@ -70,6 +71,37 @@ function canGradeModuleOrEnrollment(
     return true;
   }
   if (pkg && pkg.createdBy === actor.id) return true;
+
+  const candidateModIds = new Set<number>();
+  if (mod?.id && mod.id > 0) candidateModIds.add(mod.id);
+  if (pkg?.moduleId && pkg.moduleId > 0) candidateModIds.add(pkg.moduleId);
+  for (const mid of pkg?.linkedModuleIds || []) {
+    if (mid > 0) candidateModIds.add(mid);
+  }
+  for (const mid of candidateModIds) {
+    const linkedMod = snap.modules.find((m) => m.id === mid);
+    if (
+      linkedMod &&
+      (linkedMod.ownerTrainerId === actor.id || linkedMod.createdBy === actor.id)
+    ) {
+      return true;
+    }
+    if (
+      snap.schedules.some((sc) => sc.moduleId === mid && sc.trainerId === actor.id)
+    ) {
+      return true;
+    }
+  }
+  if (
+    pkg?.id &&
+    (snap.tieredPrograms || []).some(
+      (tp) =>
+        (tp.ownerTrainerId === actor.id || tp.createdBy === actor.id) &&
+        (tp.sessions || []).some((ses) => (ses.quizPackageIds || []).includes(pkg.id!))
+    )
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -1004,7 +1036,7 @@ export function handleOperationsAction(params: {
         return fail("Enrollment tidak sesuai dengan modul evaluasi.");
       }
       const allowedStandalone = moduleId === 0 && !quizPkg && hasPermission(actor.role, "manage_quiz");
-      if (!allowedStandalone && !canGradeModuleOrEnrollment(actor, mod, targetEnr, quizPkg)) {
+      if (!allowedStandalone && !canGradeModuleOrEnrollment(actor, snap, mod, targetEnr, quizPkg)) {
         return fail("Trainer hanya dapat mencatat nilai untuk paket evaluasi, modul, atau peserta binaan sendiri.");
       }
       const parsedScore = toBoundedScore(sub.score ?? 0);
@@ -1113,7 +1145,7 @@ export function handleOperationsAction(params: {
         target.enrollmentId !== undefined
           ? snap.enrollments.find((e) => e.id === target.enrollmentId)
           : undefined;
-      if (!canGradeModuleOrEnrollment(actor, mod, linkedEnr, targetPkg)) {
+      if (!canGradeModuleOrEnrollment(actor, snap, mod, linkedEnr, targetPkg)) {
         return fail("Trainer hanya dapat mengoreksi submission paket evaluasi, modul, atau peserta binaan sendiri.");
       }
       const parsedNewScore = toBoundedScore(p.newScore);
@@ -1224,7 +1256,7 @@ export function handleOperationsAction(params: {
         target.enrollmentId !== undefined
           ? snap.enrollments.find((e) => e.id === target.enrollmentId)
           : undefined;
-      if (!canGradeModuleOrEnrollment(actor, mod, linkedEnr, targetPkg)) {
+      if (!canGradeModuleOrEnrollment(actor, snap, mod, linkedEnr, targetPkg)) {
         return fail("Trainer hanya dapat menghapus submission paket evaluasi, modul, atau peserta binaan sendiri.");
       }
 
@@ -1286,7 +1318,7 @@ export function handleOperationsAction(params: {
         ...nextSnap,
         auditLogs: audit(nextSnap, "DELETE_SUBMISSION", "assessment_submissions", { id: submissionId, category: target.category, score: target.score }, {}, String(submissionId)),
       };
-      return { ok: true, nextSnap };
+      return { ok: true, nextSnap, data: { deletedCount: 1, deletedSubmissions: [target] } };
     }
 
     case "DELETE_SUBMISSIONS_BULK": {
@@ -1308,7 +1340,9 @@ export function handleOperationsAction(params: {
 
       let workingSnap = snap;
       let deletedCount = 0;
+      const deletedSubmissions: AssessmentSubmissionRecord[] = [];
       for (const id of ids) {
+        const targetItem = workingSnap.assessmentSubmissions.find((s) => s.id === id);
         const single = handleOperationsAction({
           action: "DELETE_SUBMISSION",
           payload: { submissionId: id },
@@ -1324,8 +1358,13 @@ export function handleOperationsAction(params: {
         }
         workingSnap = single.nextSnap || workingSnap;
         deletedCount += 1;
+        if (targetItem) deletedSubmissions.push(targetItem);
       }
-      return { ok: true, nextSnap: workingSnap, data: { deletedCount } };
+      return {
+        ok: true,
+        nextSnap: workingSnap,
+        data: { deletedCount, deletedSubmissions },
+      };
     }
 
     case "UPDATE_ENROLLMENT_QUIZ_SCORE": {

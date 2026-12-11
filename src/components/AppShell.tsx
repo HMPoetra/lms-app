@@ -574,10 +574,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       <ScrollProgressRule />
 
       {/* Desktop Left Sidebar (hidden on mobile; mobile uses Bottom Navigation Bar + Menu Sheet) */}
-      <aside className={`no-print hidden lg:flex lg:sticky lg:top-0 lg:h-screen z-30 shrink-0 flex-col border-r border-white/40 bg-white/55 backdrop-blur-2xl shadow-[8px_0_32px_-18px_rgba(15,23,42,0.35)] transition-[width] duration-300 ${sidebarCollapsed ? "w-[88px]" : "w-64 xl:w-72"}`}>
+      <aside className={`no-print hidden lg:flex lg:sticky lg:top-0 lg:h-screen z-30 shrink-0 flex-col border-r border-slate-200 bg-white shadow-[4px_0_16px_-12px_rgba(15,23,42,0.2)] transition-[width] duration-150 motion-reduce:transition-none ${sidebarCollapsed ? "w-[88px]" : "w-72 xl:w-80"}`}>
         {/* Brand Header */}
         <div className={`h-16 border-b border-white/50 flex items-center ${sidebarCollapsed ? "px-3 justify-center" : "px-4 justify-between"} gap-2`}>
-          <Link href="/" className={`flex items-center group min-w-0 ${sidebarCollapsed ? "justify-center" : "gap-3"}`} title="MEGAVISION">
+          <div className={`flex items-center min-w-0 ${sidebarCollapsed ? "justify-center" : "gap-3"}`}>
             <div className="w-10 h-10 rounded-2xl border border-white/70 bg-white/70 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_8px_20px_-12px_rgba(37,99,235,0.55)] p-1.5 flex items-center justify-center shrink-0">
               <img src="/logo.png" alt="MEGAVISION Logo" className="w-full h-full object-contain" />
             </div>
@@ -587,7 +587,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <div className="text-[11px] font-medium text-blue-600 mt-1 truncate">Training Center LMS</div>
               </div>
             )}
-          </Link>
+          </div>
           {!sidebarCollapsed && (
             <button type="button" onClick={toggleSidebarCollapsed} className="w-9 h-9 rounded-xl border border-white/70 bg-white/60 hover:bg-white/90 text-slate-500 hover:text-slate-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_6px_14px_-10px_rgba(15,23,42,0.45)] flex items-center justify-center transition" title={tr("Kecilkan sidebar", "Collapse sidebar")} aria-label={tr("Kecilkan sidebar", "Collapse sidebar")}>
               <ChevronLeft className="w-4 h-4" />
@@ -611,7 +611,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 const NavIcon = item.icon;
                 return (
                   <Link key={item.tab} href={item.href} onClick={() => { setMobileMoreOpen(false); dispatchNavigationStart(item.href); }} title={sidebarCollapsed ? item.label : undefined}
-                    className={`group relative flex items-center rounded-2xl text-sm transition-all duration-200 border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-3"} ${isActive ? "bg-white/70 text-blue-700 font-semibold border-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.98),0_12px_24px_-16px_rgba(37,99,235,0.65)]" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-white/45 hover:border-white/50 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_8px_18px_-16px_rgba(15,23,42,0.45)]"}`}>
+                    className={`group relative flex items-center rounded-xl text-sm transition-colors duration-150 motion-reduce:transition-none border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-3"} ${isActive ? "bg-blue-50 text-blue-700 font-semibold border-blue-100" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-slate-100"}`}>
                     {isActive && !sidebarCollapsed && <span className="absolute left-1.5 top-2.5 bottom-2.5 w-1 rounded-full bg-blue-600 shadow-[0_0_0_1px_rgba(255,255,255,0.7)]" />}
                     <div className={`flex items-center min-w-0 ${sidebarCollapsed ? "" : "gap-3 pl-0.5"}`}>
                       <span className={`shrink-0 flex items-center justify-center ${sidebarCollapsed ? "w-9 h-9 rounded-xl " + (isActive ? "bg-blue-50/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_12px_-10px_rgba(37,99,235,0.8)]" : "bg-white/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]") : ""}`}>
@@ -626,7 +626,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               {[{href:'/library',label:t('nav.library'),icon:Library,active:pathname?.startsWith('/library')},{href:'/meetings',label:t('nav.meetings'),icon:Video,active:pathname?.startsWith('/meetings')},{href:'/profile',label:t('nav.profile'),icon:UserCog,active:pathname?.startsWith('/profile')}].map((item)=>{
                 const NavIcon=item.icon; const isActive=!!item.active; return (
                 <Link key={item.href} href={item.href} onClick={() => { setMobileMoreOpen(false); dispatchNavigationStart(item.href); }} title={sidebarCollapsed ? item.label : undefined}
-                  className={`group relative flex items-center rounded-2xl text-sm transition-all duration-200 border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-3"} ${isActive ? "bg-white/70 text-blue-700 font-semibold border-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.98),0_12px_24px_-16px_rgba(37,99,235,0.65)]" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-white/45 hover:border-white/50 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_8px_18px_-16px_rgba(15,23,42,0.45)]"}`}>
+                  className={`group relative flex items-center rounded-xl text-sm transition-colors duration-150 motion-reduce:transition-none border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-3"} ${isActive ? "bg-blue-50 text-blue-700 font-semibold border-blue-100" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-slate-100"}`}>
                   {isActive && !sidebarCollapsed && <span className="absolute left-1.5 top-2.5 bottom-2.5 w-1 rounded-full bg-blue-600 shadow-[0_0_0_1px_rgba(255,255,255,0.7)]" />}
                   <div className={`flex items-center min-w-0 ${sidebarCollapsed ? "" : "gap-3 pl-0.5"}`}>
                     <span className={`shrink-0 flex items-center justify-center ${sidebarCollapsed ? "w-9 h-9 rounded-xl " + (isActive ? "bg-blue-50/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_12px_-10px_rgba(37,99,235,0.8)]" : "bg-white/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]") : ""}`}>
@@ -653,7 +653,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               return (
                 <div key={item.href} className="space-y-1">
                   <Link href={item.href} onClick={() => setMobileMoreOpen(false)} title={sidebarCollapsed ? item.label : undefined}
-                    className={`group relative flex items-center rounded-2xl text-sm transition-all duration-200 border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-2.5"} ${isActive ? "bg-white/70 text-blue-700 font-semibold border-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.98),0_12px_24px_-16px_rgba(37,99,235,0.65)]" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-white/45 hover:border-white/50 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_8px_18px_-16px_rgba(15,23,42,0.45)]"}`}>
+                    className={`group relative flex items-center rounded-xl text-sm transition-colors duration-150 motion-reduce:transition-none border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-2.5"} ${isActive ? "bg-blue-50 text-blue-700 font-semibold border-blue-100" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-slate-100"}`}>
                     {isActive && !sidebarCollapsed && <span className="absolute left-1.5 top-2.5 bottom-2.5 w-1 rounded-full bg-blue-600 shadow-[0_0_0_1px_rgba(255,255,255,0.7)]" />}
                     <div className={`flex items-center min-w-0 ${sidebarCollapsed ? "" : "gap-3 pl-0.5"}`}>
                       <span className={`shrink-0 flex items-center justify-center ${sidebarCollapsed ? "w-9 h-9 rounded-xl " + (isActive ? "bg-blue-50/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_12px_-10px_rgba(37,99,235,0.8)]" : "bg-white/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]") : ""}`}>
@@ -674,7 +674,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                         const grpActive = grp.id === "overview" ? pathname === "/repository" : grp.id === "master" ? pathname?.startsWith("/repository/master") : pathname === grp.href || pathname?.startsWith(`${grp.href}/`);
                         return (
                           <Link key={grp.id} href={grp.href} onClick={() => { setMobileMoreOpen(false); dispatchNavigationStart(grp.href); }}
-                            className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] transition-all border ${grpActive ? "bg-white/70 text-blue-700 font-semibold border-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)]" : "text-slate-600 hover:bg-white/45 hover:text-slate-900 border-transparent"}`}>
+                            className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] transition-colors duration-150 motion-reduce:transition-none border ${grpActive ? "bg-blue-50 text-blue-700 font-semibold border-blue-100" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 border-transparent"}`}>
                             <span className="truncate">{grp.label}</span>
 
                           </Link>
@@ -690,7 +690,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
         {/* Sidebar Footer: User Info + Logout */}
         <div className={`p-3 border-t border-white/50 ${sidebarCollapsed ? "space-y-2" : "space-y-2"}`}>
-          <Link href="/profile" title={sidebarCollapsed ? userFullName : t("shell.profileSecurity")} className={`group flex items-center rounded-2xl border border-white/70 bg-white/55 hover:bg-white/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_10px_22px_-18px_rgba(15,23,42,0.45)] transition-all ${sidebarCollapsed ? "justify-center p-2" : "gap-3 px-3 py-2.5"}`}>
+          <Link href="/profile" title={sidebarCollapsed ? userFullName : t("shell.profileSecurity")} className={`group flex items-center rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 transition-colors duration-150 motion-reduce:transition-none ${sidebarCollapsed ? "justify-center p-2" : "gap-3 px-3 py-2.5"}`}>
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-slate-800 to-slate-900 text-white font-semibold text-xs flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_8px_14px_-10px_rgba(15,23,42,0.9)]">
               {userInitials}
             </div>
@@ -705,7 +705,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             type="button"
             onClick={() => { void handleConfirmLogout(); }}
             title={t("shell.logout")}
-            className={`w-full flex items-center rounded-2xl border border-rose-200/80 bg-rose-50/70 hover:bg-rose-100/80 text-rose-600 hover:text-rose-700 text-sm font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_8px_18px_-16px_rgba(244,63,94,0.55)] transition-all ${sidebarCollapsed ? "justify-center p-2.5" : "justify-center gap-2 px-3 py-2.5"}`}
+            className={`w-full flex items-center rounded-2xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-700 text-sm font-semibold transition-colors duration-150 motion-reduce:transition-none ${sidebarCollapsed ? "justify-center p-2.5" : "justify-center gap-2 px-3 py-2.5"}`}
           >
             <LogOut className="w-4 h-4 shrink-0" />
             {!sidebarCollapsed && <span>{t("shell.logout")}</span>}
@@ -720,8 +720,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <div className="px-3 sm:px-5 lg:px-6 h-16 flex items-center justify-between gap-3">
             {/* Left: Mobile Brand / Desktop Current Page Title */}
             <div className="flex items-center gap-2.5 min-w-0">
-              <Link
-                href="/"
+              <div
                 className="flex items-center gap-2 shrink-0 lg:hidden"
               >
                 <div className="w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 p-1 flex items-center justify-center shrink-0">
@@ -734,7 +733,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <span className="font-display font-bold text-sm tracking-tight text-slate-900 truncate max-w-[140px]">
                   {activePageTitle}
                 </span>
-              </Link>
+              </div>
 
               <div className="hidden lg:flex items-center gap-2.5 min-w-0">
                 <span className="font-display font-bold text-base text-slate-900 truncate">
@@ -1040,7 +1039,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       {/* NATIVE MOBILE APP BOTTOM NAVIGATION BAR (< lg) */}
       <nav
         aria-label={tr("Navigasi Bawah Mobile", "Mobile Bottom Navigation")}
-        className="no-print fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white border-t border-slate-200 shadow-[0_-4px_16px_-6px_rgba(15,23,42,0.08)] pb-[max(0.35rem,env(safe-area-inset-bottom))]"
+        className="no-print fixed bottom-0 inset-x-0 z-40 lg:hidden border-t border-white/70 bg-white/75 backdrop-blur-md shadow-[0_-8px_24px_-12px_rgba(15,23,42,0.28)] pb-[max(0.35rem,env(safe-area-inset-bottom))]"
       >
         {activeRole === "trainee" ? (
           <div className="grid grid-cols-5 h-16 w-full">
@@ -1056,16 +1055,21 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     setMobileMoreOpen(false);
                     dispatchNavigationStart(item.href);
                   }}
-                  className={`relative flex flex-col items-center justify-center gap-1 px-1 transition-colors ${
+                  aria-current={isActive ? "page" : undefined}
+                  className={`relative flex flex-col items-center justify-center gap-1 px-1 transition-[transform,color] duration-200 motion-reduce:transition-none active:translate-y-0.5 active:scale-95 ${
                     isActive
-                      ? "text-blue-600 font-semibold"
-                      : "text-slate-500 hover:text-slate-800 font-medium"
+                      ? "-translate-y-1 text-blue-700 font-semibold"
+                      : "translate-y-0 text-slate-500 hover:text-slate-800 font-medium"
                   }`}
                 >
                   {isActive && (
                     <span className="absolute top-0 w-8 h-0.5 rounded-full bg-blue-600" />
                   )}
-                  <div className="relative">
+                  <div className={`relative flex h-8 w-10 items-center justify-center rounded-xl border transition-[transform,background-color] duration-200 motion-reduce:transition-none ${
+                    isActive
+                      ? "border-white/80 bg-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_14px_-10px_rgba(37,99,235,0.65)]"
+                      : "border-transparent bg-transparent"
+                  }`}>
                     <NavIcon className="w-5 h-5" />
                     {item.badge !== undefined && (
                       <span
@@ -1088,16 +1092,23 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <Link
               href="/meetings"
               onClick={() => setMobileMoreOpen(false)}
-              className={`relative flex flex-col items-center justify-center gap-1 px-1 transition-colors ${
+              aria-current={pathname?.startsWith("/meetings") ? "page" : undefined}
+              className={`relative flex flex-col items-center justify-center gap-1 px-1 transition-[transform,color] duration-200 motion-reduce:transition-none active:translate-y-0.5 active:scale-95 ${
                 pathname?.startsWith("/meetings")
-                  ? "text-blue-600 font-semibold"
-                  : "text-slate-500 hover:text-slate-800 font-medium"
+                  ? "-translate-y-1 text-blue-700 font-semibold"
+                  : "translate-y-0 text-slate-500 hover:text-slate-800 font-medium"
               }`}
             >
               {pathname?.startsWith("/meetings") && (
                 <span className="absolute top-0 w-8 h-0.5 rounded-full bg-blue-600" />
               )}
-              <Video className="w-5 h-5" />
+              <span className={`flex h-8 w-10 items-center justify-center rounded-xl border ${
+                pathname?.startsWith("/meetings")
+                  ? "border-white/80 bg-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_14px_-10px_rgba(37,99,235,0.65)]"
+                  : "border-transparent bg-transparent"
+              }`}>
+                <Video className="w-5 h-5" />
+              </span>
               <span className="text-[10px] leading-none truncate max-w-full">
                 {tr("Meeting", "Meetings")}
               </span>
@@ -1106,16 +1117,22 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               type="button"
               onClick={() => setMobileMoreOpen((v) => !v)}
               aria-expanded={mobileMoreOpen}
-              className={`relative flex flex-col items-center justify-center gap-1 px-1 transition-colors ${
+              className={`relative flex flex-col items-center justify-center gap-1 px-1 transition-[transform,color] duration-200 motion-reduce:transition-none active:translate-y-0.5 active:scale-95 ${
                 isTraineeMoreActive
-                  ? "text-blue-600 font-semibold"
-                  : "text-slate-500 hover:text-slate-800 font-medium"
+                  ? "-translate-y-1 text-blue-700 font-semibold"
+                  : "translate-y-0 text-slate-500 hover:text-slate-800 font-medium"
               }`}
             >
               {isTraineeMoreActive && (
                 <span className="absolute top-0 w-8 h-0.5 rounded-full bg-blue-600" />
               )}
-              <LayoutGrid className="w-5 h-5" />
+              <span className={`flex h-8 w-10 items-center justify-center rounded-xl border ${
+                isTraineeMoreActive
+                  ? "border-white/80 bg-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_14px_-10px_rgba(37,99,235,0.65)]"
+                  : "border-transparent bg-transparent"
+              }`}>
+                <LayoutGrid className="w-5 h-5" />
+              </span>
               <span className="text-[10px] leading-none truncate max-w-full">
                 {tr("Lainnya", "More")}
               </span>
@@ -1131,16 +1148,21 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   key={item.href}
                   href={item.href}
                   onClick={() => setMobileMoreOpen(false)}
-                  className={`relative flex flex-col items-center justify-center gap-1 px-1 transition-colors ${
+                  aria-current={isActive ? "page" : undefined}
+                  className={`relative flex flex-col items-center justify-center gap-1 px-1 transition-[transform,color] duration-200 motion-reduce:transition-none active:translate-y-0.5 active:scale-95 ${
                     isActive
-                      ? "text-blue-600 font-semibold"
-                      : "text-slate-500 hover:text-slate-800 font-medium"
+                      ? "-translate-y-1 text-blue-700 font-semibold"
+                      : "translate-y-0 text-slate-500 hover:text-slate-800 font-medium"
                   }`}
                 >
                   {isActive && (
                     <span className="absolute top-0 w-8 h-0.5 rounded-full bg-blue-600" />
                   )}
-                  <div className="relative">
+                  <div className={`relative flex h-8 w-10 items-center justify-center rounded-xl border transition-[transform,background-color] duration-200 motion-reduce:transition-none ${
+                    isActive
+                      ? "border-white/80 bg-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_14px_-10px_rgba(37,99,235,0.65)]"
+                      : "border-transparent bg-transparent"
+                  }`}>
                     <NavIcon className="w-5 h-5" />
                     {item.badge !== undefined && (
                       <span
@@ -1165,16 +1187,22 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               type="button"
               onClick={() => setMobileMoreOpen((v) => !v)}
               aria-expanded={mobileMoreOpen}
-              className={`relative flex flex-col items-center justify-center gap-1 px-1 transition-colors ${
+              className={`relative flex flex-col items-center justify-center gap-1 px-1 transition-[transform,color] duration-200 motion-reduce:transition-none active:translate-y-0.5 active:scale-95 ${
                 mobileMoreOpen || isOverflowRouteActive
-                  ? "text-blue-600 font-semibold"
-                  : "text-slate-500 hover:text-slate-800 font-medium"
+                  ? "-translate-y-1 text-blue-700 font-semibold"
+                  : "translate-y-0 text-slate-500 hover:text-slate-800 font-medium"
               }`}
             >
               {(mobileMoreOpen || isOverflowRouteActive) && (
                 <span className="absolute top-0 w-8 h-0.5 rounded-full bg-blue-600" />
               )}
-              <LayoutGrid className="w-5 h-5" />
+              <span className={`flex h-8 w-10 items-center justify-center rounded-xl border ${
+                mobileMoreOpen || isOverflowRouteActive
+                  ? "border-white/80 bg-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_14px_-10px_rgba(37,99,235,0.65)]"
+                  : "border-transparent bg-transparent"
+              }`}>
+                <LayoutGrid className="w-5 h-5" />
+              </span>
               <span className="text-[10px] leading-none">{tr("Lainnya", "More")}</span>
             </button>
           </div>

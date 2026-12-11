@@ -79,6 +79,7 @@ import {
   buildTraineePortalHref,
   computeTraineeQueueLockMap,
 } from "@/lib/trainee-queue-locks";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 export type TraineePortalSection = "dashboard" | "learn" | "grades";
 type QueueFilter = "all" | "material" | "quiz" | "games" | "exam";
@@ -2446,10 +2447,9 @@ export function TraineePortalClient({
 
       {/* Module Catalog Modal (for enrolling when trainee has 0 active modules) */}
       {catalogOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/15 backdrop-blur-[1px] flex items-start justify-center p-3 sm:p-5 pt-14 sm:pt-10"
+        <ModalPortal
           onClick={() => setCatalogOpen(false)}
-        >
+         role="dialog" aria-modal="true">
           <div
             className="w-full max-w-4xl bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)]"
             onClick={(e) => e.stopPropagation()}
@@ -2558,7 +2558,7 @@ export function TraineePortalClient({
                 })}
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

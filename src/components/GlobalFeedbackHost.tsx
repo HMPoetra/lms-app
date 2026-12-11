@@ -17,6 +17,7 @@ import { FeedbackSeverity, useFeedback } from "@/context/FeedbackContext";
 import { useLMS } from "@/context/LMSContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { translateIdToEn } from "@/lib/i18n-dictionary";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 const SEVERITY_META: Record<
   FeedbackSeverity,
@@ -191,10 +192,9 @@ export function GlobalFeedbackHost() {
 
       {/* 2. Accessible Minimalist Confirmation Dialog */}
       {activeConfirm && (
-        <div
-          className="fixed inset-0 z-[150] bg-slate-900/45 flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+        <ModalPortal
           onClick={() => resolveConfirm(false)}
-        >
+         zIndex={150}>
           <div
             role="alertdialog"
             aria-modal="true"
@@ -274,7 +274,7 @@ export function GlobalFeedbackHost() {
                 </div>
               </div>
             </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* 3. Minimalist Slide-Over Notification Drawer */}

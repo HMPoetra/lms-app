@@ -22,6 +22,7 @@ import {
   LibraryItemRecord,
   LibraryResourceItem,
 } from "@/lib/library-types";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 export interface LibraryResourceFormModalProps {
   open: boolean;
@@ -87,15 +88,6 @@ export const LibraryResourceFormModal: React.FC<LibraryResourceFormModalProps> =
       setContentBody("");
     }
   }, [open, mode, editIndex, parentItem, initialCategory]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving) onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, saving, onClose]);
 
   if (!open) return null;
 
@@ -196,8 +188,7 @@ export const LibraryResourceFormModal: React.FC<LibraryResourceFormModalProps> =
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+    <ModalPortal
       onClick={() => {
         if (!saving) onClose();
       }}
@@ -460,6 +451,6 @@ export const LibraryResourceFormModal: React.FC<LibraryResourceFormModalProps> =
           </div>
         </form>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

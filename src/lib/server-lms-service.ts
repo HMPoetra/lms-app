@@ -27,7 +27,10 @@ import {
 } from "./server-reconcile";
 import { handleCurriculumAndMasterAction } from "./server-actions-curriculum";
 import { handleOperationsAction } from "./server-actions-operations";
-import { markLiveQuizParticipantFinished } from "./server-live-quiz-service";
+import {
+  markLiveQuizParticipantFinished,
+  purgeDeletedSubmissionsFromLiveQuizMeta,
+} from "./server-live-quiz-service";
 import type { AssessmentSubmissionRecord } from "./lms-types";
 
 export const SESSION_COOKIE_NAME = "lms_session";
@@ -311,6 +314,30 @@ export async function executeLmsServerAction(params: {
             // Non-fatal live sync
           }
         }
+      }
+
+      if (
+        (action === "DELETE_SUBMISSION" || action === "DELETE_SUBMISSIONS_BULK") &&
+        outcome.data &&
+        typeof outcome.data === "object" &&
+        "deletedSubmissions" in (outcome.data as Record<string, unknown>)
+      ) {
+        const deletedSubs = (
+          outcome.data as { deletedSubmissions?: AssessmentSubmissionRecord[] }
+        ).deletedSubmissions;
+        if (Array.isArray(deletedSubs) && deletedSubs.length > 0) {
+          try {
+            await purgeDeletedSubmissionsFromLiveQuizMeta(deletedSubs);
+          } catch {
+            // Non-fatal live/attempt counter cleanup
+          }
+        }
+        outcome.data = {
+          deletedCount:
+            (outcome.data as { deletedCount?: number }).deletedCount ??
+            deletedSubs?.length ??
+            0,
+        };
       }
 
       const refreshedActor =

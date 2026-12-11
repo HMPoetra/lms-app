@@ -62,6 +62,7 @@ import type {
   ModuleHistorySourcesPayload,
   ModuleTrainingHistoryRecord,
 } from "@/lib/module-history-types";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 const InAppResourceModal = dynamic(
   () =>
@@ -2557,7 +2558,11 @@ export default function ModuleSubMaterialsPage() {
 
       {/* Modal Penyesuaian Checkpoint Gating Ujian (Frame Kotak) */}
       {editingExamModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
+        <ModalPortal
+          onClose={() => setEditingExamModal(null)}
+          role="dialog"
+          aria-modal="true"
+        >
           <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 shadow-2xl border border-amber-200 space-y-4">
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2 min-w-0">
@@ -2681,12 +2686,16 @@ export default function ModuleSubMaterialsPage() {
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Modal Edit Sub-Materi */}
       {editingMaterialModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
+        <ModalPortal
+          onClose={() => setEditingMaterialModal(null)}
+          role="dialog"
+          aria-modal="true"
+        >
           <form
             onSubmit={handleSaveMaterialEdit}
             className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 shadow-2xl border border-blue-200 space-y-3 text-xs"
@@ -2823,7 +2832,7 @@ export default function ModuleSubMaterialsPage() {
               </button>
             </div>
           </form>
-        </div>
+        </ModalPortal>
       )}
 
       {previewResource && (

@@ -33,6 +33,7 @@ import {
   AuditLogItem,
   ROLE_METADATA,
 } from "@/context/LMSContext";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 export default function SettingsMasterAuditPage() {
   const {
@@ -999,12 +1000,11 @@ export default function SettingsMasterAuditPage() {
 
       {/* AUDIT INSPECT MODAL */}
       {selectedAuditItem && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4"
+        <ModalPortal
           onClick={(e) => {
             if (e.target === e.currentTarget) setSelectedAuditItem(null);
           }}
-        >
+         role="dialog" aria-modal="true">
           <div className="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 border border-slate-200 shadow-2xl text-xs">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
@@ -1065,16 +1065,15 @@ export default function SettingsMasterAuditPage() {
               </div>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {deleteMasterPending && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+        <ModalPortal
           onClick={(e) => {
             if (e.target === e.currentTarget && !deleteMasterBusy) setDeleteMasterPending(null);
           }}
-        >
+         role="dialog" aria-modal="true">
           <form
             onSubmit={confirmDeleteMasterWithReassign}
             className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 border border-slate-200 shadow-2xl text-xs"
@@ -1140,7 +1139,7 @@ export default function SettingsMasterAuditPage() {
               </button>
             </div>
           </form>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

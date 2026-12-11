@@ -33,6 +33,7 @@ import {
   StaggerContainer,
   StaggerItem,
 } from "@/components/motion/MotionPrimitives";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 function DashboardChartsLoadingFallback() {
   const { tr } = useLanguage();
@@ -926,7 +927,14 @@ export default function DashboardPage() {
       )}
 
       {rejectDialog && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <ModalPortal
+          onClose={() => {
+            setRejectDialog(null);
+            setRejectReason("");
+          }}
+          role="dialog"
+          aria-modal="true"
+        >
           <form
             onSubmit={submitRejectDialog}
             className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 sm:p-6 space-y-4"
@@ -977,7 +985,7 @@ export default function DashboardPage() {
               </button>
             </div>
           </form>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

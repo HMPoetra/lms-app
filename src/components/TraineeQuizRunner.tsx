@@ -44,6 +44,7 @@ import type { LiveQuizCheatEventType } from "@/lib/live-quiz-types";
 import { validateSafeUrl } from "@/lib/lms-validation";
 import { MaterialFileDropzone } from "@/components/MaterialFileDropzone";
 import { InAppResourceModal } from "@/components/InAppMaterialViewer";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 interface TraineeQuizRunnerProps {
   pkg?: ModuleQuizPackage | null;
@@ -702,7 +703,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
 
   if (isAttemptLimitReached && !resultSummary) {
     return (
-      <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+      <ModalPortal onClose={onClose} role="dialog" aria-modal="true">
         <div className="bg-white rounded-2xl max-w-md w-full p-7 text-center border border-slate-200 shadow-2xl space-y-4">
           <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
             <AlertTriangle className="w-6 h-6" />
@@ -722,12 +723,17 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
             Kembali ke Daftar Evaluasi
           </button>
         </div>
-      </div>
+      </ModalPortal>
     );
   }
 
   return (
-    <div className={`fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center overflow-y-auto ${isFullscreen ? "p-0" : "p-3 sm:p-5"}`}>
+    <ModalPortal
+      unbounded={isFullscreen}
+      onClose={handleSafeClose}
+      role="dialog"
+      aria-modal="true"
+    >
       <div
         className={`bg-white flex flex-col border border-slate-200 overflow-hidden transition-all ${isFullscreen
           ? "w-full h-full max-w-none max-h-none rounded-none"
@@ -1467,7 +1473,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
         userId={enrollment.traineeId}
         onClose={() => setPreviewTaskAttachment(null)}
       />
-    </div>
+    </ModalPortal>
   );
 };
 

@@ -82,6 +82,7 @@ import {
   TrainingMethod,
 } from "@/context/LMSContext";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 export default function ModulesPage() {
   const router = useRouter();
@@ -247,7 +248,7 @@ export default function ModulesPage() {
   };
 
   const canManageModules =
-    currentUser.role === "kepala_admin" || currentUser.role === "trainer";
+    currentUser.role === "kepala_admin" || currentUser.role === "admin" || currentUser.role === "trainer";
 
   const filteredModules = useMemo(
     () =>
@@ -418,7 +419,7 @@ export default function ModulesPage() {
       {/* Header - Frame Kotak */}
       <div className="bg-white rounded-2xl p-4 sm:p-6 border border-slate-200 shadow-sm flex flex-col gap-4">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 flex items-start sm:items-center gap-2.5">
+          <h1 className="text-xl sm:text-2xl font-bold leading-tight text-slate-900 flex items-start sm:items-center gap-2.5">
             <BookOpen className="text-xl sm:text-2xl text-blue-600 shrink-0 mt-0.5 sm:mt-0" />
             <span>Manajemen Modul, Materi &amp; Silabus Pembelajaran</span>
           </h1>
@@ -429,61 +430,61 @@ export default function ModulesPage() {
         </div>
 
         <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center sm:justify-between gap-2.5 pt-3 border-t border-slate-100">
-          <div className="bg-slate-100 border border-slate-200 p-1 rounded-xl inline-flex flex-wrap items-center gap-1">
+          <div className="grid grid-cols-2 items-stretch gap-1.5 bg-slate-100 border border-slate-200 p-1.5 rounded-xl sm:flex sm:flex-wrap sm:items-center sm:gap-1 sm:p-1">
             <button
               type="button"
               onClick={() => switchSection("modules")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1.5 ${activeSection === "modules"
+              className={`min-h-10 w-full min-w-0 justify-start px-2.5 py-2 text-left text-[11px] leading-tight rounded-lg font-semibold transition inline-flex items-center gap-2 sm:min-h-0 sm:w-auto sm:justify-center sm:px-3 sm:py-1.5 sm:text-xs sm:gap-1.5 ${activeSection === "modules"
                 ? "bg-white text-slate-900 shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
                 }`}
             >
-              <BookOpen className="w-3.5 h-3.5 text-blue-600" />
-              <span>Katalog Modul ({modules.length})</span>
+              <BookOpen className="w-3.5 h-3.5 shrink-0 text-blue-600" />
+              <span className="min-w-0">Katalog Modul ({modules.length})</span>
             </button>
             <button
               type="button"
               onClick={() => switchSection("quiz")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1.5 ${activeSection === "quiz"
+              className={`min-h-10 w-full min-w-0 justify-start px-2.5 py-2 text-left text-[11px] leading-tight rounded-lg font-semibold transition inline-flex items-center gap-2 sm:min-h-0 sm:w-auto sm:justify-center sm:px-3 sm:py-1.5 sm:text-xs sm:gap-1.5 ${activeSection === "quiz"
                 ? "bg-white text-purple-700 shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
                 }`}
             >
-              <Gamepad2 className="w-3.5 h-3.5 text-purple-600" />
-              <span>Quiz, TTS &amp; Games ({quizPackages.length})</span>
+              <Gamepad2 className="w-3.5 h-3.5 shrink-0 text-purple-600" />
+              <span className="min-w-0">Quiz, TTS &amp; Games ({quizPackages.length})</span>
             </button>
             <button
               type="button"
               onClick={() => switchSection("programs")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1.5 ${activeSection === "programs"
+              className={`min-h-10 w-full min-w-0 justify-start px-2.5 py-2 text-left text-[11px] leading-tight rounded-lg font-semibold transition inline-flex items-center gap-2 sm:min-h-0 sm:w-auto sm:justify-center sm:px-3 sm:py-1.5 sm:text-xs sm:gap-1.5 ${activeSection === "programs"
                 ? "bg-white text-blue-700 shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
                 }`}
             >
-              <GraduationCap className="w-3.5 h-3.5 text-blue-600" />
-              <span>Sekolah Berjenjang ({tieredPrograms.length})</span>
+              <GraduationCap className="w-3.5 h-3.5 shrink-0 text-blue-600" />
+              <span className="min-w-0">Sekolah Berjenjang ({tieredPrograms.length})</span>
             </button>
             <button
               type="button"
               onClick={() => switchSection("training_names")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1.5 ${activeSection === "training_names"
+              className={`min-h-10 w-full min-w-0 justify-start px-2.5 py-2 text-left text-[11px] leading-tight rounded-lg font-semibold transition inline-flex items-center gap-2 sm:min-h-0 sm:w-auto sm:justify-center sm:px-3 sm:py-1.5 sm:text-xs sm:gap-1.5 ${activeSection === "training_names"
                 ? "bg-white text-purple-700 shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
                 }`}
             >
-              <Layers className="w-3.5 h-3.5 text-purple-600" />
-              <span>Master Program ({trainingNames.length})</span>
+              <Layers className="w-3.5 h-3.5 shrink-0 text-purple-600" />
+              <span className="min-w-0">Master Program ({trainingNames.length})</span>
             </button>
             <button
               type="button"
               onClick={() => switchSection("history")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1.5 ${activeSection === "history"
+              className={`col-span-2 min-h-10 w-full min-w-0 justify-start px-2.5 py-2 text-left text-[11px] leading-tight rounded-lg font-semibold transition inline-flex items-center gap-2 sm:min-h-0 sm:w-auto sm:justify-center sm:px-3 sm:py-1.5 sm:text-xs sm:gap-1.5 ${activeSection === "history"
                 ? "bg-white text-blue-700 shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
                 }`}
             >
-              <History className="w-3.5 h-3.5 text-blue-600" />
-              <span>History Pelatihan ({moduleHistories.length})</span>
+              <History className="w-3.5 h-3.5 shrink-0 text-blue-600" />
+              <span className="min-w-0">History Pelatihan ({moduleHistories.length})</span>
             </button>
           </div>
 
@@ -873,8 +874,12 @@ export default function ModulesPage() {
 
       {/* Modal Form CRUD Modul (Frame Kotak) */}
       {modModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 shadow-2xl border border-slate-200">
+        <ModalPortal
+          onClose={() => setModModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-2xl max-h-[90vh] flex flex-col w-full max-w-2xl p-4 sm:p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h2 className="text-lg font-bold text-slate-900">
                 {editingModId ? "Edit Modul & Silabus" : "Tambah Modul Pembelajaran Baru"}
@@ -887,7 +892,8 @@ export default function ModulesPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveModule} className="space-y-4 mt-4">
+            <form onSubmit={handleSaveModule} className="mt-4 flex min-h-0 flex-1 flex-col">
+              <div className="min-h-0 flex-1 overflow-y-auto space-y-4 pr-1">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
@@ -1173,8 +1179,9 @@ export default function ModulesPage() {
                 <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600" />
                 Modul dengan status Approved otomatis dapat dipilih pada Penjadwalan Batch, Data Peserta, dan Quiz Arena.
               </div>
+              </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+              <div className="mt-3 flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 pt-3">
                 <button
                   type="button"
                   onClick={() => setModModalOpen(false)}
@@ -1191,12 +1198,16 @@ export default function ModulesPage() {
               </div>
             </form>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Modal Alasan Reject Modul */}
       {rejectModalMod && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+        <ModalPortal
+          onClose={() => setRejectModalMod(null)}
+          role="dialog"
+          aria-modal="true"
+        >
           <form
             onSubmit={handleConfirmReject}
             className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-rose-200 space-y-4"
@@ -1231,7 +1242,7 @@ export default function ModulesPage() {
               </button>
             </div>
           </form>
-        </div>
+        </ModalPortal>
       )}
 
       {historyModalOpen && (

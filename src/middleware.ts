@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+﻿import { NextRequest, NextResponse } from "next/server";
 import {
   hasPermission,
   isRouteAllowedForRole,
@@ -34,6 +34,34 @@ const PROTECTED_WORKSPACE_PREFIXES = [
   "/profile",
   "/print",
 ];
+
+type Bucket = { count: number; resetAt: number };
+const g = globalThis as typeof globalThis & { __mwRate?: Map<string, Bucket> };
+const mwRate = g.__mwRate ?? (g.__mwRate = new Map<string, Bucket>());
+
+function getIp(request: NextRequest): string {
+  return (
+    request.headers.get("x-nf-client-connection-ip") ||
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip") ||
+    "ip"
+  );
+}
+
+function limit(key: string, max: number, windowMs: number): { ok: boolean; retryAfter: number } {
+  const now = Date.now();
+  const b = mwRate.get(key);
+  if (!b || b.resetAt <= now) {
+    mwRate.set(key, { count: 1, resetAt: now + windowMs });
+    if (mwRate.size > 5000) {
+      for (const [k, v] of mwRate) { if (v.resetAt <= now) mwRate.delete(k); if (mwRate.size < 4000) break; }
+    }
+    return { ok: true, retryAfter: 0 };
+  }
+  b.count += 1;
+  if (b.count > max) return { ok: false, retryAfter: Math.max(1, Math.ceil((b.resetAt - now) / 1000)) };
+  return { ok: true, retryAfter: 0 };
+}
 
 function base64UrlToUint8Array(input: string): Uint8Array {
   const padded = input.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((input.length + 3) % 4);
@@ -127,6 +155,20 @@ function resolveSafeRequestOrigin(request: NextRequest): string {
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  const ip = getIp(request);
+  if (pathname.startsWith("/api/")) {
+    const isAuth = pathname.startsWith("/api/auth/verify");
+    const isPublic = pathname.startsWith("/api/health") || pathname.startsWith("/api/certificates/verify") || pathname.startsWith("/api/quiz/public");
+    const max = isAuth ? 60 : isPublic ? 300 : 600;
+    const rl = limit(`api:${isAuth ? "auth" : isPublic ? "pub" : "priv"}:${ip}`, max, 60_000);
+    if (!rl.ok) {
+      return NextResponse.json(
+        { ok: false, error: "Terlalu banyak permintaan. Coba lagi sebentar." },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfter), "Cache-Control": "no-store" } }
+      );
+    }
+  }
 
   if (
     pathname.startsWith("/_next/") ||

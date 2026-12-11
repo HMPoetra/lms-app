@@ -46,17 +46,18 @@ import {
   buildTraineePortalHref,
   computeTraineeQueueLockMap,
 } from "@/lib/trainee-queue-locks";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 const TraineeQuizRunner = dynamic(
   () => import("@/components/TraineeQuizRunner").then((m) => m.TraineeQuizRunner),
   {
     ssr: false,
     loading: () => (
-      <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+      <ModalPortal closeOnEscape={false} role="dialog" aria-modal="true">
         <div className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 p-5 shadow-2xl">
           <InlineDataLoader label="Menyiapkan Arena Evaluasi..." rows={4} />
         </div>
-      </div>
+      </ModalPortal>
     ),
   }
 );

@@ -65,6 +65,7 @@ import {
   stripMcOptionPrefix,
 } from "@/lib/lms-engine";
 import type { LucideIcon } from "lucide-react";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 export interface QuizCategoryVisualMeta {
   shortBadge: string;
@@ -1304,12 +1305,11 @@ export const CardSubmissionTable: React.FC<CardSubmissionTableProps> = ({
 
       {/* MODAL INPUT / EDIT NILAI MANUAL TRAINER PER BARIS */}
       {editingRow && (
-        <div
-          className="fixed inset-0 z-[65] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+        <ModalPortal
           onClick={(e) => {
             if (e.target === e.currentTarget) setEditingRow(null);
           }}
-        >
+         zIndex={65} role="dialog" aria-modal="true">
           <form
             onSubmit={handleSaveManualEdit}
             className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 text-xs"
@@ -1416,7 +1416,7 @@ export const CardSubmissionTable: React.FC<CardSubmissionTableProps> = ({
               </button>
             </div>
           </form>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );
@@ -2195,12 +2195,11 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
 
       {/* Modal Input / Koreksi Nilai */}
       {editingTarget && (
-        <div
-          className="fixed inset-0 z-[65] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+        <ModalPortal
           onClick={(e) => {
             if (e.target === e.currentTarget) setEditingTarget(null);
           }}
-        >
+         zIndex={65} role="dialog" aria-modal="true">
           <form
             onSubmit={handleSaveScore}
             className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 text-xs"
@@ -2310,7 +2309,7 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
               </button>
             </div>
           </form>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );
@@ -3369,7 +3368,7 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+    <ModalPortal onClose={onClose} zIndex={60} role="dialog" aria-modal="true">
       <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-y-auto my-auto p-5 sm:p-6 shadow-2xl overflow-hidden my-auto border border-slate-200 space-y-4">
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
           <div className="min-w-0">
@@ -3753,7 +3752,7 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
         resource={previewUrl}
         onClose={() => setPreviewUrl(null)}
       />
-    </div>
+    </ModalPortal>
   );
 };
 

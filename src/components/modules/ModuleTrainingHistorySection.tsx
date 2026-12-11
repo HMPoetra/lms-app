@@ -28,6 +28,7 @@ import type {
   HistoryResourceSnapshot,
   ModuleTrainingHistoryRecord,
 } from "@/lib/module-history-types";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 export interface ModuleTrainingHistorySectionProps {
   histories: ModuleTrainingHistoryRecord[];
@@ -559,10 +560,9 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
 
       {/* Preview Modal for Text Tutorial */}
       {previewTextResource && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+        <ModalPortal
           onClick={() => setPreviewTextResource(null)}
-        >
+         role="dialog" aria-modal="true">
           <div
             className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col"
             onClick={(e) => e.stopPropagation()}
@@ -586,7 +586,7 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
               {previewTextResource.contentBody || "Tidak ada catatan isi tambahan."}
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

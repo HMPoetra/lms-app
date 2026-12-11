@@ -52,6 +52,7 @@ import type {
   FloatingReactionItem,
   LiveParticipantView,
 } from "./types";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 interface LiveMeetingRoomProps {
   roomCode: string;
@@ -1636,10 +1637,10 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
 
       {/* Leave / End Meeting Confirmation Modal */}
       {leaveDialogOpen && (
-        <div
+        <ModalPortal
+          onClose={() => setLeaveDialogOpen(false)}
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
         >
           <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
             <div className="space-y-1">
@@ -1684,7 +1685,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

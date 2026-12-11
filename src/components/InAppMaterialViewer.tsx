@@ -39,6 +39,7 @@ import {
   detectInternalMeetingCode,
   EmbeddedMeetingCard,
 } from "@/components/meetings/EmbeddedMeetingCard";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 interface OfficePreviewApiResponse {
   ok: boolean;
@@ -1232,8 +1233,9 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
       {viewerVisible && !expandedModal && renderContentBody()}
 
       {expandedModal && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-xs flex items-center justify-center p-0 sm:p-5 overflow-hidden"
+        <ModalPortal
+          unbounded
+          className="bg-slate-950/90 sm:p-5"
           onClick={() => {
             setExpandedModal(false);
             setIsLandscapeModal(false);
@@ -1311,7 +1313,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
               {renderContentBody()}
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );
@@ -1336,10 +1338,9 @@ export const InAppResourceModal: React.FC<InAppResourceModalProps> = ({
   if (!resource) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+    <ModalPortal
       onClick={onClose}
-    >
+     role="dialog" aria-modal="true">
       <div
         className="w-full max-w-5xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)]"
         onClick={(e) => e.stopPropagation()}
@@ -1386,7 +1387,7 @@ export const InAppResourceModal: React.FC<InAppResourceModalProps> = ({
           />
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };
 
