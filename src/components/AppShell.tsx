@@ -247,7 +247,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   if (!isAuthenticated && sessionCheckError) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="bg-white max-w-md w-full p-7 sm:p-8 rounded-2xl border border-slate-200 shadow-sm text-center space-y-6">
+        <div className="bg-white max-w-none w-full p-7 sm:p-8 rounded-2xl border border-slate-200 shadow-sm text-center space-y-6">
           <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
             <RefreshCw className="w-6 h-6" />
           </div>
@@ -298,7 +298,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="bg-white max-w-md w-full p-7 sm:p-8 rounded-2xl border border-slate-200 shadow-sm text-center space-y-6">
+        <div className="bg-white max-w-none w-full p-7 sm:p-8 rounded-2xl border border-slate-200 shadow-sm text-center space-y-6">
           <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center mx-auto">
             <Lock className="w-6 h-6" />
           </div>

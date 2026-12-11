@@ -201,7 +201,7 @@ export function GlobalFeedbackHost() {
             aria-labelledby="lms-confirm-title"
             aria-describedby="lms-confirm-desc"
             onClick={(e) => e.stopPropagation()}
-            className="lms-page-enter w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+            className="lms-page-enter w-full max-w-none bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
           >
               <div className="p-6">
                 <div className="flex items-start gap-3.5">

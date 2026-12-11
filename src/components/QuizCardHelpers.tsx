@@ -1312,7 +1312,7 @@ export const CardSubmissionTable: React.FC<CardSubmissionTableProps> = ({
         >
           <form
             onSubmit={handleSaveManualEdit}
-            className="bg-white/95 backdrop-blur-sm rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 text-xs"
+            className="bg-white/95 backdrop-blur-sm rounded-3xl w-[min(96vw,980px)] max-w-none p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 text-xs"
           >
             <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
               <div>
@@ -2203,7 +2203,7 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
         >
           <form
             onSubmit={handleSaveScore}
-            className="bg-white/95 backdrop-blur-sm rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 text-xs"
+            className="bg-white/95 backdrop-blur-sm rounded-3xl w-[min(96vw,980px)] max-w-none p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 text-xs"
           >
             <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
               <div>
@@ -3370,7 +3370,7 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[60] bg-slate-900/15 backdrop-blur-[1px] flex items-start justify-center p-3 sm:p-5 overflow-y-auto pt-14 sm:pt-10">
-      <div className="bg-white/95 backdrop-blur-sm rounded-3xl max-w-2xl w-full max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto my-auto p-4 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
+      <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-[min(96vw,980px)] max-w-none max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto my-auto p-4 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">

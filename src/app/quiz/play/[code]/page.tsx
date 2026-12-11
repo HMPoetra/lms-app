@@ -844,7 +844,7 @@ export default function PublicQuizPlayerPage() {
   if (kickedNotice) {
     return (
       <div className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-4">
-        <div className="bg-white border border-rose-200 rounded-2xl p-8 text-center space-y-4 max-w-md w-full shadow-sm">
+        <div className="bg-white border border-rose-200 rounded-2xl p-8 text-center space-y-4 max-w-none w-full shadow-sm">
           <ShieldAlert className="w-10 h-10 text-rose-500 mx-auto" />
           <div className="space-y-1">
             <h1 className="text-lg font-bold text-slate-900">
@@ -874,7 +874,7 @@ export default function PublicQuizPlayerPage() {
   if (loading) {
     return (
       <div className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-4">
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 max-w-md w-full shadow-xs">
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 max-w-none w-full shadow-xs">
           <Loader2 className="w-7 h-7 text-purple-600 animate-spin mx-auto" />
           <p className="text-sm font-semibold text-slate-700">
             Menyiapkan soal untuk kode{" "}
@@ -888,7 +888,7 @@ export default function PublicQuizPlayerPage() {
   if (loadError || !quiz) {
     return (
       <div className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-4">
-        <div className="bg-white border border-rose-200 rounded-2xl p-8 text-center space-y-4 max-w-md w-full shadow-sm">
+        <div className="bg-white border border-rose-200 rounded-2xl p-8 text-center space-y-4 max-w-none w-full shadow-sm">
           <AlertTriangle className="w-10 h-10 text-rose-500 mx-auto" />
           <div className="space-y-1">
             <h1 className="text-lg font-bold text-slate-900">

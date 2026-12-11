@@ -29,7 +29,7 @@ export const RepositoryModalForm: React.FC<RepositoryModalFormProps> = ({
   submitLabel = "Simpan Data",
   submitDisabled = false,
   submitVariant = "primary",
-  maxWidthClass = "max-w-2xl",
+  maxWidthClass = "max-w-none",
   isDirty = false,
   usageWarning,
   validationError,
@@ -63,7 +63,7 @@ export const RepositoryModalForm: React.FC<RepositoryModalFormProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`w-full ${maxWidthClass} bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] my-auto`}
+        className={`w-[min(96vw,1100px)] ${maxWidthClass} bg-white/95 backdrop-blur-sm rounded-3xl border border-slate-200/80 shadow-[0_24px_80px_-28px_rgba(15,23,42,0.45)] overflow-hidden flex flex-col max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] my-auto`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3 bg-slate-50/70">

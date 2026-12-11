@@ -1838,7 +1838,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
          ===================================================================== */}
       {editingScoreRow && (
         <div className="fixed inset-0 z-[60] bg-slate-900/15 backdrop-blur-[1px] flex items-start justify-center p-3 sm:p-5 overflow-y-auto pt-14 sm:pt-10">
-          <div className="bg-white/95 backdrop-blur-sm rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-[min(96vw,980px)] max-w-none p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
@@ -1957,7 +1957,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
          ===================================================================== */}
       {editingModulesPkg && (
         <div className="fixed inset-0 z-50 bg-slate-900/15 backdrop-blur-[1px] flex items-start justify-center p-3 sm:p-5 overflow-y-auto pt-14 sm:pt-10">
-          <div className="bg-white/95 backdrop-blur-sm rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-[min(96vw,980px)] max-w-none p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base font-bold text-slate-900">
                 Atur Modul Terkait: {editingModulesPkg.title}
@@ -2104,7 +2104,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
          ===================================================================== */}
       {isLinkExistingModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/15 backdrop-blur-[1px] flex items-start justify-center p-3 sm:p-5 overflow-y-auto pt-14 sm:pt-10">
-          <div className="bg-white/95 backdrop-blur-sm rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white/95 backdrop-blur-sm rounded-3xl w-[min(96vw,980px)] max-w-none p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <h3 className="text-base font-bold text-slate-900">

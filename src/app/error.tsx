@@ -17,7 +17,7 @@ export default function ErrorBoundary({
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex items-center justify-center p-4">
-      <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 shadow-lg p-8 text-left space-y-5">
+      <div className="max-w-none w-full bg-white rounded-2xl border border-slate-200 shadow-lg p-8 text-left space-y-5">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-700 bg-rose-50 px-3 py-1 rounded-full border border-rose-200">
             Pemulihan Sistem

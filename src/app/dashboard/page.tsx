@@ -929,7 +929,7 @@ export default function DashboardPage() {
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={submitRejectDialog}
-            className="w-full max-w-md bg-white/95 backdrop-blur-sm rounded-3xl border border-slate-200/80 shadow-[0_24px_80px_-28px_rgba(15,23,42,0.45)] p-5 sm:p-6 space-y-4"
+            className="w-full max-w-none bg-white/95 backdrop-blur-sm rounded-3xl border border-slate-200/80 shadow-[0_24px_80px_-28px_rgba(15,23,42,0.45)] p-5 sm:p-6 space-y-4"
           >
             <div className="space-y-1">
               <h3 className="text-base font-bold text-slate-900">

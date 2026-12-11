@@ -506,7 +506,7 @@ export default function PreJoinLobbyPage() {
   if (loadingRoom) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center p-4">
-        <div className="max-w-5xl w-full bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+        <div className="max-w-none w-full bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
           <RefreshCw className="w-6 h-6 text-blue-600 animate-spin mx-auto" />
           <p className="text-sm font-semibold text-slate-700">
             Memuat ruang meeting {roomCode}...
@@ -519,7 +519,7 @@ export default function PreJoinLobbyPage() {
   if (roomError || !room) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center p-4">
-        <div className="max-w-xl w-full bg-white rounded-2xl border border-rose-200 p-8 text-center space-y-4 shadow-sm">
+        <div className="max-w-none w-full bg-white rounded-2xl border border-rose-200 p-8 text-center space-y-4 shadow-sm">
           <ShieldAlert className="w-10 h-10 text-rose-500 mx-auto" />
           <div className="space-y-1">
             <h1 className="text-lg font-bold text-slate-900">

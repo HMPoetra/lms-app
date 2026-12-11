@@ -53,7 +53,7 @@ const TraineeQuizRunner = dynamic(
     ssr: false,
     loading: () => (
       <div className="fixed inset-0 z-50 bg-slate-900/20 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 pt-16 sm:pt-10 overflow-y-auto">
-        <div className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 p-5 shadow-2xl">
+        <div className="w-full max-w-none bg-white rounded-2xl border border-slate-200 p-5 shadow-2xl">
           <InlineDataLoader label="Menyiapkan Arena Evaluasi..." rows={4} />
         </div>
       </div>

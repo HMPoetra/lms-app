@@ -3312,7 +3312,7 @@ export default function QuizDetailPage() {
         >
           <form
             onSubmit={handleSaveEditedModules}
-            className="bg-white/95 backdrop-blur-sm rounded-3xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 text-xs"
+            className="bg-white/95 backdrop-blur-sm rounded-3xl w-[min(96vw,980px)] max-w-none max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 text-xs"
           >
             <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
               <div>
