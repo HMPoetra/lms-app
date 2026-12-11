@@ -247,7 +247,7 @@ export default function ModulesPage() {
   };
 
   const canManageModules =
-    currentUser.role === "kepala_admin" || currentUser.role === "trainer";
+    currentUser.role === "kepala_admin" || currentUser.role === "admin" || currentUser.role === "trainer";
 
   const filteredModules = useMemo(
     () =>
@@ -270,7 +270,7 @@ export default function ModulesPage() {
     setCategory("Teknis Operasional");
     setLevel("Intermediate");
     setOwnerTrainerId(
-      currentUser.role === "trainer" ? currentUser.id : trainers[0]?.id || currentUser.id
+      currentUser.role === "trainer" ? currentUser.id : (currentUser.role === "admin" ? currentUser.id : trainers[0]?.id || currentUser.id)
     );
     setPrerequisiteModuleIds([]);
     setStandardHours(16);

@@ -67,6 +67,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, LMSPermission[]> = {
   admin: [
     "view_dashboard",
     "view_repository",
+    "manage_module",
+    "manage_quiz",
     "manage_schedule",
     "mark_attendance",
     "manage_enrollments",
@@ -139,6 +141,8 @@ export const ROLE_ROUTE_PERMISSIONS: Record<UserRole, string[]> = {
     "/schedule",
     "/meetings",
     "/library",
+    "/modules",
+    "/quiz",
     "/settings",
     "/profile",
   ],

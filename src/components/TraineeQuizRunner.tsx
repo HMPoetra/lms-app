@@ -702,7 +702,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
 
   if (isAttemptLimitReached && !resultSummary) {
     return (
-      <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+      <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-5 overflow-y-auto">
         <div className="bg-white rounded-2xl max-w-md w-full p-7 text-center border border-slate-200 shadow-2xl space-y-4">
           <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
             <AlertTriangle className="w-6 h-6" />

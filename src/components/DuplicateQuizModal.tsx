@@ -160,7 +160,7 @@ export const DuplicateQuizModal: React.FC<DuplicateQuizModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[70] bg-slate-900/45 flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-[70] bg-slate-900/45 flex items-start sm:items-center justify-center p-3 sm:p-5 overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget && !submitting) onClose();
       }}

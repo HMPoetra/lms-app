@@ -1305,7 +1305,7 @@ export const CardSubmissionTable: React.FC<CardSubmissionTableProps> = ({
       {/* MODAL INPUT / EDIT NILAI MANUAL TRAINER PER BARIS */}
       {editingRow && (
         <div
-          className="fixed inset-0 z-[65] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+          className="fixed inset-0 z-[65] bg-slate-900/40 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-5 overflow-y-auto"
           onClick={(e) => {
             if (e.target === e.currentTarget) setEditingRow(null);
           }}
@@ -2196,7 +2196,7 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
       {/* Modal Input / Koreksi Nilai */}
       {editingTarget && (
         <div
-          className="fixed inset-0 z-[65] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+          className="fixed inset-0 z-[65] bg-slate-900/40 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-5 overflow-y-auto"
           onClick={(e) => {
             if (e.target === e.currentTarget) setEditingTarget(null);
           }}
@@ -3369,8 +3369,8 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-y-auto my-auto p-5 sm:p-6 shadow-2xl overflow-hidden my-auto border border-slate-200 space-y-4">
+    <div className="fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-5 overflow-y-auto">
+      <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto my-auto p-4 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">

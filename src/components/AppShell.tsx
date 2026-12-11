@@ -6,6 +6,7 @@ import {
   Bell,
   BookOpen,
   CalendarRange,
+  ChevronLeft,
   Database,
   Gamepad2,
   Globe,
@@ -17,6 +18,7 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Menu,
   RefreshCw,
   Settings,
   ShieldAlert,
@@ -24,7 +26,6 @@ import {
   Users,
   Video,
   X,
-  Zap,
 } from "lucide-react";
 import { useFeedback } from "@/context/FeedbackContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -89,60 +90,22 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const [liteMode, setLiteMode] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const recheckedPathRef = useRef<string | null>(pathname || null);
 
   useEffect(() => {
     setMounted(true);
     try {
-      const saved = window.localStorage.getItem("lms_lite_mode");
-      let enableLite = false;
-      if (saved === "1") {
-        enableLite = true;
-      } else if (saved === null) {
-        const nav = navigator as Navigator & { deviceMemory?: number };
-        const lowRam = typeof nav.deviceMemory === "number" && nav.deviceMemory <= 4;
-        const lowCores =
-          typeof nav.hardwareConcurrency === "number" && nav.hardwareConcurrency <= 4;
-        const reducedMotion = Boolean(
-          window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
-        );
-        enableLite = lowRam || lowCores || reducedMotion;
-      }
-      setLiteMode(enableLite);
-      document.documentElement.classList.toggle("lms-lite", enableLite);
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
-
-  const toggleLiteMode = () => {
-    const next = !liteMode;
-    setLiteMode(next);
-    try {
-      window.localStorage.setItem("lms_lite_mode", next ? "1" : "0");
+      setSidebarCollapsed(window.localStorage.getItem("lms_sidebar_collapsed") === "1");
     } catch {
       // ignore
     }
-    if (typeof document !== "undefined") {
-      document.documentElement.classList.toggle("lms-lite", next);
-    }
-    notify({
-      type: "info",
-      title: next
-        ? tr("Mode Ringan Aktif", "Lite Mode Enabled")
-        : tr("Mode Standar Aktif", "Standard Mode Enabled"),
-      message: next
-        ? tr(
-            "Animasi, efek blur, dan beban grafis dikurangi agar ringan di perangkat spesifikasi minimum.",
-            "Animations, blur effects, and graphics load are reduced for low-spec devices."
-          )
-        : tr(
-            "Efek transisi standar diaktifkan kembali.",
-            "Standard transition effects re-enabled."
-          ),
-      durationMs: 2600,
-    });
+  }, []);
+
+  const toggleSidebarCollapsed = () => {
+    const next = !sidebarCollapsed;
+    setSidebarCollapsed(next);
+    try { window.localStorage.setItem("lms_sidebar_collapsed", next ? "1" : "0"); } catch {}
   };
 
   // Public Information Dashboard, Login Page, No-Login Quiz Play, Guest Meeting Links, and Print Views render standalone without Workspace shell
@@ -611,157 +574,74 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       <ScrollProgressRule />
 
       {/* Desktop Left Sidebar (hidden on mobile; mobile uses Bottom Navigation Bar + Menu Sheet) */}
-      <aside className="no-print hidden lg:flex lg:sticky lg:top-0 lg:h-screen z-30 w-64 xl:w-72 shrink-0 bg-white border-r border-slate-200 flex-col">
-        {/* Clean Brand Header */}
-        <div className="px-4 h-16 border-b border-slate-100 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-3 group">
-            <div className="w-9 h-9 rounded-xl border border-slate-200 bg-slate-50 p-1.5 flex items-center justify-center shrink-0">
-              <img
-                src="/logo.png"
-                alt="MEGAVISION Logo"
-                className="w-full h-full object-contain"
-              />
+      <aside className={`no-print hidden lg:flex lg:sticky lg:top-0 lg:h-screen z-30 shrink-0 flex-col border-r border-white/40 bg-white/55 backdrop-blur-2xl shadow-[8px_0_32px_-18px_rgba(15,23,42,0.35)] transition-[width] duration-300 ${sidebarCollapsed ? "w-[88px]" : "w-64 xl:w-72"}`}>
+        {/* Brand Header */}
+        <div className={`h-16 border-b border-white/50 flex items-center ${sidebarCollapsed ? "px-3 justify-center" : "px-4 justify-between"} gap-2`}>
+          <Link href="/" className={`flex items-center group min-w-0 ${sidebarCollapsed ? "justify-center" : "gap-3"}`} title="MEGAVISION">
+            <div className="w-10 h-10 rounded-2xl border border-white/70 bg-white/70 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_8px_20px_-12px_rgba(37,99,235,0.55)] p-1.5 flex items-center justify-center shrink-0">
+              <img src="/logo.png" alt="MEGAVISION Logo" className="w-full h-full object-contain" />
             </div>
-            <div>
-              <div className="font-display font-bold text-sm tracking-tight text-slate-900 leading-none">
-                MEGAVISION
+            {!sidebarCollapsed && (
+              <div className="min-w-0">
+                <div className="font-display font-bold text-sm tracking-tight text-slate-900 leading-none truncate">MEGAVISION</div>
+                <div className="text-[11px] font-medium text-blue-600 mt-1 truncate">Training Center LMS</div>
               </div>
-              <div className="text-[11px] font-medium text-blue-600 mt-1">
-                Training Center LMS
-              </div>
-            </div>
+            )}
           </Link>
+          {!sidebarCollapsed && (
+            <button type="button" onClick={toggleSidebarCollapsed} className="w-9 h-9 rounded-xl border border-white/70 bg-white/60 hover:bg-white/90 text-slate-500 hover:text-slate-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_6px_14px_-10px_rgba(15,23,42,0.45)] flex items-center justify-center transition" title={tr("Kecilkan sidebar", "Collapse sidebar")} aria-label={tr("Kecilkan sidebar", "Collapse sidebar")}>
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          )}
         </div>
+        {sidebarCollapsed && (
+          <div className="px-3 pt-3">
+            <button type="button" onClick={toggleSidebarCollapsed} className="w-full h-10 rounded-xl border border-white/70 bg-white/60 hover:bg-white/90 text-slate-500 hover:text-slate-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_6px_14px_-10px_rgba(15,23,42,0.45)] flex items-center justify-center transition" title={tr("Perluas sidebar", "Expand sidebar")} aria-label={tr("Perluas sidebar", "Expand sidebar")}>
+              <Menu className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {/* Role-Filtered Navigation Links */}
-        <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
+        <nav className={`flex-1 overflow-y-auto py-3 space-y-1 ${sidebarCollapsed ? "px-2" : "px-3"}`}>
           {activeRole === "trainee" ? (
             <>
               {traineeSectionItems.map((item) => {
-                const isActive =
-                  isInTraineeArea && activeTraineeTabOnPage === item.tab;
+                const isActive = isInTraineeArea && activeTraineeTabOnPage === item.tab;
                 const NavIcon = item.icon;
                 return (
-                  <Link
-                    key={item.tab}
-                    href={item.href}
-                    onClick={() => {
-                      setMobileMoreOpen(false);
-                      dispatchNavigationStart(item.href);
-                    }}
-                    className={`w-full text-left relative flex items-center justify-between px-3.5 py-3 rounded-xl text-sm transition-colors ${
-                      isActive
-                        ? "bg-blue-50 text-blue-700 font-semibold"
-                        : "bg-transparent text-slate-700 font-medium hover:bg-slate-50 hover:text-slate-900"
-                    }`}
-                  >
-                    {isActive && (
-                      <span className="absolute left-0 top-2 bottom-2 w-1 rounded-full bg-blue-600" />
-                    )}
-                    <div className="flex items-center gap-3 min-w-0 pl-0.5">
-                      <NavIcon
-                        className={`w-[18px] h-[18px] shrink-0 ${
-                          isActive ? "text-blue-600" : "text-slate-400"
-                        }`}
-                      />
-                      <span className="truncate">{item.label}</span>
-                    </div>
-                    {item.badge !== undefined && (
-                      <span
-                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 tabular-nums ${
-                          isActive
-                            ? "bg-blue-600 text-white"
-                            : "bg-slate-100 text-slate-700"
-                        }`}
-                      >
-                        {item.badge}
+                  <Link key={item.tab} href={item.href} onClick={() => { setMobileMoreOpen(false); dispatchNavigationStart(item.href); }} title={sidebarCollapsed ? item.label : undefined}
+                    className={`group relative flex items-center rounded-2xl text-sm transition-all duration-200 border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-3"} ${isActive ? "bg-white/70 text-blue-700 font-semibold border-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.98),0_12px_24px_-16px_rgba(37,99,235,0.65)]" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-white/45 hover:border-white/50 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_8px_18px_-16px_rgba(15,23,42,0.45)]"}`}>
+                    {isActive && !sidebarCollapsed && <span className="absolute left-1.5 top-2.5 bottom-2.5 w-1 rounded-full bg-blue-600 shadow-[0_0_0_1px_rgba(255,255,255,0.7)]" />}
+                    <div className={`flex items-center min-w-0 ${sidebarCollapsed ? "" : "gap-3 pl-0.5"}`}>
+                      <span className={`shrink-0 flex items-center justify-center ${sidebarCollapsed ? "w-9 h-9 rounded-xl " + (isActive ? "bg-blue-50/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_12px_-10px_rgba(37,99,235,0.8)]" : "bg-white/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]") : ""}`}>
+                        <NavIcon className={`w-[18px] h-[18px] ${isActive ? "text-blue-600" : "text-slate-500"}`} />
                       </span>
-                    )}
+                      {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                    </div>
                   </Link>
                 );
               })}
-
-              <Link
-                href="/library"
-                onClick={() => {
-                  setMobileMoreOpen(false);
-                  dispatchNavigationStart("/library");
-                }}
-                className={`relative flex items-center justify-between px-3.5 py-3 rounded-xl text-sm transition-colors ${
-                  pathname?.startsWith("/library")
-                    ? "bg-blue-50 text-blue-700 font-semibold"
-                    : "bg-transparent text-slate-700 font-medium hover:bg-slate-50 hover:text-slate-900"
-                }`}
-              >
-                {pathname?.startsWith("/library") && (
-                  <span className="absolute left-0 top-2 bottom-2 w-1 rounded-full bg-blue-600" />
-                )}
-                <div className="flex items-center gap-3 min-w-0 pl-0.5">
-                  <Library
-                    className={`w-[18px] h-[18px] shrink-0 ${
-                      pathname?.startsWith("/library") ? "text-blue-600" : "text-slate-400"
-                    }`}
-                  />
-                  <span className="truncate">{t("nav.library")}</span>
-                </div>
-              </Link>
-
-              <Link
-                href="/meetings"
-                onClick={() => setMobileMoreOpen(false)}
-                className={`relative flex items-center justify-between px-3.5 py-3 rounded-xl text-sm transition-colors ${
-                  pathname?.startsWith("/meetings")
-                    ? "bg-blue-50 text-blue-700 font-semibold"
-                    : "bg-transparent text-slate-700 font-medium hover:bg-slate-50 hover:text-slate-900"
-                }`}
-              >
-                {pathname?.startsWith("/meetings") && (
-                  <span className="absolute left-0 top-2 bottom-2 w-1 rounded-full bg-blue-600" />
-                )}
-                <div className="flex items-center gap-3 min-w-0 pl-0.5">
-                  <Video
-                    className={`w-[18px] h-[18px] shrink-0 ${
-                      pathname?.startsWith("/meetings") ? "text-blue-600" : "text-slate-400"
-                    }`}
-                  />
-                  <span className="truncate">{t("nav.meetings")}</span>
-                </div>
-              </Link>
-
-              <Link
-                href="/profile"
-                onClick={() => setMobileMoreOpen(false)}
-                className={`relative flex items-center justify-between px-3.5 py-3 rounded-xl text-sm transition-colors ${
-                  pathname?.startsWith("/profile")
-                    ? "bg-blue-50 text-blue-700 font-semibold"
-                    : "bg-transparent text-slate-700 font-medium hover:bg-slate-50 hover:text-slate-900"
-                }`}
-              >
-                {pathname?.startsWith("/profile") && (
-                  <span className="absolute left-0 top-2 bottom-2 w-1 rounded-full bg-blue-600" />
-                )}
-                <div className="flex items-center gap-3 min-w-0 pl-0.5">
-                  <UserCog
-                    className={`w-[18px] h-[18px] shrink-0 ${
-                      pathname?.startsWith("/profile") ? "text-blue-600" : "text-slate-400"
-                    }`}
-                  />
-                  <span className="truncate">{t("nav.profile")}</span>
-                </div>
-              </Link>
-
-              {traineeActiveModule && traineePrimaryEnrollment && (
-                <div className="mt-5 pt-4 border-t border-slate-100 px-1 space-y-2">
-                  <div className="text-xs font-medium text-slate-500 px-1">
-                    {tr("Sedang Dipelajari", "Currently Learning")}
+              <div className={`my-3 border-t border-white/50 ${sidebarCollapsed ? "mx-1" : "mx-2"}`} />
+              {[{href:'/library',label:t('nav.library'),icon:Library,active:pathname?.startsWith('/library')},{href:'/meetings',label:t('nav.meetings'),icon:Video,active:pathname?.startsWith('/meetings')},{href:'/profile',label:t('nav.profile'),icon:UserCog,active:pathname?.startsWith('/profile')}].map((item)=>{
+                const NavIcon=item.icon; const isActive=!!item.active; return (
+                <Link key={item.href} href={item.href} onClick={() => { setMobileMoreOpen(false); dispatchNavigationStart(item.href); }} title={sidebarCollapsed ? item.label : undefined}
+                  className={`group relative flex items-center rounded-2xl text-sm transition-all duration-200 border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-3"} ${isActive ? "bg-white/70 text-blue-700 font-semibold border-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.98),0_12px_24px_-16px_rgba(37,99,235,0.65)]" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-white/45 hover:border-white/50 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_8px_18px_-16px_rgba(15,23,42,0.45)]"}`}>
+                  {isActive && !sidebarCollapsed && <span className="absolute left-1.5 top-2.5 bottom-2.5 w-1 rounded-full bg-blue-600 shadow-[0_0_0_1px_rgba(255,255,255,0.7)]" />}
+                  <div className={`flex items-center min-w-0 ${sidebarCollapsed ? "" : "gap-3 pl-0.5"}`}>
+                    <span className={`shrink-0 flex items-center justify-center ${sidebarCollapsed ? "w-9 h-9 rounded-xl " + (isActive ? "bg-blue-50/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_12px_-10px_rgba(37,99,235,0.8)]" : "bg-white/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]") : ""}`}>
+                      <NavIcon className={`w-[18px] h-[18px] ${isActive ? "text-blue-600" : "text-slate-500"}`} />
+                    </span>
+                    {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
                   </div>
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
-                    <div className="text-xs font-semibold text-slate-900 leading-snug line-clamp-2">
-                      {traineeActiveModule.moduleTitle}
-                    </div>
-                    <div className="text-xs text-slate-600 tabular-nums">
-                      {traineeCompletedQueueCount} / {traineeQueue.length} {tr("selesai", "completed")}
-                    </div>
+                </Link>
+              );})}
+              {traineeActiveModule && traineePrimaryEnrollment && !sidebarCollapsed && (
+                <div className="mt-5 pt-4 border-t border-white/50 px-1 space-y-2">
+                  <div className="text-xs font-medium text-slate-500 px-1">{tr("Sedang Dipelajari", "Currently Learning")}</div>
+                  <div className="p-3.5 rounded-2xl bg-white/55 border border-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_10px_20px_-16px_rgba(15,23,42,0.35)] space-y-1.5">
+                    <div className="text-xs font-semibold text-slate-900 leading-snug line-clamp-2">{traineeActiveModule.moduleTitle}</div>
+                    <div className="text-xs text-slate-600 tabular-nums">{traineeCompletedQueueCount} / {traineeQueue.length} {tr("selesai", "completed")}</div>
                   </div>
                 </div>
               )}
@@ -770,91 +650,33 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             authorizedNavItems.map((item) => {
               const NavIcon = navIconByHref[item.href] || Award;
               const isActive = isNavHrefActive(item.href);
-
               return (
                 <div key={item.href} className="space-y-1">
-                  <Link
-                    href={item.href}
-                    onClick={() => setMobileMoreOpen(false)}
-                    className={`relative flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition-colors ${
-                      isActive
-                        ? "bg-blue-50 text-blue-700 font-semibold"
-                        : "bg-transparent text-slate-700 font-medium hover:bg-slate-50 hover:text-slate-900"
-                    }`}
-                  >
-                    {isActive && (
-                      <span className="absolute left-0 top-2 bottom-2 w-1 rounded-full bg-blue-600" />
-                    )}
-                    <div className="flex items-center gap-3 min-w-0 pl-0.5">
-                      <NavIcon
-                        className={`w-[18px] h-[18px] shrink-0 ${
-                          isActive ? "text-blue-600" : "text-slate-400"
-                        }`}
-                      />
-                      <span className="truncate">{item.label}</span>
-                    </div>
-                    {item.badge !== undefined && (
-                      <span
-                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums ${
-                          isActive
-                            ? "bg-blue-600 text-white"
-                            : "bg-amber-50 text-amber-700 border border-amber-200"
-                        }`}
-                      >
-                        {item.badge}
+                  <Link href={item.href} onClick={() => setMobileMoreOpen(false)} title={sidebarCollapsed ? item.label : undefined}
+                    className={`group relative flex items-center rounded-2xl text-sm transition-all duration-200 border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-2.5"} ${isActive ? "bg-white/70 text-blue-700 font-semibold border-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.98),0_12px_24px_-16px_rgba(37,99,235,0.65)]" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-white/45 hover:border-white/50 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_8px_18px_-16px_rgba(15,23,42,0.45)]"}`}>
+                    {isActive && !sidebarCollapsed && <span className="absolute left-1.5 top-2.5 bottom-2.5 w-1 rounded-full bg-blue-600 shadow-[0_0_0_1px_rgba(255,255,255,0.7)]" />}
+                    <div className={`flex items-center min-w-0 ${sidebarCollapsed ? "" : "gap-3 pl-0.5"}`}>
+                      <span className={`shrink-0 flex items-center justify-center ${sidebarCollapsed ? "w-9 h-9 rounded-xl " + (isActive ? "bg-blue-50/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_12px_-10px_rgba(37,99,235,0.8)]" : "bg-white/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]") : ""}`}>
+                        <NavIcon className={`w-[18px] h-[18px] ${isActive ? "text-blue-600" : "text-slate-500"}`} />
                       </span>
+                      {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                    </div>
+                    {!sidebarCollapsed && item.badge !== undefined && (
+                      <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums ${isActive ? "bg-blue-600 text-white shadow-sm" : "bg-amber-50/90 text-amber-700 border border-amber-200/80"}`}>{item.badge}</span>
+                    )}
+                    {sidebarCollapsed && item.badge !== undefined && (
+                      <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[9px] font-bold flex items-center justify-center shadow">{item.badge}</span>
                     )}
                   </Link>
-
-                  {item.href === "/repository" &&
-                    isInRepositoryArea &&
-                    authorizedRepoGroups.length > 0 && (
-                      <div className="ml-4 pl-2.5 border-l border-slate-200 space-y-1 py-1">
-                        {authorizedRepoGroups.map((grp) => {
-                          const grpActive =
-                            grp.id === "overview"
-                              ? pathname === "/repository"
-                              : grp.id === "master"
-                                ? pathname?.startsWith("/repository/master")
-                                : pathname === grp.href ||
-                                  pathname?.startsWith(`${grp.href}/`);
-                          return (
-                            <Link
-                              key={grp.id}
-                              href={grp.href}
-                              onClick={() => setMobileMoreOpen(false)}
-                              className={`block px-3 py-2 rounded-lg text-xs font-medium transition-colors truncate ${
-                                grpActive
-                                  ? "bg-blue-600 text-white"
-                                  : "bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                              }`}
-                            >
-                              {grp.label}
-                            </Link>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                  {item.href === "/trainee-portal" && isInTraineeArea && (
-                    <div className="ml-4 pl-2.5 border-l border-slate-200 space-y-1 py-1">
-                      {traineeSectionItems.map((sec) => {
-                        const subActive = activeTraineeTabOnPage === sec.tab;
+                  {item.href === "/repository" && isInRepositoryArea && authorizedRepoGroups.length > 0 && !sidebarCollapsed && (
+                    <div className="ml-4 pl-2.5 border-l border-white/60 space-y-1 py-1">
+                      {authorizedRepoGroups.map((grp) => {
+                        const grpActive = grp.id === "overview" ? pathname === "/repository" : grp.id === "master" ? pathname?.startsWith("/repository/master") : pathname === grp.href || pathname?.startsWith(`${grp.href}/`);
                         return (
-                          <Link
-                            key={sec.tab}
-                            href={sec.href}
-                            onClick={() => {
-                              setMobileMoreOpen(false);
-                              dispatchNavigationStart(sec.href);
-                            }}
-                            className={`w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
-                              subActive
-                                ? "bg-blue-600 text-white"
-                                : "bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                            }`}
-                          >
-                            <span className="truncate">{sec.label}</span>
+                          <Link key={grp.id} href={grp.href} onClick={() => { setMobileMoreOpen(false); dispatchNavigationStart(grp.href); }}
+                            className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] transition-all border ${grpActive ? "bg-white/70 text-blue-700 font-semibold border-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)]" : "text-slate-600 hover:bg-white/45 hover:text-slate-900 border-transparent"}`}>
+                            <span className="truncate">{grp.label}</span>
+
                           </Link>
                         );
                       })}
@@ -866,25 +688,19 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           )}
         </nav>
 
-        {/* Sidebar Footer: Home Page & Logout */}
-        <div className="p-3 border-t border-slate-100 space-y-2">
-          <Link
-            href="/"
-            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80 transition-colors"
-          >
-            <Globe className="w-4 h-4 text-slate-500 shrink-0" />
-            <span>{t("nav.publicPortal")}</span>
+        {/* Sidebar Footer: User Info */}
+        <div className={`p-3 border-t border-white/50 ${sidebarCollapsed ? "" : "space-y-2"}`}>
+          <Link href="/profile" title={sidebarCollapsed ? userFullName : t("shell.profileSecurity")} className={`group flex items-center rounded-2xl border border-white/70 bg-white/55 hover:bg-white/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_10px_22px_-18px_rgba(15,23,42,0.45)] transition-all ${sidebarCollapsed ? "justify-center p-2" : "gap-3 px-3 py-2.5"}`}>
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-slate-800 to-slate-900 text-white font-semibold text-xs flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_8px_14px_-10px_rgba(15,23,42,0.9)]">
+              {userInitials}
+            </div>
+            {!sidebarCollapsed && (
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-slate-900 truncate">{userFullName}</div>
+                <div className="text-[11px] text-slate-500 truncate">{trAuto(roleMeta.label)}</div>
+              </div>
+            )}
           </Link>
-
-          <button
-            type="button"
-            onClick={handleConfirmLogout}
-            title={tr("Keluar dari akun", "Sign out")}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 hover:border-rose-300 text-rose-600 hover:text-rose-700 text-sm font-semibold transition"
-          >
-            <LogOut className="w-4 h-4 shrink-0" />
-            <span>{t("shell.logout")}</span>
-          </button>
         </div>
       </aside>
 
@@ -921,31 +737,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </div>
             </div>
 
-            {/* Right: Lite Mode, Language Switcher, Notifications & Profile */}
+            {/* Right: Language Switcher & Notifications */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={toggleLiteMode}
-                aria-pressed={liteMode}
-                title={tr(
-                  liteMode
-                    ? "Mode Ringan Aktif (Hemat RAM & CPU) — Klik untuk Mode Standar"
-                    : "Aktifkan Mode Ringan untuk perangkat spesifikasi minimum",
-                  liteMode
-                    ? "Lite Mode On (Low RAM & CPU) — Click for Standard Mode"
-                    : "Enable Lite Mode for low-spec devices"
-                )}
-                className={`h-10 px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${
-                  liteMode
-                    ? "bg-emerald-50 border-emerald-300 text-emerald-800"
-                    : "bg-white border-slate-200 hover:bg-slate-50 text-slate-600"
-                }`}
-              >
-                <Zap className={`w-4 h-4 ${liteMode ? "text-emerald-600 fill-emerald-500" : "text-slate-500"}`} />
-                <span className="hidden md:inline">
-                  {liteMode ? tr("Ringan", "Lite") : tr("Hemat", "Lite")}
-                </span>
-              </button>
               <LanguageSwitcher />
               <button
                 type="button"
@@ -963,24 +756,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 )}
               </button>
 
-              <Link
-                href="/profile"
-                title={t("shell.profileSecurity")}
-                className={`flex items-center gap-2.5 min-w-0 px-1.5 sm:px-2.5 py-1.5 rounded-xl border transition ${
-                  pathname?.startsWith("/profile")
-                    ? "bg-blue-50 border-blue-200"
-                    : "border-transparent hover:bg-slate-50 hover:border-slate-200"
-                }`}
-              >
-                <div className="w-8 h-8 rounded-full bg-slate-900 text-white font-semibold text-xs flex items-center justify-center shrink-0">
-                  {userInitials}
-                </div>
-                <div className="text-left hidden sm:block leading-tight min-w-0">
-                  <div className="text-sm font-semibold text-slate-900 truncate max-w-[150px]">
-                    {userFullName}
-                  </div>
-                </div>
-              </Link>
+
             </div>
           </div>
         </header>
@@ -1222,15 +998,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             )}
 
             <div className="pt-2 border-t border-slate-100 space-y-2.5">
-              <div className="grid grid-cols-2 gap-2">
-                <Link
-                  href="/"
-                  onClick={() => setMobileMoreOpen(false)}
-                  className="py-3 px-3 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-sm font-medium flex items-center justify-center gap-2 transition"
-                >
-                  <Globe className="w-4 h-4 text-slate-500 shrink-0" />
-                  <span className="truncate">{t("nav.publicPortal")}</span>
-                </Link>
+              <div className="grid grid-cols-1 gap-2">
                 <Link
                   href="/profile"
                   onClick={() => setMobileMoreOpen(false)}

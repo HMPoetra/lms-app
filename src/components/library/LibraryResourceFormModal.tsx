@@ -197,7 +197,7 @@ export const LibraryResourceFormModal: React.FC<LibraryResourceFormModalProps> =
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-5 overflow-y-auto"
       onClick={() => {
         if (!saving) onClose();
       }}
