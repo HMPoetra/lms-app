@@ -165,7 +165,7 @@ export const DuplicateQuizModal: React.FC<DuplicateQuizModalProps> = ({
         if (e.target === e.currentTarget && !submitting) onClose();
       }}
     >
-      <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden lms-quiz-card-enter my-auto">
+      <div className="bg-white/95 backdrop-blur-sm rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden lms-quiz-card-enter my-auto">
         <div className="px-5 py-4 bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 text-white flex items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 text-base font-extrabold">

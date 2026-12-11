@@ -3305,14 +3305,14 @@ export default function QuizDetailPage() {
          ===================================================================== */}
       {editingModulesPkg && (
         <div
-          className="fixed inset-0 z-[55] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          className="fixed inset-0 z-[55] bg-slate-900/15 backdrop-blur-[1px] flex items-start justify-center p-3 sm:p-4 pt-14 sm:pt-10"
           onClick={(e) => {
             if (e.target === e.currentTarget) setEditingModulesPkg(null);
           }}
         >
           <form
             onSubmit={handleSaveEditedModules}
-            className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 text-xs"
+            className="bg-white/95 backdrop-blur-sm rounded-3xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 text-xs"
           >
             <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
               <div>

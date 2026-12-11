@@ -56,7 +56,7 @@ export const RepositoryModalForm: React.FC<RepositoryModalFormProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-slate-900/20 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 pt-16 sm:pt-10 overflow-y-auto"
       onClick={requestClose}
     >
       <div

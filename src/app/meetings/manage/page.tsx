@@ -903,7 +903,7 @@ export default function ManageVirtualMeetingsPage() {
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/15 backdrop-blur-[1px] flex items-start justify-center p-4 pt-14 sm:pt-10"
         >
           <form
             onSubmit={handleSaveEdit}

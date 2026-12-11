@@ -688,8 +688,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           )}
         </nav>
 
-        {/* Sidebar Footer: User Info */}
-        <div className={`p-3 border-t border-white/50 ${sidebarCollapsed ? "" : "space-y-2"}`}>
+        {/* Sidebar Footer: User Info + Logout */}
+        <div className={`p-3 border-t border-white/50 ${sidebarCollapsed ? "space-y-2" : "space-y-2"}`}>
           <Link href="/profile" title={sidebarCollapsed ? userFullName : t("shell.profileSecurity")} className={`group flex items-center rounded-2xl border border-white/70 bg-white/55 hover:bg-white/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_10px_22px_-18px_rgba(15,23,42,0.45)] transition-all ${sidebarCollapsed ? "justify-center p-2" : "gap-3 px-3 py-2.5"}`}>
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-slate-800 to-slate-900 text-white font-semibold text-xs flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_8px_14px_-10px_rgba(15,23,42,0.9)]">
               {userInitials}
@@ -701,6 +701,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </div>
             )}
           </Link>
+          <button
+            type="button"
+            onClick={() => { void handleConfirmLogout(); }}
+            title={t("shell.logout")}
+            className={`w-full flex items-center rounded-2xl border border-rose-200/80 bg-rose-50/70 hover:bg-rose-100/80 text-rose-600 hover:text-rose-700 text-sm font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_8px_18px_-16px_rgba(244,63,94,0.55)] transition-all ${sidebarCollapsed ? "justify-center p-2.5" : "justify-center gap-2 px-3 py-2.5"}`}
+          >
+            <LogOut className="w-4 h-4 shrink-0" />
+            {!sidebarCollapsed && <span>{t("shell.logout")}</span>}
+          </button>
         </div>
       </aside>
 
