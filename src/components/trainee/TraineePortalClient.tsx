@@ -2447,7 +2447,7 @@ export function TraineePortalClient({
       {/* Module Catalog Modal (for enrolling when trainee has 0 active modules) */}
       {catalogOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+          className="fixed inset-0 z-50 bg-slate-900/15 backdrop-blur-[1px] flex items-start justify-center p-3 sm:p-5 pt-14 sm:pt-10"
           onClick={() => setCatalogOpen(false)}
         >
           <div
