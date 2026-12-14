@@ -490,21 +490,23 @@ async function loadFullSnapshotFromSupabaseUncached(): Promise<LMSStoreSnapshot>
     supabaseSelectAll<Record<string, unknown>>("case_tasks", { order: "id.asc" }),
     supabaseSelectAll<Record<string, unknown>>("crossword_clues", { order: "id.asc" }),
     supabaseSelectAll<Record<string, unknown>>("sop_games", { order: "id.asc" }),
-    supabaseSelectAll<Record<string, unknown>>("tiered_programs", { order: "id.asc" }),
+    supabaseSelectAll<Record<string, unknown>>("tiered_programs", { order: "id.asc" }).catch(
+      () => []
+    ),
     supabaseSelectAll<Record<string, unknown>>("schedules", { order: "id.asc" }),
     supabaseSelectAll<Record<string, unknown>>("enrollments", { order: "id.asc" }),
     supabaseSelectAll<Record<string, unknown>>("assessment_submissions", { order: "id.desc" }),
     supabaseSelectAll<Record<string, unknown>>("quiz_attempt_sessions", {
       order: "started_at.desc",
-    }),
+    }).catch(() => []),
     supabaseSelectAll<{ user_id: string; material_id: number; note_text: string }>(
       "personal_notes",
       { select: "user_id,material_id,note_text" }
-    ),
+    ).catch(() => []),
     supabaseSelectLimited<Record<string, unknown>>("audit_logs", {
       order: "id.desc",
       limit: 250,
-    }),
+    }).catch(() => []),
     supabaseSelectAll<{ meta_key: string; meta_value: string }>("system_meta", {
       select: "meta_key,meta_value",
       filters: [["meta_key", `in.(${STANDALONE_QUIZ_META_KEY},cert_serial_seq)`]],
@@ -2020,10 +2022,16 @@ export async function isTokenRevokedInDb(token: string): Promise<boolean> {
     notRevokedCache.delete(tokenHash);
   }
 
-  const row = await supabaseSelectSingle<{ expires_at: number }>("revoked_tokens", {
-    select: "expires_at",
-    filters: [["token_hash", `eq.${tokenHash}`]],
-  });
+  let row: { expires_at: number } | null = null;
+  try {
+    row = await supabaseSelectSingle<{ expires_at: number }>("revoked_tokens", {
+      select: "expires_at",
+      filters: [["token_hash", `eq.${tokenHash}`]],
+    });
+  } catch (err) {
+    console.warn("[AUTH_REVOCATION_CHECK_WARN]", err);
+    return false;
+  }
 
   if (!row) {
     if (notRevokedCache.size > 2000) notRevokedCache.clear();

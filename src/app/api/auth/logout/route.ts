@@ -3,7 +3,7 @@ import {
   revokeSessionTokenFromRequest,
   SESSION_COOKIE_NAME,
 } from "@/lib/server-lms-service";
-import { isSameOriginRequest } from "@/lib/server-security";
+import { isHttpsRequest, isSameOriginRequest } from "@/lib/server-security";
 
 export const dynamic = "force-dynamic";
 
@@ -19,9 +19,7 @@ export async function POST(request: Request) {
   } catch {
     // Do not block cookie clearing if DB unavailable
   }
-  const isHttps =
-    request.headers.get("x-forwarded-proto") === "https" ||
-    request.url.startsWith("https://");
+  const isHttps = isHttpsRequest(request);
 
   const response = NextResponse.json(
     { ok: true },

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
@@ -705,6 +705,54 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
       notify({
         type: "success",
         message: `Data pengisian ${sub.participantName} dihapus.`,
+      });
+    } finally {
+      setDeletingSubmissionId(null);
+    }
+  };
+
+  const handleDeleteAllActiveQuizSubmissions = async () => {
+    if (!canDeleteSubmissionData || !activeScoreQuizPackage || deletingSubmissionId !== null) {
+      return;
+    }
+    const targetSubs = assessmentSubmissions.filter(
+      (s) =>
+        !s.isExam &&
+        (s.quizPackageId === activeScoreQuizPackage.id ||
+          (!s.quizPackageId &&
+            activeScoreQuizPackage.moduleId > 0 &&
+            s.moduleId === activeScoreQuizPackage.moduleId &&
+            s.category === activeScoreQuizPackage.category))
+    );
+    if (targetSubs.length === 0) return;
+
+    const ok = await confirm({
+      title: `Hapus Seluruh Nilai & Jawaban (${targetSubs.length} Data)?`,
+      message: `Seluruh nilai dan jawaban peserta pada kuis "${activeScoreQuizPackage.title}" akan dihapus permanen dari database & Live Score.`,
+      confirmLabel: `Ya, Hapus (${targetSubs.length} Data)`,
+      variant: "danger",
+    });
+    if (!ok) return;
+
+    setDeletingSubmissionId(-1);
+    try {
+      const res = await deleteAssessmentSubmissionsBulk(targetSubs.map((s) => s.id));
+      if (!res.ok) {
+        notify({
+          type: "error",
+          title: "Gagal Menghapus Nilai",
+          message: res.error || "Terjadi kesalahan saat menghapus daftar nilai peserta.",
+          category: "Evaluasi",
+        });
+        return;
+      }
+      setInspectSubmission(null);
+      setEditingScoreRow(null);
+      notify({
+        type: "success",
+        title: "Seluruh Nilai Peserta Dihapus",
+        message: `${targetSubs.length} data nilai & jawaban pada "${activeScoreQuizPackage.title}" berhasil dihapus.`,
+        category: "Evaluasi",
       });
     } finally {
       setDeletingSubmissionId(null);
@@ -1549,16 +1597,34 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                 </button>
               </div>
 
-              {/* Search input */}
-              <div className="relative w-full sm:w-64">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  placeholder="Cari nama peserta / unit..."
-                  value={scoreSearchText}
-                  onChange={(e) => setScoreSearchText(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                />
+              {/* Search input + Bulk Clear Scores */}
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <div className="relative flex-1 sm:w-60">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    placeholder="Cari nama peserta / unit..."
+                    value={scoreSearchText}
+                    onChange={(e) => setScoreSearchText(e.target.value)}
+                    className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  />
+                </div>
+                {canDeleteSubmissionData && quizStatistics.submittedCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={deletingSubmissionId !== null}
+                    onClick={() => void handleDeleteAllActiveQuizSubmissions()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold transition disabled:opacity-50"
+                    title="Hapus seluruh daftar nilai & jawaban peserta pada kuis terpilih"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>
+                      {deletingSubmissionId === -1
+                        ? "Menghapus..."
+                        : `Hapus Semua Nilai (${quizStatistics.submittedCount})`}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
 

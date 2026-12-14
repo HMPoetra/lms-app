@@ -193,24 +193,26 @@ export const serverCache =
  * Prevents unauthenticated rate-limit bypass via arbitrary X-Forwarded-For spoofing.
  */
 export function getClientIpFromHeaders(headers: Headers): string {
-  if (process.env.NETLIFY) {
-    const nfIp = headers.get("x-nf-client-connection-ip")?.trim();
-    if (nfIp) return nfIp;
-    const cfIp = headers.get("cf-connecting-ip")?.trim();
-    if (cfIp) return cfIp;
-  }
-  if (process.env.TRUST_PROXY === "true") {
-    const forwarded = headers.get("x-forwarded-for");
-    if (forwarded) {
-      const parts = forwarded
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const rightmost = parts[parts.length - 1];
-      if (rightmost) return rightmost;
-    }
-    const realIp = headers.get("x-real-ip")?.trim();
-    if (realIp) return realIp;
+  const nfIp = headers.get("x-nf-client-connection-ip")?.trim();
+  if (nfIp) return nfIp;
+  const cfIp = headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
+  const vercelIp = headers
+    .get("x-vercel-forwarded-for")
+    ?.split(",")[0]
+    ?.trim();
+  if (vercelIp) return vercelIp;
+  const flyIp = headers.get("fly-client-ip")?.trim();
+  if (flyIp) return flyIp;
+  const realIp = headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  const forwarded = headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded
+      .split(",")
+      .map((s) => s.trim())
+      .find(Boolean);
+    if (first) return first;
   }
   return "direct-client";
 }
@@ -286,40 +288,112 @@ export async function readJsonBodyBounded(
   }
 }
 
+function normalizeHostHeaderValue(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return "";
+  return trimmed.replace(/:(80|443)$/, "");
+}
+
+export function isHttpsRequest(request: Request): boolean {
+  const forwardedProto = request.headers.get("x-forwarded-proto");
+  if (forwardedProto) {
+    const firstProto = forwardedProto.split(",")[0]?.trim().toLowerCase();
+    if (firstProto === "https") return true;
+    if (firstProto === "http") return false;
+  }
+  if (request.headers.get("x-forwarded-ssl")?.trim().toLowerCase() === "on") {
+    return true;
+  }
+  const cfVisitor = request.headers.get("cf-visitor");
+  if (cfVisitor && cfVisitor.includes('"https"')) {
+    return true;
+  }
+  const origin = request.headers.get("origin");
+  if (origin) {
+    if (origin.startsWith("https://")) return true;
+    if (origin.startsWith("http://")) return false;
+  }
+  return request.url.startsWith("https://");
+}
+
 /**
  * Verifies same-origin for mutating browser requests when Origin header is present.
- * Requests without an Origin header (e.g., server-to-server, CLI/k6 checks) pass through
- * to standard token & session verification.
+ * Tolerates reverse-proxy / CDN / serverless forwarded host headers & default :80/:443 ports.
  */
 export function isSameOriginRequest(request: Request): boolean {
   const origin = request.headers.get("origin");
   if (!origin) return true;
-  const host =
-    request.headers.get("x-forwarded-host")?.split(",")[0].trim() ||
-    request.headers.get("host")?.split(",")[0].trim();
-  if (!host) return false;
+  let originHost = "";
   try {
-    return new URL(origin).host.toLowerCase() === host.toLowerCase();
+    originHost = normalizeHostHeaderValue(new URL(origin).host);
   } catch {
     return false;
   }
+  if (!originHost) return false;
+
+  const candidates = new Set<string>();
+  const xfh = request.headers.get("x-forwarded-host");
+  if (xfh) {
+    for (const part of xfh.split(",")) {
+      const norm = normalizeHostHeaderValue(part);
+      if (norm) candidates.add(norm);
+    }
+  }
+  const hostHeader = request.headers.get("host");
+  if (hostHeader) {
+    for (const part of hostHeader.split(",")) {
+      const norm = normalizeHostHeaderValue(part);
+      if (norm) candidates.add(norm);
+    }
+  }
+  try {
+    const reqUrlHost = normalizeHostHeaderValue(new URL(request.url).host);
+    if (reqUrlHost) candidates.add(reqUrlHost);
+  } catch {
+    // ignore malformed internal URL
+  }
+  for (const envUrl of [
+    process.env.NEXT_PUBLIC_APP_URL,
+    process.env.URL,
+    process.env.DEPLOY_PRIME_URL,
+    process.env.DEPLOY_URL,
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined,
+  ]) {
+    if (!envUrl) continue;
+    try {
+      const norm = normalizeHostHeaderValue(new URL(envUrl).host);
+      if (norm) candidates.add(norm);
+    } catch {
+      const norm = normalizeHostHeaderValue(envUrl);
+      if (norm) candidates.add(norm);
+    }
+  }
+
+  if (candidates.size === 0) return false;
+  return candidates.has(originHost);
 }
 
 export function getSigningSecret(): string {
-  const envSecret = process.env.LMS_AUTH_SECRET;
-  if (envSecret && envSecret.trim().length >= 16) {
-    return envSecret.trim();
+  const envSecret = process.env.LMS_AUTH_SECRET?.trim();
+  if (envSecret && envSecret.length >= 16) {
+    return envSecret;
   }
-  if (process.env.NODE_ENV === "production") {
-    // Allow isolated benchmark/build processes if explicitly set, otherwise derive unpredictable runtime secret
-    const g = globalThis as typeof globalThis & { __megavisionEphemeralSecret?: string };
-    if (!g.__megavisionEphemeralSecret) {
-      g.__megavisionEphemeralSecret = crypto.randomBytes(32).toString("hex");
-      console.warn(
-        "[SECURITY] LMS_AUTH_SECRET is not configured in production; generated ephemeral process key."
-      );
-    }
-    return g.__megavisionEphemeralSecret;
+  const supaSecret = (
+    process.env.SUPABASE_SECRET_KEY ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    ""
+  ).trim();
+  if (supaSecret.length >= 16) {
+    return `megavision-lms-hmac-v1:${supaSecret}`;
+  }
+  const supaUrl = (
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    ""
+  ).trim();
+  if (supaUrl) {
+    return `megavision-lms-fallback-v1:${supaUrl}`;
   }
   return "megavision-lms-dev-hmac-secret-local-only";
 }

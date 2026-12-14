@@ -67,6 +67,7 @@ import { dispatchNavigationStart } from "@/components/LoadingIndicators";
 import { MaterialFileDropzone } from "@/components/MaterialFileDropzone";
 import { QuizAttemptLimitField } from "@/components/QuizAttemptLimitField";
 import { ModalPortal } from "@/components/ui/ModalPortal";
+import { DuplicateQuizModal } from "@/components/DuplicateQuizModal";
 
 const InAppResourceModal = dynamic(
   () =>
@@ -126,6 +127,7 @@ export default function QuizDetailPage() {
     recordAssessmentSubmission,
     updateAssessmentSubmissionScore,
     deleteAssessmentSubmission,
+    deleteAssessmentSubmissionsBulk,
     getPlacementName,
     getCompanyName,
   } = useLMS();
@@ -141,6 +143,8 @@ export default function QuizDetailPage() {
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("all");
   const [copiedSameLink, setCopiedSameLink] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [duplicateModalOpen, setDuplicateModalOpen] = useState(false);
+  const canDeleteParticipantScores = can("grade_manual") || can("manage_quiz");
   const [inspectedSubmission, setInspectedSubmission] =
     useState<AssessmentSubmissionRecord | null>(null);
   const [previewTaskResource, setPreviewTaskResource] = useState<{
@@ -1547,6 +1551,17 @@ export default function QuizDetailPage() {
                 <Radio className="w-3 h-3" />
                 <span>Mulai Live Score</span>
               </Link>
+              {can("manage_quiz") && (
+                <button
+                  type="button"
+                  onClick={() => setDuplicateModalOpen(true)}
+                  className="px-2.5 py-0.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold inline-flex items-center gap-1 transition shadow-2xs"
+                  title="Duplikat seluruh soal kuis ini untuk sesi, program, atau modul berbeda tanpa mengetik ulang"
+                >
+                  <Copy className="w-3 h-3" />
+                  <span>Duplikat Kuis</span>
+                </button>
+              )}
             </div>
 
             <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 flex items-start sm:items-center gap-2.5 leading-snug">
@@ -1684,7 +1699,12 @@ export default function QuizDetailPage() {
                 onInspect={setInspectedSubmission}
                 onEditScore={updateAssessmentSubmissionScore}
                 onCreateManualScore={handleCreateManualScoreFromTable}
-                onDeleteSubmission={deleteAssessmentSubmission}
+                onDeleteSubmission={
+                  canDeleteParticipantScores ? deleteAssessmentSubmission : undefined
+                }
+                onDeleteSubmissionsBulk={
+                  canDeleteParticipantScores ? deleteAssessmentSubmissionsBulk : undefined
+                }
                 detailSoalHref={detailSoalHref}
               />
             </div>
@@ -1751,7 +1771,12 @@ export default function QuizDetailPage() {
                   ? undefined
                   : handleCreateManualScoreFromTable
               }
-              onDeleteSubmission={deleteAssessmentSubmission}
+              onDeleteSubmission={
+                canDeleteParticipantScores ? deleteAssessmentSubmission : undefined
+              }
+              onDeleteSubmissionsBulk={
+                canDeleteParticipantScores ? deleteAssessmentSubmissionsBulk : undefined
+              }
               detailSoalHref={detailSoalHref}
             />
           )}
@@ -3481,6 +3506,13 @@ export default function QuizDetailPage() {
         <QuizShareModal
           pkg={activeQuizPackage}
           onClose={() => setShareModalOpen(false)}
+        />
+      )}
+
+      {duplicateModalOpen && (
+        <DuplicateQuizModal
+          sourcePackage={activeQuizPackage}
+          onClose={() => setDuplicateModalOpen(false)}
         />
       )}
     </div>

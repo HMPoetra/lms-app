@@ -21,6 +21,7 @@ next-env.d.ts
 
 # Uploaded runtime files
 /data/uploads/
+/Report/
 
 # Debug & OS files
 npm-debug.log*

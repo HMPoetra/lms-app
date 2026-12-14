@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, {
   createContext,
@@ -812,8 +812,23 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const runSessionHydration = useCallback(async (isActive: () => boolean) => {
-    const retryDelaysMs = [0, 600, 1500];
+    const retryDelaysMs = [0, 700];
     let lastTransientFailure = false;
+
+    const fetchWithTimeout = async (url: string, timeoutMs: number) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(url, {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
 
     for (let attempt = 0; attempt < retryDelaysMs.length; attempt += 1) {
       if (retryDelaysMs[attempt] > 0) {
@@ -822,11 +837,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!isActive()) return;
 
       try {
-        const stateRes = await fetch("/api/lms/state", {
-          method: "GET",
-          credentials: "same-origin",
-          cache: "no-store",
-        });
+        const stateRes = await fetchWithTimeout("/api/lms/state", 14_000);
         if (!isActive()) return;
 
         if (stateRes.status === 401) {
@@ -870,11 +881,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Fallback check against /api/auth/me so valid sessions are not misclassified as signed out when state loading fails
     if (lastTransientFailure) {
       try {
-        const meRes = await fetch("/api/auth/me", {
-          method: "GET",
-          credentials: "same-origin",
-          cache: "no-store",
-        });
+        const meRes = await fetchWithTimeout("/api/auth/me", 8_000);
         if (!isActive()) return;
         if (meRes.status === 401) {
           setSessionCheckError(null);
@@ -1180,10 +1187,14 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       password?: string,
       rememberMe?: boolean
     ): Promise<ActionResult> => {
+      const verifyCtrl = new AbortController();
+      const verifyTimer = setTimeout(() => verifyCtrl.abort(), 15_000);
       try {
         const res = await fetch("/api/auth/verify", {
           method: "POST",
           credentials: "same-origin",
+          cache: "no-store",
+          signal: verifyCtrl.signal,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...(role ? { role } : {}),
@@ -1192,6 +1203,8 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             rememberMe: Boolean(rememberMe),
           }),
         });
+        clearTimeout(verifyTimer);
+
         const contentType = res.headers.get("content-type") || "";
         const json = contentType.includes("application/json")
           ? ((await res.json().catch(() => ({}))) as {
@@ -1206,11 +1219,35 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ok: false,
               error:
                 json.error ||
-                `Server error HTTP ${res.status}. Gagal menghubungi layanan autentikasi.`,
+                `Server error HTTP ${res.status}. Pastikan Environment Variables Supabase sudah dikonfigurasi pada server deploy.`,
             };
           }
           return { ok: false, error: json.error || "Email atau kata sandi salah." };
         }
+
+        // Fast cookie roundtrip confirmation (< 50ms) so rejected cookies never cause an infinite /login redirect loop
+        const meCtrl = new AbortController();
+        const meTimer = setTimeout(() => meCtrl.abort(), 8_000);
+        try {
+          const meRes = await fetch("/api/auth/me", {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: meCtrl.signal,
+          });
+          if (meRes.status === 401) {
+            return {
+              ok: false,
+              error:
+                "Sesi login berhasil dibuat tetapi cookie ditolak oleh browser atau proxy domain. Pastikan membuka URL utama secara langsung (bukan iframe) dan periksa pengaturan HTTPS/Cookie browser.",
+            };
+          }
+        } catch {
+          // Non-fatal if /api/auth/me timed out; proceed with navigation hydration
+        } finally {
+          clearTimeout(meTimer);
+        }
+
         clearLMSStoreFromStorage();
         hydrationSeqRef.current += 1;
         setSessionCheckError(null);
@@ -1218,10 +1255,20 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCurrentUser(json.user);
         setIsAuthenticated(true);
         setIsStoreHydrated(true);
-        await refreshStateFromServer();
+        // Kick off state snapshot sync in background without blocking post-login redirect
+        void refreshStateFromServer({ silent: true });
         return { ok: true, data: json.user };
-      } catch {
-        return { ok: false, error: "Server autentikasi tidak dapat dijangkau." };
+      } catch (err) {
+        clearTimeout(verifyTimer);
+        const isAbort =
+          err instanceof Error &&
+          (err.name === "AbortError" || err.message.toLowerCase().includes("abort"));
+        return {
+          ok: false,
+          error: isAbort
+            ? "Waktu koneksi ke server habis (timeout). Silakan coba tekan Masuk sekali lagi."
+            : "Server autentikasi tidak dapat dijangkau.",
+        };
       }
     },
     [refreshStateFromServer]

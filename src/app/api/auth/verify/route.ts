@@ -5,6 +5,7 @@ import {
 } from "@/lib/server-lms-service";
 import {
   getClientIpFromHeaders,
+  isHttpsRequest,
   isSameOriginRequest,
   rateLimiter,
   readJsonBodyBounded,
@@ -87,12 +88,16 @@ export async function POST(request: Request) {
     );
   }
 
+  const rememberMe = Boolean(body.rememberMe);
+  const ttlSeconds = rememberMe ? 7 * 24 * 3600 : 8 * 3600;
+
   let authRes: Awaited<ReturnType<typeof authenticateUserCredentialsOnServer>>;
   try {
     authRes = await authenticateUserCredentialsOnServer({
       email: validated.data.email,
       password: validated.data.password,
       requestedRole: validated.data.role,
+      ttlSeconds,
     });
   } catch (err) {
     console.error("[AUTH_VERIFY_DB_ERROR]", err);
@@ -100,7 +105,7 @@ export async function POST(request: Request) {
       {
         ok: false,
         error:
-          "Database autentikasi Supabase belum siap atau gagal diakses. Periksa konfigurasi .env.local & hak akses database.",
+          "Database autentikasi Supabase belum siap atau gagal diakses. Pastikan Environment Variables NEXT_PUBLIC_SUPABASE_URL & SUPABASE_SECRET_KEY sudah terpasang di pengaturan hosting.",
       },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
@@ -120,11 +125,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const rememberMe = Boolean(body.rememberMe);
-  const ttlSeconds = rememberMe ? 7 * 24 * 3600 : 8 * 3600;
-  const isHttps =
-    request.headers.get("x-forwarded-proto") === "https" ||
-    request.url.startsWith("https://");
+  const isHttps = isHttpsRequest(request);
 
   const response = NextResponse.json(
     {

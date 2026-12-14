@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import {
   AlertTriangle,
@@ -1452,6 +1452,9 @@ export interface QuizParticipantScoreTableProps {
     scoreBefore?: number;
   }) => void;
   onDeleteSubmission?: (id: number) => void;
+  onDeleteSubmissionsBulk?: (
+    ids: number[]
+  ) => Promise<{ ok: boolean; error?: string; data?: { deletedCount: number } }>;
   detailSoalHref?: string;
 }
 
@@ -1467,6 +1470,7 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
   onEditScore,
   onCreateManualScore,
   onDeleteSubmission,
+  onDeleteSubmissionsBulk,
   detailSoalHref,
 }) => {
   const { confirm, notify } = useFeedback();
@@ -1477,6 +1481,11 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
   >("all");
   const [search, setSearch] = useState("");
   const [expandedRosterKey, setExpandedRosterKey] = useState<string | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
+  const [inlineAlert, setInlineAlert] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   const [editingTarget, setEditingTarget] = useState<{
     submission?: AssessmentSubmissionRecord;
@@ -1639,6 +1648,60 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
     setEditingTarget(null);
   };
 
+  const canDeleteAny = Boolean(onDeleteSubmissionsBulk || onDeleteSubmission);
+
+  const executeDeleteSubmissionIds = async (params: {
+    ids: number[];
+    confirmTitle: string;
+    confirmMessage: string;
+    successMessage: string;
+  }) => {
+    const uniqueIds = Array.from(new Set(params.ids.filter((id) => id > 0)));
+    if (uniqueIds.length === 0 || deletingBusy) return;
+
+    const ok = await confirm({
+      title: params.confirmTitle,
+      message: params.confirmMessage,
+      confirmLabel:
+        uniqueIds.length > 1 ? `Ya, Hapus (${uniqueIds.length} Data)` : "Ya, Hapus Nilai",
+      cancelLabel: "Batal",
+      variant: "danger",
+    });
+    if (!ok) return;
+
+    setDeletingBusy(true);
+    setInlineAlert(null);
+    try {
+      if (onDeleteSubmissionsBulk) {
+        const res = await onDeleteSubmissionsBulk(uniqueIds);
+        if (!res.ok) {
+          const errText =
+            res.error || "Gagal menghapus data nilai & jawaban peserta dari server.";
+          setInlineAlert({ type: "error", text: errText });
+          notify({
+            type: "error",
+            title: "Gagal Menghapus Data Nilai",
+            message: errText,
+            category: "Evaluasi",
+          });
+          return;
+        }
+      } else if (onDeleteSubmission) {
+        uniqueIds.forEach((id) => onDeleteSubmission(id));
+      }
+
+      setInlineAlert({ type: "success", text: params.successMessage });
+      notify({
+        type: "success",
+        title: "Data Nilai & Jawaban Dihapus",
+        message: params.successMessage,
+        category: "Evaluasi",
+      });
+    } finally {
+      setDeletingBusy(false);
+    }
+  };
+
   return (
     <div className="bg-white rounded-2xl p-4 sm:p-6 border border-slate-200/90 shadow-sm space-y-4">
       {/* Header + Detail Soal Navigation */}
@@ -1661,16 +1724,68 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
           </p>
         </div>
 
-        {detailSoalHref && (
-          <Link
-            href={detailSoalHref}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition shrink-0"
-          >
-            <BarChart3 className="w-4 h-4" />
-            <span>Laporan Detail Quiz</span>
-          </Link>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {canDeleteAny && allPackageAttempts.length > 0 && (
+            <button
+              type="button"
+              disabled={deletingBusy}
+              onClick={() =>
+                void executeDeleteSubmissionIds({
+                  ids: allPackageAttempts.map((s) => s.id),
+                  confirmTitle: `Hapus Seluruh Nilai & Jawaban (${allPackageAttempts.length} Data)?`,
+                  confirmMessage: `Seluruh nilai dan lembar jawaban peserta pada "${quizPackage.title}" akan dihapus permanen dari database & Live Score. Tindakan ini tidak dapat dibatalkan.`,
+                  successMessage: `Berhasil menghapus ${allPackageAttempts.length} data nilai & jawaban peserta pada "${quizPackage.title}".`,
+                })
+              }
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold transition disabled:opacity-50"
+              title="Hapus seluruh daftar nilai dan jawaban peserta pada kuis ini"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>
+                {deletingBusy
+                  ? "Menghapus..."
+                  : `Hapus Semua Nilai (${allPackageAttempts.length})`}
+              </span>
+            </button>
+          )}
+          {detailSoalHref && (
+            <Link
+              href={detailSoalHref}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition shrink-0"
+            >
+              <BarChart3 className="w-4 h-4" />
+              <span>Laporan Detail Quiz</span>
+            </Link>
+          )}
+        </div>
       </div>
+
+      {inlineAlert && (
+        <div
+          role="alert"
+          className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+            inlineAlert.type === "success"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-rose-50 border-rose-200 text-rose-800"
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {inlineAlert.type === "success" ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            )}
+            <span>{inlineAlert.text}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setInlineAlert(null)}
+            className="text-[11px] font-bold underline opacity-75 hover:opacity-100"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
@@ -2010,6 +2125,31 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
                                   <span>{sub ? "Nilai" : "Input"}</span>
                                 </button>
                               )}
+                              {sub && canDeleteAny && (
+                                <button
+                                  type="button"
+                                  disabled={deletingBusy}
+                                  onClick={() =>
+                                    void executeDeleteSubmissionIds({
+                                      ids:
+                                        row.allSubmissions.length > 0
+                                          ? row.allSubmissions.map((s) => s.id)
+                                          : [sub.id],
+                                      confirmTitle: `Hapus Nilai & Jawaban ${row.participantName}?`,
+                                      confirmMessage:
+                                        row.allSubmissions.length > 1
+                                          ? `Seluruh ${row.allSubmissions.length} riwayat pengisian milik ${row.participantName} (nilai terakhir ${sub.score}) akan dihapus permanen.`
+                                          : `Data nilai (${sub.score}) dan lembar jawaban milik ${row.participantName} (${sub.submittedAt}) akan dihapus permanen.`,
+                                      successMessage: `Nilai & jawaban milik ${row.participantName} berhasil dihapus.`,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold transition disabled:opacity-50"
+                                  title="Hapus nilai dan jawaban peserta ini"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Hapus</span>
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -2021,27 +2161,49 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
                               </div>
                               <div className="flex flex-wrap gap-2">
                                 {row.allSubmissions.map((att, aIdx) => (
-                                  <button
+                                  <div
                                     key={att.id}
-                                    type="button"
-                                    onClick={() => onInspect(att)}
-                                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 text-xs transition shadow-2xs"
+                                    className="inline-flex items-center rounded-lg bg-white border border-slate-200 text-xs shadow-2xs overflow-hidden"
                                   >
-                                    <span className="font-mono font-bold text-slate-600">
-                                      #{att.attemptNumber || row.allSubmissions.length - aIdx}
-                                    </span>
-                                    <span
-                                      className={`font-black ${
-                                        att.score >= kkm ? "text-emerald-700" : "text-rose-700"
-                                      }`}
+                                    <button
+                                      type="button"
+                                      onClick={() => onInspect(att)}
+                                      className="inline-flex items-center gap-2 px-3 py-1.5 hover:bg-blue-50 transition"
                                     >
-                                      Nilai {att.score}
-                                    </span>
-                                    <span className="text-[10px] text-slate-500">
-                                      ({att.submittedAt})
-                                    </span>
-                                    <Eye className="w-3 h-3 text-blue-600" />
-                                  </button>
+                                      <span className="font-mono font-bold text-slate-600">
+                                        #{att.attemptNumber || row.allSubmissions.length - aIdx}
+                                      </span>
+                                      <span
+                                        className={`font-black ${
+                                          att.score >= kkm ? "text-emerald-700" : "text-rose-700"
+                                        }`}
+                                      >
+                                        Nilai {att.score}
+                                      </span>
+                                      <span className="text-[10px] text-slate-500">
+                                        ({att.submittedAt})
+                                      </span>
+                                      <Eye className="w-3 h-3 text-blue-600" />
+                                    </button>
+                                    {canDeleteAny && (
+                                      <button
+                                        type="button"
+                                        disabled={deletingBusy}
+                                        onClick={() =>
+                                          void executeDeleteSubmissionIds({
+                                            ids: [att.id],
+                                            confirmTitle: `Hapus Percobaan #${att.attemptNumber || row.allSubmissions.length - aIdx} (${row.participantName})?`,
+                                            confirmMessage: `Riwayat skor ${att.score} pada ${att.submittedAt} akan dihapus permanen.`,
+                                            successMessage: `Percobaan milik ${row.participantName} (skor ${att.score}) berhasil dihapus.`,
+                                          })
+                                        }
+                                        className="px-2 py-1.5 border-l border-slate-200 text-rose-600 hover:bg-rose-50 transition"
+                                        title="Hapus percobaan ini"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    )}
+                                  </div>
                                 ))}
                               </div>
                             </td>
@@ -2157,29 +2319,23 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
                               <SquarePen className="w-3 h-3" />
                             </button>
                           )}
-                          {onDeleteSubmission && (
+                          {canDeleteAny && (
                             <button
                               type="button"
-                              onClick={async () => {
-                                const ok = await confirm({
-                                  title: `Hapus Riwayat ${sub.participantName}?`,
-                                  message: `Skor ${sub.score} (${sub.submittedAt}) akan dihapus permanen dari riwayat pengisian.`,
-                                  confirmLabel: "Ya, Hapus",
-                                  variant: "danger",
-                                });
-                                if (!ok) return;
-                                onDeleteSubmission(sub.id);
-                                notify({
-                                  type: "success",
-                                  title: "Riwayat Dihapus",
-                                  message: `Data pengisian ${sub.participantName} dihapus.`,
-                                  category: "Evaluasi",
-                                });
-                              }}
-                              className="p-1.5 rounded-lg border border-slate-200 bg-rose-50 hover:bg-rose-100 text-rose-600"
+                              disabled={deletingBusy}
+                              onClick={() =>
+                                void executeDeleteSubmissionIds({
+                                  ids: [sub.id],
+                                  confirmTitle: `Hapus Riwayat ${sub.participantName}?`,
+                                  confirmMessage: `Skor ${sub.score} (${sub.submittedAt}) beserta lembar jawabannya akan dihapus permanen.`,
+                                  successMessage: `Data pengisian ${sub.participantName} berhasil dihapus.`,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold disabled:opacity-50"
                               title="Hapus Riwayat Ini"
                             >
                               <Trash2 className="w-3 h-3" />
+                              <span>Hapus</span>
                             </button>
                           )}
                         </div>

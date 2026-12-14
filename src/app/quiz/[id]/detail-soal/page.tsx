@@ -58,12 +58,13 @@ function formatDurationShort(sec?: number | null): string {
 export default function QuizDetailReportPage() {
   const params = useParams();
   const router = useRouter();
-  const { notify } = useFeedback();
+  const { notify, confirm } = useFeedback();
   const rawIdParam = Array.isArray(params?.id) ? params.id[0] : params?.id;
   const quizIdParam = rawIdParam ? decodeURIComponent(String(rawIdParam)) : "";
 
   const {
     currentUser,
+    can,
     modules,
     enrollments,
     quizPackages,
@@ -73,6 +74,7 @@ export default function QuizDetailReportPage() {
     crosswordClues,
     sopGames,
     assessmentSubmissions,
+    deleteAssessmentSubmissionsBulk,
     getCompanyName,
     getPlacementName,
   } = useLMS();
@@ -105,6 +107,8 @@ export default function QuizDetailReportPage() {
     url: string;
     title?: string;
   } | null>(null);
+  const [deletingReportBusy, setDeletingReportBusy] = useState(false);
+  const canDeleteReportSubs = can("grade_manual") || can("manage_quiz");
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -1130,6 +1134,53 @@ export default function QuizDetailReportPage() {
                 <option value="duration">Urut Durasi Tercepat</option>
                 <option value="name">Urut Nama (A–Z)</option>
               </select>
+
+              {canDeleteReportSubs && allPkgSubmissions.length > 0 && (
+                <button
+                  type="button"
+                  disabled={deletingReportBusy}
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: `Hapus Seluruh Nilai & Jawaban (${allPkgSubmissions.length} Data)?`,
+                      message: `Seluruh daftar nilai dan lembar jawaban peserta pada "${activeQuizPackage.title}" akan dihapus permanen.`,
+                      confirmLabel: `Ya, Hapus (${allPkgSubmissions.length})`,
+                      variant: "danger",
+                    });
+                    if (!ok) return;
+                    setDeletingReportBusy(true);
+                    try {
+                      const res = await deleteAssessmentSubmissionsBulk(
+                        allPkgSubmissions.map((s) => s.id)
+                      );
+                      if (!res.ok) {
+                        notify({
+                          type: "error",
+                          title: "Gagal Menghapus Nilai",
+                          message: res.error || "Gagal menghapus data nilai peserta.",
+                          category: "Evaluasi",
+                        });
+                        return;
+                      }
+                      setInspectedSubmission(null);
+                      notify({
+                        type: "success",
+                        title: "Daftar Nilai Dihapus",
+                        message: `${allPkgSubmissions.length} data nilai & jawaban peserta berhasil dihapus.`,
+                        category: "Evaluasi",
+                      });
+                    } finally {
+                      setDeletingReportBusy(false);
+                    }
+                  }}
+                  className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold transition disabled:opacity-50"
+                >
+                  <span>
+                    {deletingReportBusy
+                      ? "Menghapus..."
+                      : `Hapus Semua Nilai (${allPkgSubmissions.length})`}
+                  </span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1268,14 +1319,62 @@ export default function QuizDetailReportPage() {
                         </td>
                         <td className="py-3 px-3.5 text-right whitespace-nowrap">
                           {row.submission ? (
-                            <button
-                              type="button"
-                              onClick={() => setInspectedSubmission(row.submission!)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>Lihat Jawaban</span>
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setInspectedSubmission(row.submission!)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>Lihat Jawaban</span>
+                              </button>
+                              {canDeleteReportSubs && (
+                                <button
+                                  type="button"
+                                  disabled={deletingReportBusy}
+                                  onClick={async () => {
+                                    const sub = row.submission!;
+                                    const ok = await confirm({
+                                      title: `Hapus Nilai & Jawaban ${row.participantName}?`,
+                                      message: `Data nilai (${sub.score}) dan jawaban milik ${row.participantName} akan dihapus permanen.`,
+                                      confirmLabel: "Ya, Hapus",
+                                      variant: "danger",
+                                    });
+                                    if (!ok) return;
+                                    setDeletingReportBusy(true);
+                                    try {
+                                      const res = await deleteAssessmentSubmissionsBulk([
+                                        sub.id,
+                                      ]);
+                                      if (!res.ok) {
+                                        notify({
+                                          type: "error",
+                                          title: "Gagal Menghapus Nilai",
+                                          message:
+                                            res.error || "Gagal menghapus data peserta.",
+                                          category: "Evaluasi",
+                                        });
+                                        return;
+                                      }
+                                      if (inspectedSubmission?.id === sub.id) {
+                                        setInspectedSubmission(null);
+                                      }
+                                      notify({
+                                        type: "success",
+                                        title: "Data Nilai Dihapus",
+                                        message: `Nilai & jawaban ${row.participantName} berhasil dihapus.`,
+                                        category: "Evaluasi",
+                                      });
+                                    } finally {
+                                      setDeletingReportBusy(false);
+                                    }
+                                  }}
+                                  className="no-print inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold disabled:opacity-50"
+                                >
+                                  <span>Hapus</span>
+                                </button>
+                              )}
+                            </div>
                           ) : (
                             <span className="text-[11px] text-slate-400">-</span>
                           )}

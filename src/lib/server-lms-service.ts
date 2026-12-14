@@ -111,6 +111,7 @@ export async function authenticateUserCredentialsOnServer(params: {
   email: string;
   password: string;
   requestedRole?: string;
+  ttlSeconds?: number;
 }): Promise<{
   ok: boolean;
   status: number;
@@ -147,15 +148,19 @@ export async function authenticateUserCredentialsOnServer(params: {
 
   const { passwordHash: _ignored, ...safeUser } = dbUser;
   void _ignored;
-  const token = signSessionToken({
-    sub: safeUser.id,
-    role: safeUser.role,
-    email: safeUser.email,
-  });
+  const token = signSessionToken(
+    {
+      sub: safeUser.id,
+      role: safeUser.role,
+      email: safeUser.email,
+    },
+    params.ttlSeconds && params.ttlSeconds > 0 ? params.ttlSeconds : 8 * 3600
+  );
 
-  try {
-    const nowStr = formatDateTimeNow();
-    await appendSingleAuditEntryInDb({
+  // Fire-and-forget bounded audit write so slow audit table I/O never delays login response on serverless cold starts
+  const nowStr = formatDateTimeNow();
+  await Promise.race([
+    appendSingleAuditEntryInDb({
       id: 0,
       userId: safeUser.id,
       userName: safeUser.fullName,
@@ -170,10 +175,9 @@ export async function authenticateUserCredentialsOnServer(params: {
         timestamp: nowStr,
       }),
       createdAt: nowStr,
-    });
-  } catch {
-    // Do not block auth if login audit logging encountered contention
-  }
+    }).catch(() => undefined),
+    new Promise<void>((resolve) => setTimeout(resolve, 1200)),
+  ]);
 
   return { ok: true, status: 200, user: safeUser, token };
 }

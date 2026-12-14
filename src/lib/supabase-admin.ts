@@ -31,22 +31,44 @@ export class SupabaseRequestError extends Error {
 }
 
 export function getSupabaseConfig(): SupabaseConfig {
-  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim().replace(/\/+$/, "");
-  const secretKey = (process.env.SUPABASE_SECRET_KEY || "").trim();
-  const publishableKey = (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "").trim() || undefined;
+  const url = (
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  const secretKey = (
+    process.env.SUPABASE_SECRET_KEY ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    ""
+  ).trim();
+  const publishableKey =
+    (
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      ""
+    ).trim() || undefined;
 
   if (!url) {
     throw new Error(
-      "Konfigurasi NEXT_PUBLIC_SUPABASE_URL tidak ditemukan di environment (.env.local)."
+      "Konfigurasi NEXT_PUBLIC_SUPABASE_URL tidak ditemukan di Environment Variables."
     );
   }
   if (!secretKey) {
     throw new Error(
-      "Konfigurasi SUPABASE_SECRET_KEY tidak ditemukan di environment (.env.local)."
+      "Konfigurasi SUPABASE_SECRET_KEY (atau SUPABASE_SERVICE_ROLE_KEY) tidak ditemukan di Environment Variables."
     );
   }
 
   return { url, secretKey, publishableKey };
+}
+
+function createFetchTimeoutSignal(timeoutMs = 15_000): AbortSignal | undefined {
+  if (typeof AbortSignal !== "undefined" && "timeout" in AbortSignal) {
+    return AbortSignal.timeout(timeoutMs);
+  }
+  return undefined;
 }
 
 function buildAuthHeaders(
@@ -184,6 +206,7 @@ export async function supabaseSelectAll<T = Record<string, unknown>>(
         Range: `${offset}-${offset + pageSize - 1}`,
       }),
       cache: "no-store",
+      signal: createFetchTimeoutSignal(15_000),
     });
 
     if (!res.ok) {
@@ -221,6 +244,7 @@ export async function supabaseSelectLimited<T = Record<string, unknown>>(
     method: "GET",
     headers: buildAuthHeaders(secretKey),
     cache: "no-store",
+    signal: createFetchTimeoutSignal(12_000),
   });
 
   if (!res.ok) {

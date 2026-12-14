@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
@@ -10,6 +10,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
+  Copy,
   ExternalLink,
   Gamepad2,
   GraduationCap,
@@ -26,6 +27,7 @@ import {
 import { useFeedback } from "@/context/FeedbackContext";
 import {
   computeTieredProgramStats,
+  ModuleQuizPackage,
   QuizCategory,
   TieredProgramSession,
   TieredSchoolProgram,
@@ -34,6 +36,7 @@ import {
   useLMS,
 } from "@/context/LMSContext";
 import { ModalPortal } from "@/components/ui/ModalPortal";
+import { DuplicateQuizModal } from "@/components/DuplicateQuizModal";
 
 interface TieredSchoolProgramsSectionProps {
   canManage: boolean;
@@ -144,6 +147,8 @@ export const TieredSchoolProgramsSection: React.FC<
   const [quizPickerFilter, setQuizPickerFilter] = useState<"ALL" | QuizCategory>(
     "ALL"
   );
+  const [duplicateQuizSource, setDuplicateQuizSource] =
+    useState<ModuleQuizPackage | null>(null);
 
   // Inline custom Case Study draft inside Session Modal
   const [csDraftTitle, setCsDraftTitle] = useState("");
@@ -1062,10 +1067,9 @@ export const TieredSchoolProgramsSection: React.FC<
                             ) : (
                               <div className="space-y-2">
                                 {sesPackages.map((pkg) => (
-                                  <Link
+                                  <div
                                     key={pkg.id}
-                                    href={`/quiz/${pkg.id}`}
-                                    className="block p-2.5 rounded-xl bg-slate-50/80 hover:bg-purple-50/60 border border-slate-200/80 hover:border-purple-200 transition group"
+                                    className="p-2.5 rounded-xl bg-slate-50/80 hover:bg-purple-50/60 border border-slate-200/80 hover:border-purple-200 transition group space-y-1.5"
                                   >
                                     <div className="flex items-center justify-between gap-2">
                                       <span
@@ -1075,15 +1079,36 @@ export const TieredSchoolProgramsSection: React.FC<
                                       >
                                         {pkg.category}
                                       </span>
-                                      <ExternalLink className="w-3 h-3 text-slate-400 group-hover:text-purple-600" />
+                                      <div className="inline-flex items-center gap-1">
+                                        {canManage && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setDuplicateQuizSource(pkg)}
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-[10px] font-bold text-indigo-700 transition"
+                                            title="Duplikat kuis ini untuk dipakai pada sesi atau program berbeda"
+                                          >
+                                            <Copy className="w-2.5 h-2.5" />
+                                            <span>Duplikat</span>
+                                          </button>
+                                        )}
+                                        <Link
+                                          href={`/quiz/${pkg.id}`}
+                                          className="p-1 rounded-md text-slate-400 hover:text-purple-600"
+                                          title="Buka Kelola Quiz"
+                                        >
+                                          <ExternalLink className="w-3 h-3" />
+                                        </Link>
+                                      </div>
                                     </div>
-                                    <div className="font-semibold text-slate-900 mt-1 line-clamp-2">
-                                      {pkg.title}
-                                    </div>
-                                    <div className="text-[10px] text-slate-500 mt-0.5">
-                                      KKM {pkg.passingGrade} â€¢ {pkg.estimatedMinutes} menit
-                                    </div>
-                                  </Link>
+                                    <Link href={`/quiz/${pkg.id}`} className="block">
+                                      <div className="font-semibold text-slate-900 line-clamp-2 group-hover:text-purple-800">
+                                        {pkg.title}
+                                      </div>
+                                      <div className="text-[10px] text-slate-500 mt-0.5">
+                                        KKM {pkg.passingGrade}% • {pkg.estimatedMinutes} menit
+                                      </div>
+                                    </Link>
+                                  </div>
                                 ))}
                               </div>
                             )}
@@ -1805,6 +1830,14 @@ export const TieredSchoolProgramsSection: React.FC<
             </form>
           </div>
         </ModalPortal>
+      )}
+
+      {duplicateQuizSource && (
+        <DuplicateQuizModal
+          sourcePackage={duplicateQuizSource}
+          navigateAfterDuplicate={false}
+          onClose={() => setDuplicateQuizSource(null)}
+        />
       )}
     </div>
   );

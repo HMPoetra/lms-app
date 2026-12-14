@@ -12,7 +12,6 @@ import {
 } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useFeedback } from "@/context/FeedbackContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
@@ -58,8 +57,7 @@ const ROLE_LABELS: Record<UserRole, { id: string; en: string }> = {
 };
 
 export default function LoginPage() {
-  const router = useRouter();
-  const { loginWithRole } = useLMS();
+  const { loginWithRole, isAuthenticated, isStoreHydrated, currentUser } = useLMS();
   const { notify } = useFeedback();
   const { tr } = useLanguage();
 
@@ -74,6 +72,20 @@ export default function LoginPage() {
   useEffect(() => {
     setCurrentYear(new Date().getFullYear());
   }, []);
+
+  // If user already holds an active verified session, automatically forward away from /login
+  useEffect(() => {
+    if (!isStoreHydrated || !isAuthenticated || currentUser.id === "guest" || loading) {
+      return;
+    }
+    const nextParam =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("next")
+        : null;
+    const targetRoute = resolveSafePostLoginRoute(nextParam, currentUser.role);
+    dispatchNavigationStart(targetRoute);
+    window.location.replace(targetRoute);
+  }, [isStoreHydrated, isAuthenticated, currentUser.id, currentUser.role, loading]);
 
   const executeLogin = async (targetEmail: string, checkPassword?: string) => {
     setErrorMsg("");
@@ -128,9 +140,15 @@ export default function LoginPage() {
           : null;
       const targetRoute = resolveSafePostLoginRoute(nextParam, resolvedRole);
       dispatchNavigationStart(targetRoute);
-      setTimeout(() => {
-        router.push(targetRoute);
-      }, 180);
+
+      // Use clean full-document navigation so browser sends the new HttpOnly cookie directly
+      // without hitting any stale Next.js App Router unauthenticated RSC redirect cache on CDN/Edge.
+      if (typeof window !== "undefined") {
+        window.location.replace(targetRoute);
+        setTimeout(() => {
+          setLoading(false);
+        }, 6000);
+      }
     } catch {
       setErrorMsg(
         tr(
