@@ -217,6 +217,24 @@ export function getClientIpFromHeaders(headers: Headers): string {
   return "direct-client";
 }
 
+function stripPrototypePollutionKeys(value: unknown, depth = 0): unknown {
+  if (depth > 16 || value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => stripPrototypePollutionKeys(item, depth + 1));
+  }
+  const src = value as Record<string, unknown>;
+  const safeObj: Record<string, unknown> = {};
+  for (const key of Object.keys(src)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") {
+      continue;
+    }
+    safeObj[key] = stripPrototypePollutionKeys(src[key], depth + 1);
+  }
+  return safeObj;
+}
+
 export async function readJsonBodyBounded(
   request: Request,
   maxBytes: number
@@ -282,7 +300,7 @@ export async function readJsonBodyBounded(
         error: "Body request harus berupa objek JSON yang valid.",
       };
     }
-    return { ok: true, data: parsed as Record<string, unknown> };
+    return { ok: true, data: stripPrototypePollutionKeys(parsed) as Record<string, unknown> };
   } catch {
     return { ok: false, status: 400, error: "Format payload JSON tidak valid." };
   }
@@ -490,6 +508,58 @@ export function verifySessionToken(token: string): SignedSessionPayload | null {
       return null;
     }
     return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export interface SealedServerEnvelope {
+  alg: "ECDH-P256+AES-256-GCM";
+  spk: string;
+  iv: string;
+  ct: string;
+}
+
+const SEAL_CONTEXT_LABEL = Buffer.from("mv-lms-aes-256-gcm-v1", "utf8");
+
+/**
+ * Encrypts a JSON-serializable payload with per-request ECDH-P256 + AES-256-GCM
+ * bound to the caller's ephemeral WebCrypto P-256 public key.
+ */
+export function sealPayloadWithClientPubKey(
+  payload: unknown,
+  clientPublicKeyB64: string | null | undefined
+): SealedServerEnvelope | null {
+  const cleanPk = (clientPublicKeyB64 || "").trim();
+  if (!cleanPk) return null;
+
+  try {
+    const clientPubBuf = Buffer.from(cleanPk, "base64url");
+    // Uncompressed P-256 public key must be 65 bytes starting with 0x04
+    if (clientPubBuf.length !== 65 || clientPubBuf[0] !== 0x04) {
+      return null;
+    }
+
+    const serverEcdh = crypto.createECDH("prime256v1");
+    serverEcdh.generateKeys();
+    const sharedSecret = serverEcdh.computeSecret(clientPubBuf);
+    const aesKey = crypto
+      .createHash("sha256")
+      .update(Buffer.concat([sharedSecret, SEAL_CONTEXT_LABEL]))
+      .digest();
+
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", aesKey, iv);
+    const plain = Buffer.from(JSON.stringify(payload), "utf8");
+    const encrypted = Buffer.concat([cipher.update(plain), cipher.final()]);
+    const authTag = cipher.getAuthTag();
+
+    return {
+      alg: "ECDH-P256+AES-256-GCM",
+      spk: serverEcdh.getPublicKey(undefined, "uncompressed").toString("base64url"),
+      iv: iv.toString("base64url"),
+      ct: Buffer.concat([encrypted, authTag]).toString("base64url"),
+    };
   } catch {
     return null;
   }

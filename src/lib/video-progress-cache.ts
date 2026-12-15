@@ -125,6 +125,7 @@ export function formatMediaDuration(seconds: number): string {
 export type ResolvedResourceKind =
   | "video_native"
   | "video_youtube"
+  | "audio_native"
   | "pdf"
   | "office_local"
   | "office_external"
@@ -203,6 +204,13 @@ export function resolveMaterialResource(
 
   if ([".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".svg"].includes(ext)) {
     return { kind: "image", originalUrl: url, embedUrl: url, extension: ext, isLocalUpload };
+  }
+
+  if (
+    [".mp3", ".wav", ".m4a", ".aac", ".opus", ".weba", ".flac"].includes(ext) ||
+    (hintContentType === "Audio" && ([".ogg", ".webm"].includes(ext) || isLocalUpload))
+  ) {
+    return { kind: "audio_native", originalUrl: url, embedUrl: url, extension: ext, isLocalUpload };
   }
 
   if ([".mp4", ".webm", ".ogg", ".m4v", ".mov"].includes(ext)) {

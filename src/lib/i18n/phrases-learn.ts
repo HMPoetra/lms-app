@@ -1065,4 +1065,13 @@ export const PHRASES_LEARN: Record<string, string> = {
     "No Training Programs match search \u201C",
   "Atur Modul (": "Modules (",
   "Lihat Semua Peserta (": "View All Trainees (",
+  "Atau rekam Voice Note (VN) langsung dari mikrofon:":
+    "Or record a Voice Note (VN) directly from your microphone:",
+  "Rekam VN": "Record VN",
+  "Stop & Upload VN": "Stop & Upload VN",
+  "Rekaman VN kosong, silakan coba lagi.": "VN recording is empty, please try again.",
+  "Browser Anda tidak mendukung perekaman Voice Note (VN) langsung.":
+    "Your browser does not support direct Voice Note (VN) recording.",
+  "Audio / Voice Note (VN)": "Audio / Voice Note (VN)",
+  "Sinkronisasi halaman": "Page sync",
 };

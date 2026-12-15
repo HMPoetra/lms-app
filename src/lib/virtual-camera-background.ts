@@ -1,5 +1,7 @@
 "use client";
 
+import { startBackgroundTicker } from "./background-keepalive";
+
 export type CameraBackgroundPresetId =
   | "none"
   | "blur_light"
@@ -264,7 +266,7 @@ export class VirtualCameraBackgroundEngine {
   private maskImageData: ImageData | null = null;
 
   private processedStream: MediaStream | null = null;
-  private timerId: number | null = null;
+  private stopTicker: (() => void) | null = null;
   private selection: VirtualBackgroundSelection = { preset: "none" };
   private customImg: HTMLImageElement | null = null;
   private segmenterBundle: {
@@ -293,8 +295,13 @@ export class VirtualCameraBackgroundEngine {
     const videoTrack = rawCameraStream.getVideoTracks()[0];
     if (!videoTrack) return rawCameraStream;
     const settings = videoTrack.getSettings();
-    const width = Math.min(Math.max(settings.width || 640, 320), 960);
-    const height = Math.min(Math.max(settings.height || 360, 240), 540);
+    const rawW = settings.width || 1280;
+    const rawH = settings.height || 720;
+    // Keep processing canvas locked to 16:9 (proportional to 1920x1080) without cropping source video
+    const width = Math.min(Math.max(rawW >= 1280 ? 1280 : 960, 640), 1280);
+    const height = Math.round((width * 9) / 16);
+    const _srcAspect = rawW / Math.max(1, rawH);
+    void _srcAspect;
 
     const video = document.createElement("video");
     video.muted = true;
@@ -345,7 +352,7 @@ export class VirtualCameraBackgroundEngine {
     };
 
     renderFrame();
-    this.timerId = window.setInterval(renderFrame, Math.round(1000 / 24));
+    this.stopTicker = startBackgroundTicker(renderFrame, Math.round(1000 / 24));
     return captured;
   }
 
@@ -399,8 +406,37 @@ export class VirtualCameraBackgroundEngine {
     const h = outCanvas.height;
     const { preset } = this.selection;
 
+    const drawVideoContain = (
+      targetCtx: CanvasRenderingContext2D,
+      clearFirst = true
+    ) => {
+      if (clearFirst) {
+        targetCtx.clearRect(0, 0, w, h);
+      }
+      const vw = video.videoWidth || w;
+      const vh = video.videoHeight || h;
+      const vRatio = vw / Math.max(1, vh);
+      const cRatio = w / Math.max(1, h);
+      let dw = w;
+      let dh = h;
+      let dx = 0;
+      let dy = 0;
+      if (Math.abs(vRatio - cRatio) > 0.02) {
+        if (vRatio > cRatio) {
+          dw = w;
+          dh = w / vRatio;
+          dy = (h - dh) / 2;
+        } else {
+          dh = h;
+          dw = h * vRatio;
+          dx = (w - dw) / 2;
+        }
+      }
+      targetCtx.drawImage(video, dx, dy, dw, dh);
+    };
+
     if (preset === "none") {
-      outCtx.drawImage(video, 0, 0, w, h);
+      drawVideoContain(outCtx, true);
       return;
     }
 
@@ -418,13 +454,13 @@ export class VirtualCameraBackgroundEngine {
       if (isBlurPreset) {
         outCtx.save();
         outCtx.filter = preset === "blur_strong" ? "blur(10px)" : "blur(5px)";
-        outCtx.drawImage(video, 0, 0, w, h);
+        drawVideoContain(outCtx, true);
         outCtx.restore();
       } else {
         outCtx.drawImage(bgCanvas, 0, 0, w, h);
         outCtx.save();
         outCtx.globalAlpha = 0.85;
-        outCtx.drawImage(video, 0, 0, w, h);
+        drawVideoContain(outCtx, false);
         outCtx.restore();
       }
       return;
@@ -475,26 +511,44 @@ export class VirtualCameraBackgroundEngine {
 
       // Build background layer
       if (isBlurPreset) {
+        outCtx.clearRect(0, 0, w, h);
         outCtx.save();
         outCtx.filter = preset === "blur_strong" ? "blur(18px)" : "blur(8px)";
-        outCtx.drawImage(video, 0, 0, w, h);
+        drawVideoContain(outCtx, false);
         outCtx.restore();
       } else {
         outCtx.drawImage(bgCanvas, 0, 0, w, h);
       }
 
-      // Cut out foreground person onto fgCanvas with smooth mask scaling
+      // Cut out foreground person onto fgCanvas without cropping edges
       fgCtx.save();
-      fgCtx.globalCompositeOperation = "copy";
-      fgCtx.drawImage(video, 0, 0, w, h);
+      fgCtx.clearRect(0, 0, w, h);
+      drawVideoContain(fgCtx, false);
       fgCtx.globalCompositeOperation = "destination-in";
       fgCtx.imageSmoothingEnabled = true;
-      fgCtx.drawImage(maskCanvas, 0, 0, w, h);
+      const vw = video.videoWidth || w;
+      const vh = video.videoHeight || h;
+      const vRatio = vw / Math.max(1, vh);
+      const cRatio = w / Math.max(1, h);
+      let dw = w;
+      let dh = h;
+      let dx = 0;
+      let dy = 0;
+      if (Math.abs(vRatio - cRatio) > 0.02) {
+        if (vRatio > cRatio) {
+          dh = w / vRatio;
+          dy = (h - dh) / 2;
+        } else {
+          dw = h * vRatio;
+          dx = (w - dw) / 2;
+        }
+      }
+      fgCtx.drawImage(maskCanvas, dx, dy, dw, dh);
       fgCtx.restore();
 
       outCtx.drawImage(fgCanvas, 0, 0, w, h);
     } catch {
-      outCtx.drawImage(video, 0, 0, w, h);
+      drawVideoContain(outCtx, true);
     } finally {
       if (result) {
         if (result.confidenceMasks) {
@@ -521,9 +575,9 @@ export class VirtualCameraBackgroundEngine {
 
   stop(): void {
     this.stopped = true;
-    if (this.timerId !== null) {
-      window.clearInterval(this.timerId);
-      this.timerId = null;
+    if (this.stopTicker !== null) {
+      this.stopTicker();
+      this.stopTicker = null;
     }
     if (this.processedStream) {
       this.processedStream.getTracks().forEach((t) => {

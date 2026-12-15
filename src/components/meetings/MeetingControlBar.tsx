@@ -19,6 +19,7 @@ import {
   RefreshCcw,
   ShieldCheck,
   Smile,
+  Square,
   SquareUser,
   Unlock,
   Users,
@@ -73,6 +74,9 @@ interface MeetingControlBarProps {
   onToggleAllowParticipantScreenShare: () => void;
   onLeaveClick: () => void;
   onEndForEveryoneClick: () => void;
+  isRecording?: boolean;
+  recordingSeconds?: number;
+  onToggleRecording?: () => void;
 }
 
 export const MeetingControlBar: React.FC<MeetingControlBarProps> = ({
@@ -116,6 +120,9 @@ export const MeetingControlBar: React.FC<MeetingControlBarProps> = ({
   onToggleAllowParticipantScreenShare,
   onLeaveClick,
   onEndForEveryoneClick,
+  isRecording = false,
+  recordingSeconds = 0,
+  onToggleRecording,
 }) => {
   const [reactionMenuOpen, setReactionMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
@@ -560,6 +567,39 @@ export const MeetingControlBar: React.FC<MeetingControlBarProps> = ({
             </span>
           )}
         </button>
+
+        {/* Host / Moderator Only Recording Button */}
+        {room.canModerate && onToggleRecording && (
+          <button
+            type="button"
+            onClick={onToggleRecording}
+            title={
+              isRecording
+                ? "Hentikan & Simpan Rekaman (Video+Audio & Audio Only)"
+                : "Rekam Layar (Output Video+Audio & Audio Only ke perangkat)"
+            }
+            className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 h-11 rounded-2xl border text-[11px] font-semibold transition active:scale-95 ${
+              isRecording
+                ? "bg-rose-600 hover:bg-rose-500 border-rose-400 text-white animate-pulse"
+                : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-white"
+            }`}
+          >
+            {isRecording ? (
+              <>
+                <Square className="w-3.5 h-3.5 fill-current" />
+                <span className="tabular-nums">
+                  {String(Math.floor(recordingSeconds / 60)).padStart(2, "0")}:
+                  {String(recordingSeconds % 60).padStart(2, "0")}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0" />
+                <span className="hidden lg:inline">Rekam</span>
+              </>
+            )}
+          </button>
+        )}
 
         {/* 8. More Settings */}
         <button

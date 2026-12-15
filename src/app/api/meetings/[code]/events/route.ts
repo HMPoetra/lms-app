@@ -48,7 +48,9 @@ export async function POST(
   if (
     eventType !== "screen_share_started" &&
     eventType !== "screen_share_stopped" &&
-    eventType !== "reaction_sent"
+    eventType !== "reaction_sent" &&
+    eventType !== "recording_started" &&
+    eventType !== "recording_stopped"
   ) {
     return NextResponse.json(
       { ok: false, error: "Tipe event Kelas Online tidak valid." },

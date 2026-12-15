@@ -9,14 +9,15 @@ export default function nextConfig(phase) {
     distDir: isDev ? ".next-dev" : ".next",
     reactStrictMode: true,
     poweredByHeader: false,
+    productionBrowserSourceMaps: false,
     compress: true,
     experimental: {
       optimizePackageImports: ["lucide-react", "recharts"],
     },
     async headers() {
       const scriptSrc = isDev
-        ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
-        : "script-src 'self' 'unsafe-inline'";
+        ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'"
+        : "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'";
       const connectSrc = "connect-src 'self' ws: wss: https:";
       const csp = [
         "default-src 'self'",
@@ -26,8 +27,9 @@ export default function nextConfig(phase) {
         "font-src 'self' data:",
         "media-src 'self' blob: data: https:",
         "frame-src 'self' blob: https:",
+        "worker-src 'self' blob:",
         connectSrc,
-        "object-src 'self' blob:",
+        "object-src 'none'",
         "base-uri 'self'",
         "form-action 'self'",
         "frame-ancestors 'self'",
@@ -38,6 +40,9 @@ export default function nextConfig(phase) {
           headers: [
             { key: "X-Frame-Options", value: "SAMEORIGIN" },
             { key: "X-Content-Type-Options", value: "nosniff" },
+            { key: "X-XSS-Protection", value: "0" },
+            { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
+            { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
             { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
             {
               key: "Permissions-Policy",

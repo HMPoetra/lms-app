@@ -10,6 +10,7 @@ import {
   VirtualRoomDTO,
 } from "./meeting-types";
 import type { LocalSignalEnvelope, LocalSignalKind } from "./local-meeting-signal";
+import { acquireBackgroundTabLock, startBackgroundTicker } from "./background-keepalive";
 import {
   CameraBackgroundPresetId,
   VirtualBackgroundSelection,
@@ -79,6 +80,7 @@ interface PeerRecord {
   pendingRemoteIce: RTCIceCandidateInit[];
   queuedOutgoingIce: RTCIceCandidateInit[];
   iceFlushTimer: number | null;
+  dataChannel: RTCDataChannel | null;
   micSender: RTCRtpSender | null;
   camSender: RTCRtpSender | null;
   screenVideoSender: RTCRtpSender | null;
@@ -142,7 +144,10 @@ export function useLocalWebRtcRoom(params: {
 
   // Local media controls
   const [micEnabled, setMicEnabled] = useState(false);
+  const [micLoading, setMicLoading] = useState(false);
   const [cameraEnabled, setCameraEnabled] = useState(false);
+  const [cameraLoading, setCameraLoading] = useState(false);
+  const [bgLoading, setBgLoading] = useState(false);
   const [screenSharing, setScreenSharing] = useState(false);
   const [handRaised, setHandRaised] = useState(false);
   const [bgSelection, setBgSelection] = useState<VirtualBackgroundSelection>({ preset: "none" });
@@ -156,6 +161,10 @@ export function useLocalWebRtcRoom(params: {
   const phaseRef = useRef<LocalRoomPhase>("idle");
   const peersRef = useRef<Map<string, PeerRecord>>(new Map());
   const remoteMetaRef = useRef<Map<string, RemoteMediaStateMeta>>(new Map());
+  const handPendingUntilRef = useRef<number>(0);
+  const clientMsgIdToRealIdRef = useRef<Map<string, string>>(new Map());
+  const micLoadingRef = useRef(false);
+  const cameraLoadingRef = useRef(false);
 
   const rawCameraStreamRef = useRef<MediaStream | null>(null);
   const activeCameraStreamRef = useRef<MediaStream | null>(null);
@@ -164,6 +173,7 @@ export function useLocalWebRtcRoom(params: {
   const bgEngineRef = useRef<VirtualCameraBackgroundEngine | null>(null);
 
   const sseRef = useRef<EventSource | null>(null);
+  const sseReconnectTimerRef = useRef<number | null>(null);
   const lastSignalIsoRef = useRef<string>(new Date(Date.now() - 5000).toISOString());
   const seenSignalIdsRef = useRef<Set<string>>(new Set());
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -191,15 +201,74 @@ export function useLocalWebRtcRoom(params: {
   localDisplayNameRef.current = localDisplayName;
   phaseRef.current = phase;
 
+  const onNoticeRef = useRef(onNotice);
+  onNoticeRef.current = onNotice;
+
+  const appendOrReplaceChatMessage = useCallback(
+    (msg: VirtualMessageDTO, clientMsgId?: string) => {
+      if (!msg?.id) return;
+      if (clientMsgId) {
+        const mappedReal = clientMsgIdToRealIdRef.current.get(clientMsgId);
+        if (mappedReal && msg.id === clientMsgId) {
+          return;
+        }
+        if (!msg.id.startsWith("temp_")) {
+          clientMsgIdToRealIdRef.current.set(clientMsgId, msg.id);
+        }
+      }
+      setMessages((prev) => {
+        if (prev.some((m) => m.id === msg.id)) return prev;
+        if (clientMsgId) {
+          const tempIdx = prev.findIndex((m) => m.id === clientMsgId);
+          if (tempIdx >= 0) {
+            const copy = [...prev];
+            copy[tempIdx] = msg;
+            return copy;
+          }
+        }
+        // Also reconcile any P2P DataChannel optimistic message matching sender + content
+        if (!msg.id.startsWith("temp_")) {
+          const nearTempIdx = prev.findIndex(
+            (m) =>
+              m.id.startsWith("temp_") &&
+              (m.senderId || "") === (msg.senderId || "") &&
+              m.messageContent === msg.messageContent &&
+              Math.abs(Date.parse(msg.createdAt) - Date.parse(m.createdAt)) < 20_000
+          );
+          if (nearTempIdx >= 0) {
+            const copy = [...prev];
+            copy[nearTempIdx] = msg;
+            return copy;
+          }
+        }
+        return [...prev, msg];
+      });
+    },
+    []
+  );
+
+  const broadcastDataChannelPacket = useCallback((packet: Record<string, unknown>) => {
+    const raw = JSON.stringify(packet);
+    peersRef.current.forEach((rec) => {
+      try {
+        if (rec.dataChannel && rec.dataChannel.readyState === "open") {
+          rec.dataChannel.send(raw);
+        }
+      } catch {
+        // ignore closed channel
+      }
+    });
+  }, []);
+
   const bumpMediaRevision = useCallback(() => {
     setMediaRevision((n) => n + 1);
   }, []);
 
   const notifySafe = useCallback(
     (type: "info" | "success" | "warning" | "error", title: string, msg: string) => {
-      onNotice?.(type, title, msg);
+      onNoticeRef.current?.(type, title, msg);
     },
-    [onNotice]
+    []
   );
 
   const postSignal = useCallback(
@@ -349,6 +418,10 @@ export function useLocalWebRtcRoom(params: {
   );
 
   const teardownRoomConnections = useCallback(() => {
+    if (sseReconnectTimerRef.current !== null) {
+      window.clearTimeout(sseReconnectTimerRef.current);
+      sseReconnectTimerRef.current = null;
+    }
     if (sseRef.current) {
       sseRef.current.close();
       sseRef.current = null;
@@ -391,12 +464,16 @@ export function useLocalWebRtcRoom(params: {
 
       const me = participants.find((p) => p.userId === currentUserId);
       if (me) {
-        setHandRaised(me.isHandRaised);
+        if (Date.now() > handPendingUntilRef.current) {
+          setHandRaised(me.isHandRaised);
+          handRaisedRef.current = me.isHandRaised;
+        }
         if (me.isMutedByHost && micEnabledRef.current) {
           localAudioStreamRef.current?.getAudioTracks().forEach((t) => {
             t.enabled = false;
           });
           setMicEnabled(false);
+          micEnabledRef.current = false;
         }
       }
 
@@ -426,6 +503,7 @@ export function useLocalWebRtcRoom(params: {
         pendingRemoteIce: [],
         queuedOutgoingIce: [],
         iceFlushTimer: null,
+        dataChannel: null,
         micSender: null,
         camSender: null,
         screenVideoSender: null,
@@ -434,6 +512,69 @@ export function useLocalWebRtcRoom(params: {
         connectionState: "connecting",
       };
       peersRef.current.set(remoteUserId, record);
+
+      const bindDataChannel = (dc: RTCDataChannel) => {
+        record.dataChannel = dc;
+        dc.onmessage = (ev) => {
+          try {
+            const pkt = JSON.parse(String(ev.data || "")) as {
+              type?: string;
+              message?: VirtualMessageDTO;
+              clientMsgId?: string;
+              raised?: boolean;
+              userId?: string;
+              action?: string;
+              targetUserId?: string;
+            };
+            if (pkt.type === "chat" && pkt.message) {
+              appendOrReplaceChatMessage(pkt.message, pkt.clientMsgId);
+            } else if (pkt.type === "raise_hand" && pkt.userId) {
+              const cur = remoteMetaRef.current.get(pkt.userId) || {
+                micEnabled: false,
+                cameraEnabled: false,
+                screenSharing: false,
+                handRaised: false,
+                bgPreset: "none",
+                camTrackId: null,
+                screenTrackId: null,
+                screenAudioTrackId: null,
+              };
+              remoteMetaRef.current.set(pkt.userId, { ...cur, handRaised: Boolean(pkt.raised) });
+              bumpMediaRevision();
+            } else if (
+              pkt.type === "control" &&
+              pkt.action === "hand_lowered_by_host" &&
+              pkt.targetUserId
+            ) {
+              if (pkt.targetUserId === currentUserId) {
+                handPendingUntilRef.current = Date.now() + 4000;
+                setHandRaised(false);
+                handRaisedRef.current = false;
+              } else {
+                const cur = remoteMetaRef.current.get(pkt.targetUserId);
+                if (cur) {
+                  remoteMetaRef.current.set(pkt.targetUserId, { ...cur, handRaised: false });
+                }
+              }
+              bumpMediaRevision();
+            }
+          } catch {
+            // ignore invalid data channel frame
+          }
+        };
+      };
+
+      if (currentUserId < remoteUserId) {
+        try {
+          const dc = pc.createDataChannel("lms-local-data", { ordered: true });
+          bindDataChannel(dc);
+        } catch {
+          // ignore
+        }
+      }
+      pc.ondatachannel = (ev) => {
+        if (ev.channel) bindDataChannel(ev.channel);
+      };
 
       // Attach currently active local tracks
       const micTrack = localAudioStreamRef.current?.getAudioTracks()[0];
@@ -551,9 +692,9 @@ export function useLocalWebRtcRoom(params: {
 
       if (sig.kind === "chat") {
         const msg = (sig.payload?.message || sig.payload) as VirtualMessageDTO;
-        if (msg?.id) {
-          setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-        }
+        const clientMsgId =
+          typeof sig.payload?.clientMsgId === "string" ? sig.payload.clientMsgId : undefined;
+        appendOrReplaceChatMessage(msg, clientMsgId);
         return;
       }
 
@@ -575,8 +716,9 @@ export function useLocalWebRtcRoom(params: {
 
       if (sig.kind === "raise_hand") {
         const raised = Boolean(sig.payload?.raised);
-        if (sig.fromUserId && sig.fromUserId !== currentUserId) {
-          const cur = remoteMetaRef.current.get(sig.fromUserId) || {
+        const who = String(sig.payload?.userId || sig.fromUserId || "");
+        if (who && who !== currentUserId) {
+          const cur = remoteMetaRef.current.get(who) || {
             micEnabled: false,
             cameraEnabled: false,
             screenSharing: false,
@@ -586,7 +728,8 @@ export function useLocalWebRtcRoom(params: {
             screenTrackId: null,
             screenAudioTrackId: null,
           };
-          remoteMetaRef.current.set(sig.fromUserId, { ...cur, handRaised: raised });
+          remoteMetaRef.current.set(who, { ...cur, handRaised: raised });
+          bumpMediaRevision();
         }
         void syncParticipantsAndRoom();
         return;
@@ -621,10 +764,19 @@ export function useLocalWebRtcRoom(params: {
           void broadcastMediaState();
           notifySafe("warning", "Mikrofon Dibisukan", note || "Host/Moderator membisukan mikrofon Anda.");
         }
-        if (action === "hand_lowered_by_host" && targetUserId === currentUserId) {
-          setHandRaised(false);
-          handRaisedRef.current = false;
-          void broadcastMediaState();
+        if (action === "hand_lowered_by_host" && targetUserId) {
+          if (targetUserId === currentUserId) {
+            handPendingUntilRef.current = Date.now() + 4000;
+            setHandRaised(false);
+            handRaisedRef.current = false;
+            void broadcastMediaState();
+          } else {
+            const cur = remoteMetaRef.current.get(targetUserId);
+            if (cur) {
+              remoteMetaRef.current.set(targetUserId, { ...cur, handRaised: false });
+            }
+            bumpMediaRevision();
+          }
         }
         void syncParticipantsAndRoom();
         return;
@@ -803,8 +955,18 @@ export function useLocalWebRtcRoom(params: {
         try {
           const rawStream = await navigator.mediaDevices.getUserMedia({
             video: opts.cameraId
-              ? { deviceId: { exact: opts.cameraId }, width: { ideal: 960 }, height: { ideal: 540 } }
-              : { width: { ideal: 960 }, height: { ideal: 540 }, facingMode: "user" },
+              ? {
+                  deviceId: { exact: opts.cameraId },
+                  width: { ideal: 1920 },
+                  height: { ideal: 1080 },
+                  aspectRatio: { ideal: 16 / 9 },
+                }
+              : {
+                  width: { ideal: 1920 },
+                  height: { ideal: 1080 },
+                  aspectRatio: { ideal: 16 / 9 },
+                  facingMode: "user",
+                },
           });
           rawCameraStreamRef.current = rawStream;
 
@@ -847,11 +1009,17 @@ export function useLocalWebRtcRoom(params: {
 
   const connectSignalStream = useCallback(
     (code: string) => {
+      if (sseReconnectTimerRef.current !== null) {
+        window.clearTimeout(sseReconnectTimerRef.current);
+        sseReconnectTimerRef.current = null;
+      }
       if (sseRef.current) {
         sseRef.current.close();
         sseRef.current = null;
       }
-      const url = `/api/meetings/local/${encodeURIComponent(code)}/signal`;
+      const url = `/api/meetings/local/${encodeURIComponent(code)}/signal?since=${encodeURIComponent(
+        lastSignalIsoRef.current
+      )}`;
       const es = new EventSource(url);
       sseRef.current = es;
 
@@ -867,6 +1035,23 @@ export function useLocalWebRtcRoom(params: {
       es.addEventListener("ready", () => {
         void postSignal("hello", null, { mediaMeta: buildCurrentMediaMeta() });
       });
+
+      es.onerror = () => {
+        if (sseRef.current !== es) return;
+        // Reconnect explicitly if browser closed the EventSource stream
+        if (es.readyState === EventSource.CLOSED && phaseRef.current === "connected") {
+          es.close();
+          sseRef.current = null;
+          if (sseReconnectTimerRef.current === null) {
+            sseReconnectTimerRef.current = window.setTimeout(() => {
+              sseReconnectTimerRef.current = null;
+              if (phaseRef.current === "connected" && roomCodeRef.current === code) {
+                connectSignalStream(code);
+              }
+            }, 2500);
+          }
+        }
+      };
     },
     [buildCurrentMediaMeta, handleIncomingSignal, postSignal]
   );
@@ -980,10 +1165,10 @@ export function useLocalWebRtcRoom(params: {
     });
   }, [closePeer, currentUserId, dbParticipants, ensurePeerConnection, phase]);
 
-  // Waiting room poll until admitted/rejected
+  // Waiting room poll until admitted/rejected (worker-backed so switching windows does not freeze check)
   useEffect(() => {
     if (phase !== "waiting" || !roomCodeRef.current) return;
-    const timer = window.setInterval(async () => {
+    const stopTicker = startBackgroundTicker(async () => {
       try {
         const res = await fetch(`/api/meetings/${encodeURIComponent(roomCodeRef.current)}`, {
           cache: "no-store",
@@ -1014,16 +1199,48 @@ export function useLocalWebRtcRoom(params: {
         // ignore transient poll error
       }
     }, 3000);
-    return () => window.clearInterval(timer);
+    return stopTicker;
   }, [joinRoom, phase, selectedSpeakerId]);
 
-  // Active call heartbeat + DB participant sync + active speaking detector
+  // Hold Chromium/Edge Web Lock during waiting/connected sessions to keep background execution alive
+  useEffect(() => {
+    if ((phase !== "connected" && phase !== "waiting") || !roomCodeRef.current) return;
+    return acquireBackgroundTabLock(`local-meeting:${roomCodeRef.current}`);
+  }, [phase]);
+
+  // Active call heartbeat + DB participant sync + fallback delta signal poll + speaking detector
   useEffect(() => {
     if (phase !== "connected") return;
-    const hb = window.setInterval(() => {
+
+    const stopHeartbeat = startBackgroundTicker(() => {
       void postSignal("heartbeat");
       void syncParticipantsAndRoom();
-    }, 15_000);
+    }, 12_000);
+
+    const stopPollFallback = startBackgroundTicker(async () => {
+      const code = roomCodeRef.current;
+      if (!code || phaseRef.current !== "connected") return;
+      try {
+        const res = await fetch(
+          `/api/meetings/local/${encodeURIComponent(code)}/signal?mode=poll&since=${encodeURIComponent(
+            lastSignalIsoRef.current
+          )}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) return;
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          signals?: LocalSignalEnvelope[];
+        } | null;
+        if (data?.ok && Array.isArray(data.signals)) {
+          for (const sig of data.signals) {
+            void handleIncomingSignal(sig);
+          }
+        }
+      } catch {
+        // ignore fallback poll failure
+      }
+    }, 8_000);
 
     const speakTimer = window.setInterval(() => {
       const next: Record<string, boolean> = {};
@@ -1043,15 +1260,16 @@ export function useLocalWebRtcRoom(params: {
     }, 220);
 
     return () => {
-      window.clearInterval(hb);
+      stopHeartbeat();
+      stopPollFallback();
       window.clearInterval(speakTimer);
     };
-  }, [currentUserId, phase, postSignal, syncParticipantsAndRoom]);
+  }, [currentUserId, handleIncomingSignal, phase, postSignal, syncParticipantsAndRoom]);
 
-  // Beacon cleanup on page unload / close tab so exit time & duration log automatically
+  // Beacon cleanup on real page unload / close tab (never on Alt+Tab or bfcache persist)
   useEffect(() => {
     if (phase !== "connected") return;
-    const handleUnload = () => {
+    const sendLeaveBeacon = () => {
       const code = roomCodeRef.current;
       if (!code) return;
       try {
@@ -1060,11 +1278,16 @@ export function useLocalWebRtcRoom(params: {
         // ignore
       }
     };
-    window.addEventListener("beforeunload", handleUnload);
-    window.addEventListener("pagehide", handleUnload);
+    const handleBeforeUnload = () => sendLeaveBeacon();
+    const handlePageHide = (ev: PageTransitionEvent) => {
+      if (ev.persisted) return;
+      sendLeaveBeacon();
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    window.addEventListener("pagehide", handlePageHide);
     return () => {
-      window.removeEventListener("beforeunload", handleUnload);
-      window.removeEventListener("pagehide", handleUnload);
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      window.removeEventListener("pagehide", handlePageHide);
     };
   }, [phase]);
 
@@ -1104,45 +1327,53 @@ export function useLocalWebRtcRoom(params: {
   );
 
   const toggleMic = useCallback(async () => {
-    if (micEnabledRef.current) {
-      localAudioStreamRef.current?.getAudioTracks().forEach((t) => {
-        t.enabled = false;
-      });
-      setMicEnabled(false);
-      micEnabledRef.current = false;
-      await broadcastMediaState();
-      return;
-    }
-
-    const myPart = dbParticipants.find((p) => p.userId === currentUserId);
-    if (myPart?.isMutedByHost && !room?.canModerate) {
-      notifySafe("warning", "Dikunci oleh Host", "Host/Moderator membisukan mikrofon Anda.");
-      return;
-    }
-
-    let existingTrack = localAudioStreamRef.current?.getAudioTracks()[0] || null;
-    if (!existingTrack || existingTrack.readyState !== "live") {
-      try {
-        const aStream = await navigator.mediaDevices.getUserMedia({
-          audio: selectedMicRef.current
-            ? { deviceId: { exact: selectedMicRef.current }, echoCancellation: true, noiseSuppression: true }
-            : { echoCancellation: true, noiseSuppression: true },
+    if (micLoadingRef.current) return;
+    micLoadingRef.current = true;
+    setMicLoading(true);
+    try {
+      if (micEnabledRef.current) {
+        localAudioStreamRef.current?.getAudioTracks().forEach((t) => {
+          t.enabled = false;
         });
-        localAudioStreamRef.current = aStream;
-        existingTrack = aStream.getAudioTracks()[0] || null;
-        registerAudioAnalyser(currentUserId, aStream);
-        await pushTrackToPeers("mic", existingTrack, aStream);
-      } catch {
-        notifySafe("error", "Mikrofon Gagal", "Tidak dapat mengakses mikrofon Anda.");
+        setMicEnabled(false);
+        micEnabledRef.current = false;
+        await broadcastMediaState();
         return;
       }
-    } else {
-      existingTrack.enabled = true;
-    }
 
-    setMicEnabled(true);
-    micEnabledRef.current = true;
-    await broadcastMediaState();
+      const myPart = dbParticipants.find((p) => p.userId === currentUserId);
+      if (myPart?.isMutedByHost && !room?.canModerate) {
+        notifySafe("warning", "Dikunci oleh Host", "Host/Moderator membisukan mikrofon Anda.");
+        return;
+      }
+
+      let existingTrack = localAudioStreamRef.current?.getAudioTracks()[0] || null;
+      if (!existingTrack || existingTrack.readyState !== "live") {
+        try {
+          const aStream = await navigator.mediaDevices.getUserMedia({
+            audio: selectedMicRef.current
+              ? { deviceId: { exact: selectedMicRef.current }, echoCancellation: true, noiseSuppression: true }
+              : { echoCancellation: true, noiseSuppression: true },
+          });
+          localAudioStreamRef.current = aStream;
+          existingTrack = aStream.getAudioTracks()[0] || null;
+          registerAudioAnalyser(currentUserId, aStream);
+          await pushTrackToPeers("mic", existingTrack, aStream);
+        } catch {
+          notifySafe("error", "Mikrofon Gagal", "Tidak dapat mengakses mikrofon Anda.");
+          return;
+        }
+      } else {
+        existingTrack.enabled = true;
+      }
+
+      setMicEnabled(true);
+      micEnabledRef.current = true;
+      await broadcastMediaState();
+    } finally {
+      micLoadingRef.current = false;
+      setMicLoading(false);
+    }
   }, [
     broadcastMediaState,
     currentUserId,
@@ -1163,75 +1394,98 @@ export function useLocalWebRtcRoom(params: {
         return;
       }
 
-      if (nextBg.preset === "none") {
-        bgEngineRef.current?.stop();
-        bgEngineRef.current = null;
-        activeCameraStreamRef.current = rawCameraStreamRef.current;
-        const rawTrack = rawCameraStreamRef.current.getVideoTracks()[0] || null;
-        await pushTrackToPeers("cam", rawTrack, rawCameraStreamRef.current);
-      } else {
-        let engine = bgEngineRef.current;
-        if (!engine) {
-          engine = new VirtualCameraBackgroundEngine();
-          bgEngineRef.current = engine;
-          const processed = await engine.start(rawCameraStreamRef.current, nextBg);
-          activeCameraStreamRef.current = processed;
-          const pTrack = processed.getVideoTracks()[0] || null;
-          await pushTrackToPeers("cam", pTrack, processed);
-        } else if (activeCameraStreamRef.current === rawCameraStreamRef.current) {
-          const processed = await engine.start(rawCameraStreamRef.current, nextBg);
-          activeCameraStreamRef.current = processed;
-          const pTrack = processed.getVideoTracks()[0] || null;
-          await pushTrackToPeers("cam", pTrack, processed);
+      setBgLoading(true);
+      try {
+        if (nextBg.preset === "none") {
+          bgEngineRef.current?.stop();
+          bgEngineRef.current = null;
+          activeCameraStreamRef.current = rawCameraStreamRef.current;
+          const rawTrack = rawCameraStreamRef.current.getVideoTracks()[0] || null;
+          await pushTrackToPeers("cam", rawTrack, rawCameraStreamRef.current);
         } else {
-          engine.updateSelection(nextBg);
+          let engine = bgEngineRef.current;
+          if (!engine) {
+            engine = new VirtualCameraBackgroundEngine();
+            bgEngineRef.current = engine;
+            const processed = await engine.start(rawCameraStreamRef.current, nextBg);
+            activeCameraStreamRef.current = processed;
+            const pTrack = processed.getVideoTracks()[0] || null;
+            await pushTrackToPeers("cam", pTrack, processed);
+          } else if (activeCameraStreamRef.current === rawCameraStreamRef.current) {
+            const processed = await engine.start(rawCameraStreamRef.current, nextBg);
+            activeCameraStreamRef.current = processed;
+            const pTrack = processed.getVideoTracks()[0] || null;
+            await pushTrackToPeers("cam", pTrack, processed);
+          } else {
+            engine.updateSelection(nextBg);
+          }
         }
+        bumpMediaRevision();
+        await broadcastMediaState();
+      } finally {
+        setBgLoading(false);
       }
-      bumpMediaRevision();
-      await broadcastMediaState();
     },
     [broadcastMediaState, bumpMediaRevision, pushTrackToPeers]
   );
 
   const toggleCamera = useCallback(async () => {
-    if (cameraEnabledRef.current) {
-      bgEngineRef.current?.stop();
-      bgEngineRef.current = null;
-      rawCameraStreamRef.current?.getVideoTracks().forEach((t) => t.stop());
-      rawCameraStreamRef.current = null;
-      activeCameraStreamRef.current = null;
-      await pushTrackToPeers("cam", null, null);
-      setCameraEnabled(false);
-      cameraEnabledRef.current = false;
-      bumpMediaRevision();
-      await broadcastMediaState();
-      return;
-    }
-
+    if (cameraLoadingRef.current) return;
+    cameraLoadingRef.current = true;
+    setCameraLoading(true);
     try {
-      const rawStream = await navigator.mediaDevices.getUserMedia({
-        video: selectedCamRef.current
-          ? { deviceId: { exact: selectedCamRef.current }, width: { ideal: 960 }, height: { ideal: 540 } }
-          : { width: { ideal: 960 }, height: { ideal: 540 }, facingMode: "user" },
-      });
-      rawCameraStreamRef.current = rawStream;
-
-      let outStream = rawStream;
-      if (bgSelectionRef.current.preset !== "none") {
-        const engine = new VirtualCameraBackgroundEngine();
-        bgEngineRef.current = engine;
-        outStream = await engine.start(rawStream, bgSelectionRef.current);
+      if (cameraEnabledRef.current) {
+        bgEngineRef.current?.stop();
+        bgEngineRef.current = null;
+        rawCameraStreamRef.current?.getVideoTracks().forEach((t) => t.stop());
+        rawCameraStreamRef.current = null;
+        activeCameraStreamRef.current = null;
+        await pushTrackToPeers("cam", null, null);
+        setCameraEnabled(false);
+        cameraEnabledRef.current = false;
+        bumpMediaRevision();
+        await broadcastMediaState();
+        return;
       }
-      activeCameraStreamRef.current = outStream;
-      const vidTrack = outStream.getVideoTracks()[0] || null;
-      await pushTrackToPeers("cam", vidTrack, outStream);
 
-      setCameraEnabled(true);
-      cameraEnabledRef.current = true;
-      bumpMediaRevision();
-      await broadcastMediaState();
-    } catch {
-      notifySafe("error", "Kamera Gagal", "Tidak dapat menyalakan kamera Anda.");
+      try {
+        const rawStream = await navigator.mediaDevices.getUserMedia({
+          video: selectedCamRef.current
+            ? {
+                deviceId: { exact: selectedCamRef.current },
+                width: { ideal: 1920 },
+                height: { ideal: 1080 },
+                aspectRatio: { ideal: 16 / 9 },
+              }
+            : {
+                width: { ideal: 1920 },
+                height: { ideal: 1080 },
+                aspectRatio: { ideal: 16 / 9 },
+                facingMode: "user",
+              },
+        });
+        rawCameraStreamRef.current = rawStream;
+
+        let outStream = rawStream;
+        if (bgSelectionRef.current.preset !== "none") {
+          const engine = new VirtualCameraBackgroundEngine();
+          bgEngineRef.current = engine;
+          outStream = await engine.start(rawStream, bgSelectionRef.current);
+        }
+        activeCameraStreamRef.current = outStream;
+        const vidTrack = outStream.getVideoTracks()[0] || null;
+        await pushTrackToPeers("cam", vidTrack, outStream);
+
+        setCameraEnabled(true);
+        cameraEnabledRef.current = true;
+        bumpMediaRevision();
+        await broadcastMediaState();
+      } catch {
+        notifySafe("error", "Kamera Gagal", "Tidak dapat menyalakan kamera Anda.");
+      }
+    } finally {
+      cameraLoadingRef.current = false;
+      setCameraLoading(false);
     }
   }, [broadcastMediaState, bumpMediaRevision, notifySafe, pushTrackToPeers]);
 
@@ -1239,13 +1493,20 @@ export function useLocalWebRtcRoom(params: {
     async (deviceId: string) => {
       setSelectedCameraId(deviceId);
       selectedCamRef.current = deviceId;
-      if (!cameraEnabledRef.current) return;
+      if (!cameraEnabledRef.current || cameraLoadingRef.current) return;
+      cameraLoadingRef.current = true;
+      setCameraLoading(true);
       bgEngineRef.current?.stop();
       bgEngineRef.current = null;
       rawCameraStreamRef.current?.getVideoTracks().forEach((t) => t.stop());
       try {
         const rawStream = await navigator.mediaDevices.getUserMedia({
-          video: { deviceId: { exact: deviceId }, width: { ideal: 960 }, height: { ideal: 540 } },
+          video: {
+            deviceId: { exact: deviceId },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            aspectRatio: { ideal: 16 / 9 },
+          },
         });
         rawCameraStreamRef.current = rawStream;
         let outStream = rawStream;
@@ -1260,6 +1521,9 @@ export function useLocalWebRtcRoom(params: {
         await broadcastMediaState();
       } catch {
         notifySafe("warning", "Gagal Ganti Kamera", "Kamera terpilih tidak dapat diaktifkan.");
+      } finally {
+        cameraLoadingRef.current = false;
+        setCameraLoading(false);
       }
     },
     [broadcastMediaState, bumpMediaRevision, notifySafe, pushTrackToPeers]
@@ -1269,7 +1533,9 @@ export function useLocalWebRtcRoom(params: {
     async (deviceId: string) => {
       setSelectedMicId(deviceId);
       selectedMicRef.current = deviceId;
-      if (!localAudioStreamRef.current) return;
+      if (!localAudioStreamRef.current || micLoadingRef.current) return;
+      micLoadingRef.current = true;
+      setMicLoading(true);
       localAudioStreamRef.current.getAudioTracks().forEach((t) => t.stop());
       try {
         const aStream = await navigator.mediaDevices.getUserMedia({
@@ -1283,6 +1549,9 @@ export function useLocalWebRtcRoom(params: {
         await broadcastMediaState();
       } catch {
         notifySafe("warning", "Gagal Ganti Mikrofon", "Mikrofon terpilih tidak dapat diaktifkan.");
+      } finally {
+        micLoadingRef.current = false;
+        setMicLoading(false);
       }
     },
     [broadcastMediaState, currentUserId, notifySafe, pushTrackToPeers, registerAudioAnalyser]
@@ -1370,21 +1639,43 @@ export function useLocalWebRtcRoom(params: {
 
   const toggleRaiseHand = useCallback(async () => {
     const code = roomCodeRef.current;
-    if (!code) return;
+    if (!code || !currentUserId) return;
     const next = !handRaisedRef.current;
+    handPendingUntilRef.current = Date.now() + 6000;
     setHandRaised(next);
     handRaisedRef.current = next;
+
+    broadcastDataChannelPacket({
+      type: "raise_hand",
+      userId: currentUserId,
+      raised: next,
+    });
+
     try {
-      await fetch(`/api/meetings/${encodeURIComponent(code)}/events`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ eventType: "raise_hand", raised: next }),
-      });
-      await broadcastMediaState();
+      const [res] = await Promise.all([
+        fetch(
+          `/api/meetings/${encodeURIComponent(code)}/participants/${encodeURIComponent(currentUserId)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: next ? "raise_hand" : "lower_hand" }),
+          }
+        ),
+        postSignal("raise_hand", null, { userId: currentUserId, raised: next }),
+      ]);
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        handPendingUntilRef.current = 0;
+        setHandRaised(!next);
+        handRaisedRef.current = !next;
+        notifySafe("error", "Angkat Tangan Gagal", err.error || "Gagal memperbarui status tangan.");
+        return;
+      }
+      await syncParticipantsAndRoom(code);
     } catch {
-      // revert silently if failed
+      handPendingUntilRef.current = 0;
     }
-  }, [broadcastMediaState]);
+  }, [broadcastDataChannelPacket, currentUserId, notifySafe, postSignal, syncParticipantsAndRoom]);
 
   const sendReaction = useCallback(async (reactionKey: MeetingReactionKey) => {
     const code = roomCodeRef.current;
@@ -1413,37 +1704,75 @@ export function useLocalWebRtcRoom(params: {
       void fetch(`/api/meetings/${encodeURIComponent(code)}/events`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ eventType: "reaction", reactionKey }),
+        body: JSON.stringify({ eventType: "reaction_sent", reactionKey }),
       }).catch(() => undefined);
     } catch {
       // non-fatal
     }
   }, [currentUserId, currentUserName, postSignal]);
 
-  const sendMessage = useCallback(async (content: string): Promise<boolean> => {
-    const code = roomCodeRef.current;
-    if (!code || !content.trim()) return false;
-    setSendingMessage(true);
-    try {
-      const res = await fetch(`/api/meetings/${encodeURIComponent(code)}/messages`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: content.trim() }),
+  const sendMessage = useCallback(
+    async (content: string): Promise<boolean> => {
+      const code = roomCodeRef.current;
+      const trimmed = content.trim();
+      if (!code || !trimmed) return false;
+
+      const clientMsgId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const myDb = dbParticipants.find((p) => p.userId === currentUserId);
+      const optimisticMsg: VirtualMessageDTO = {
+        id: clientMsgId,
+        roomId: room?.id || code,
+        senderId: currentUserId || null,
+        senderName: myDb?.displayName || localDisplayNameRef.current || currentUserName,
+        senderRole: myDb?.participantRole || (room?.hostUserId === currentUserId ? "host" : "participant"),
+        messageContent: trimmed,
+        messageType: "regular",
+        createdAt: new Date().toISOString(),
+      };
+
+      // Optimistic 0ms append + instant WebRTC P2P DataChannel broadcast to peers
+      appendOrReplaceChatMessage(optimisticMsg, clientMsgId);
+      broadcastDataChannelPacket({
+        type: "chat",
+        message: optimisticMsg,
+        clientMsgId,
       });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        notifySafe("error", "Pesan Gagal", data.error || "Gagal mengirim pesan.");
-        return false;
-      }
-      const msg = data.message as VirtualMessageDTO;
-      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+
+      // Persist asynchronously in DB & push server-confirmed message via SSE for peers without DataChannel
+      void (async () => {
+        try {
+          const res = await fetch(`/api/meetings/${encodeURIComponent(code)}/messages`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ content: trimmed }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) {
+            setMessages((prev) => prev.filter((m) => m.id !== clientMsgId));
+            notifySafe("error", "Pesan Gagal", data.error || "Gagal mengirim pesan.");
+            return;
+          }
+          const msg = data.message as VirtualMessageDTO;
+          appendOrReplaceChatMessage(msg, clientMsgId);
+        } catch {
+          setMessages((prev) => prev.filter((m) => m.id !== clientMsgId));
+          notifySafe("error", "Koneksi Terputus", "Pesan gagal disimpan ke server.");
+        }
+      })();
+
       return true;
-    } catch {
-      return false;
-    } finally {
-      setSendingMessage(false);
-    }
-  }, [notifySafe]);
+    },
+    [
+      appendOrReplaceChatMessage,
+      broadcastDataChannelPacket,
+      currentUserId,
+      currentUserName,
+      dbParticipants,
+      notifySafe,
+      room?.hostUserId,
+      room?.id,
+    ]
+  );
 
   const loadMoreMessages = useCallback(async () => {
     const code = roomCodeRef.current;
@@ -1488,11 +1817,29 @@ export function useLocalWebRtcRoom(params: {
     ) => {
       const code = roomCodeRef.current;
       if (!code) return;
+      if (action === "lower_hand") {
+        if (targetUserId === currentUserId) {
+          handPendingUntilRef.current = Date.now() + 4000;
+          setHandRaised(false);
+          handRaisedRef.current = false;
+        } else {
+          const cur = remoteMetaRef.current.get(targetUserId);
+          if (cur) {
+            remoteMetaRef.current.set(targetUserId, { ...cur, handRaised: false });
+          }
+          bumpMediaRevision();
+        }
+        broadcastDataChannelPacket({
+          type: "control",
+          action: "hand_lowered_by_host",
+          targetUserId,
+        });
+      }
       try {
         const res = await fetch(
           `/api/meetings/${encodeURIComponent(code)}/participants/${encodeURIComponent(targetUserId)}`,
           {
-            method: "PATCH",
+            method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action, value }),
           }
@@ -1510,7 +1857,7 @@ export function useLocalWebRtcRoom(params: {
         notifySafe("error", "Kesalahan Jaringan", "Gagal menjalankan tindakan moderasi.");
       }
     },
-    [closePeer, notifySafe, syncParticipantsAndRoom]
+    [broadcastDataChannelPacket, bumpMediaRevision, closePeer, currentUserId, notifySafe, syncParticipantsAndRoom]
   );
 
   const muteAll = useCallback(async () => {
@@ -1726,6 +2073,30 @@ export function useLocalWebRtcRoom(params: {
     speakingUsers,
   ]);
 
+  const getLocalMicStream = useCallback(() => localAudioStreamRef.current, []);
+
+  const getRemoteAudioStreams = useCallback(() => {
+    const streams: MediaStream[] = [];
+    peersRef.current.forEach((rec) => {
+      const audTracks = Array.from(rec.remoteTracks.values())
+        .filter((e) => e.track.kind === "audio" && e.track.readyState === "live")
+        .map((e) => e.track);
+      if (audTracks.length > 0) {
+        streams.push(new MediaStream(audTracks));
+      }
+    });
+    return streams;
+  }, []);
+
+  const getExtraAudioStreams = useCallback(() => {
+    const streams: MediaStream[] = [];
+    const localScrAud = localScreenStreamRef.current?.getAudioTracks().filter((t) => t.readyState === "live") || [];
+    if (localScrAud.length > 0) {
+      streams.push(new MediaStream(localScrAud));
+    }
+    return streams;
+  }, []);
+
   useEffect(() => {
     return () => {
       teardownRoomConnections();
@@ -1745,7 +2116,10 @@ export function useLocalWebRtcRoom(params: {
     sendingMessage,
     reactions,
     micEnabled,
+    micLoading,
     cameraEnabled,
+    cameraLoading,
+    bgLoading,
     screenSharing,
     handRaised,
     bgSelection,
@@ -1753,6 +2127,9 @@ export function useLocalWebRtcRoom(params: {
     selectedMicId,
     selectedSpeakerId,
     setSelectedSpeakerId,
+    getLocalMicStream,
+    getRemoteAudioStreams,
+    getExtraAudioStreams,
     joinRoom,
     leaveRoom,
     endRoomForEveryone,

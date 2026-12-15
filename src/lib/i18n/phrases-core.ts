@@ -420,7 +420,7 @@ export const PHRASES_CORE: Record<string, string> = {
   "setelah mengisi nama (dapat diubah manual).": "after entering a name (can be edited manually).",
   "Nilai opsional (Email/Perusahaan/System Operasi/Jabatan/Level/Status/Password) otomatis diisi default sistem jika dikosongkan (Email otomatis":
     "Optional values (Email/Company/Operations System/Position/Level/Status/Password) are auto-filled by system defaults if left empty (Auto email",
-  "otomatis: nama@lms-ops.id": "auto: name@lms-ops.id",
+  "otomatis: nama@lms.id": "auto: name@lms.id",
   "dari Nama; Password default:": "from Name; Default password:",
   "Nama Lengkap": "Full Name",
   "1. Nama Lengkap": "1. Full Name",
@@ -796,7 +796,7 @@ export const PHRASES_CORE: Record<string, string> = {
   "Rata-Rata": "Average",
   "rata-rata": "average",
   "• Aktivitas terakhir:": "• Last activity:",
-  "nama@lms-ops.id": "name@lms-ops.id",
+  "nama@lms.id": "name@lms.id",
   "Penilaian": "Grading",
   "Kode": "Code",
   "Aksi": "Actions",

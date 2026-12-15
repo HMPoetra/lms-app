@@ -97,7 +97,7 @@ export default function ManageVirtualMeetingsPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/meetings", { cache: "no-store" });
+      const res = await fetch("/api/meetings?engine=livekit", { cache: "no-store" });
       const data = await res.json();
       if (!res.ok || !data.ok) {
         setError(data.error || "Gagal memuat daftar Kelas Online.");
@@ -852,13 +852,15 @@ export default function ManageVirtualMeetingsPage() {
                             <ClipboardList className="w-3.5 h-3.5" />
                           </Link>
                           {room.roomStatus !== "ended" && (
-                            <Link
-                              href={`/meetings/${encodeURIComponent(room.roomCode)}`}
-                              title="Buka Pre-Join Lobby"
+                            <a
+                              href={`/meetings/${encodeURIComponent(room.roomCode)}?tab=meeting`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Buka Pre-Join Lobby di Tab Baru"
                               className="p-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 transition"
                             >
                               <Video className="w-3.5 h-3.5" />
-                            </Link>
+                            </a>
                           )}
 
                           {room.canModerate && room.roomStatus !== "ended" && (

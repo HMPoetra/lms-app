@@ -171,17 +171,16 @@ export default function JoinVirtualMeetingPage() {
                 Meeting ini sudah berakhir oleh Host.
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() =>
-                  router.push(`/meetings/${encodeURIComponent(previewRoom.roomCode)}`)
-                }
+              <a
+                href={`/meetings/${encodeURIComponent(previewRoom.roomCode)}?tab=meeting`}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition"
               >
                 <Video className="w-4 h-4" />
                 <span>Lanjut ke Pre-Join Lobby</span>
                 <ArrowRight className="w-4 h-4" />
-              </button>
+              </a>
             )}
           </div>
         )}

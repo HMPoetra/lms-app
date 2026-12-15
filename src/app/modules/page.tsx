@@ -20,9 +20,9 @@ import {
   XCircle,
 } from "lucide-react";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useFeedback } from "@/context/FeedbackContext";
 import { MasterTrainingProgramCard } from "@/components/MasterTrainingProgramCard";
@@ -83,8 +83,32 @@ import {
 } from "@/context/LMSContext";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
 import { ModalPortal } from "@/components/ui/ModalPortal";
+import { formatInvitationSummary } from "@/lib/lms-audience";
+
+type ModulePageSection = "modules" | "quiz" | "programs" | "training_names" | "history";
+
+function ModulesUrlSectionSync({
+  onSectionSync,
+}: {
+  onSectionSync: (section: ModulePageSection) => void;
+}) {
+  const searchParams = useSearchParams();
+  const sec = searchParams.get("section") || searchParams.get("tab");
+
+  useEffect(() => {
+    if (sec === "quiz" || sec === "evaluations") onSectionSync("quiz");
+    else if (sec === "programs") onSectionSync("programs");
+    else if (sec === "training-programs" || sec === "training_names") {
+      onSectionSync("training_names");
+    } else if (sec === "history") onSectionSync("history");
+    else onSectionSync("modules");
+  }, [sec, onSectionSync]);
+
+  return null;
+}
 
 export default function ModulesPage() {
+  const pathname = usePathname();
   const router = useRouter();
   const {
     currentUser,
@@ -95,6 +119,7 @@ export default function ModulesPage() {
     tieredPrograms,
     trainingNames,
     trainers,
+    jobLevels,
     schedules,
     enrollments,
     addModule,
@@ -106,9 +131,7 @@ export default function ModulesPage() {
     getUserName,
   } = useLMS();
 
-  const [activeSection, setActiveSection] = useState<
-    "modules" | "quiz" | "programs" | "training_names" | "history"
-  >("modules");
+  const [activeSection, setActiveSection] = useState<ModulePageSection>("modules");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
 
   const [moduleHistories, setModuleHistories] = useState<ModuleTrainingHistoryRecord[]>([]);
@@ -177,31 +200,38 @@ export default function ModulesPage() {
     return counts;
   }, [moduleHistories]);
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const sec = params.get("section") || params.get("tab");
-    if (sec === "quiz" || sec === "evaluations") setActiveSection("quiz");
-    else if (sec === "programs") setActiveSection("programs");
-    else if (sec === "training-programs" || sec === "training_names") setActiveSection("training_names");
-    else if (sec === "history") setActiveSection("history");
+  const handleSectionSync = useCallback((nextSection: ModulePageSection) => {
+    setActiveSection(nextSection);
   }, []);
 
-  const switchSection = (
-    next: "modules" | "quiz" | "programs" | "training_names" | "history"
-  ) => {
-    setActiveSection(next);
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
+  const switchSection = useCallback(
+    (next: ModulePageSection) => {
+      setActiveSection(next);
+      const url = new URL(
+        typeof window !== "undefined" ? window.location.href : "http://localhost/modules"
+      );
       if (next === "quiz") url.searchParams.set("section", "quiz");
       else if (next === "programs") url.searchParams.set("section", "programs");
       else if (next === "training_names") url.searchParams.set("section", "training-programs");
       else if (next === "history") url.searchParams.set("section", "history");
       else url.searchParams.delete("section");
-      window.history.replaceState(null, "", `${url.pathname}${url.search}`);
-    }
-  };
+      const qs = url.searchParams.toString();
+      const targetHref = qs ? `${pathname || "/modules"}?${qs}` : pathname || "/modules";
+      router.replace(targetHref, { scroll: false });
+    },
+    [pathname, router]
+  );
   const [navigatingModuleId, setNavigatingModuleId] = useState<number | null>(null);
+
+  useEffect(() => {
+    setNavigatingModuleId(null);
+  }, [pathname]);
+
+  useEffect(() => {
+    const resetNavigating = () => setNavigatingModuleId(null);
+    window.addEventListener("pageshow", resetNavigating);
+    return () => window.removeEventListener("pageshow", resetNavigating);
+  }, []);
   const [pageFeedback, setPageFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -416,6 +446,9 @@ export default function ModulesPage() {
 
   return (
     <div className="space-y-6">
+      <Suspense fallback={null}>
+        <ModulesUrlSectionSync onSectionSync={handleSectionSync} />
+      </Suspense>
       {/* Header - Frame Kotak */}
       <div className="bg-white rounded-2xl p-4 sm:p-6 border border-slate-200 shadow-sm flex flex-col gap-4">
         <div className="min-w-0">
@@ -837,6 +870,14 @@ export default function ModulesPage() {
                           <span>{participantCount} Peserta</span>
                         </Link>
                         <Link
+                          href={`/modules/${mod.id}#module-audience-invite`}
+                          className="flex-1 px-2.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 font-semibold flex items-center justify-center gap-1 transition"
+                          title={`Undangan: ${formatInvitationSummary(mod.invitedAudience, jobLevels)}`}
+                        >
+                          <Users className="w-3 h-3" />
+                          <span>Undang Peserta</span>
+                        </Link>
+                        <Link
                           href={`/modules/${mod.id}?section=history`}
                           className="flex-1 px-2.5 py-2 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-700 font-semibold flex items-center justify-center gap-1 transition"
                           title="Lihat atau catat History Pelatihan modul ini"
@@ -848,7 +889,10 @@ export default function ModulesPage() {
 
                       <Link
                         href={`/modules/${mod.id}`}
-                        onClick={() => setNavigatingModuleId(mod.id)}
+                        onClick={() => {
+                          setNavigatingModuleId(mod.id);
+                          dispatchNavigationStart(`/modules/${mod.id}`);
+                        }}
                         className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-blue-600 text-white text-xs font-bold flex items-center justify-between transition group"
                       >
                         <span className="flex items-center gap-2">

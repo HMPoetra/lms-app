@@ -561,10 +561,13 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
       {/* Preview Modal for Text Tutorial */}
       {previewTextResource && (
         <ModalPortal
+          scrollInContent
           onClick={() => setPreviewTextResource(null)}
-         role="dialog" aria-modal="true">
+          role="dialog"
+          aria-modal="true"
+        >
           <div
-            className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col"
+            className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-900 text-white flex items-center justify-between">

@@ -3,8 +3,9 @@
 import React from "react";
 import { ChevronLeft, ChevronRight, Database, RotateCcw } from "lucide-react";
 
-export function RepositoryStatusBadge({ status }: { status: string }) {
-  const norm = status.toLowerCase();
+export function RepositoryStatusBadge({ status }: { status?: string | null }) {
+  const safeStatus = String(status || "-");
+  const norm = safeStatus.toLowerCase();
   let cls = "bg-slate-100 text-slate-700 border-slate-200";
   if (
     norm === "aktif" ||
@@ -39,7 +40,7 @@ export function RepositoryStatusBadge({ status }: { status: string }) {
     <span
       className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${cls}`}
     >
-      {status}
+      {safeStatus}
     </span>
   );
 }

@@ -271,7 +271,7 @@ export default function DashboardPage() {
     return QUIZ_CATEGORIES.map((cat) => {
       const avg =
         activeEnrolls.length > 0
-          ? activeEnrolls.reduce((sum, e) => sum + Number(e.quizScores[cat] || 0), 0) /
+          ? activeEnrolls.reduce((sum, e) => sum + Number(e.quizScores?.[cat] || 0), 0) /
           activeEnrolls.length
           : 0;
       return {

@@ -1096,4 +1096,20 @@ export const PHRASES_EVAL_MEET: Record<string, string> = {
   "Kontrol Host": "Host Controls",
   "Akhiri Semua": "End for All",
   "Peserta Tertentu": "Invited Only",
+  "Rekam": "Record",
+  "Rekaman Disimpan": "Recording Saved",
+  "Rekaman Siap Disimpan": "Recording Ready to Save",
+  "Rekam Layar Gagal": "Screen Recording Failed",
+  "Video + Audio": "Video + Audio",
+  "Audio Only": "Audio Only",
+  "Hasil Rekaman Sesi Ini (Video+Audio & Audio Only):":
+    "This Session Recordings (Video+Audio & Audio Only):",
+  "Hentikan & Simpan Rekaman (Video+Audio & Audio Only)":
+    "Stop & Save Recording (Video+Audio & Audio Only)",
+  "Rekam Layar (Output Video+Audio & Audio Only ke perangkat)":
+    "Record Screen (Outputs Video+Audio & Audio Only to device)",
+  "Hentikan & Simpan Video+Audio + Audio Only ke Perangkat":
+    "Stop & Save Video+Audio + Audio Only to Device",
+  "Rekam Layar (Hasilkan Video+Audio & Audio Only untuk Host/Moderator)":
+    "Record Screen (Produces Video+Audio & Audio Only for Host/Moderator)",
 };

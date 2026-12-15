@@ -198,6 +198,7 @@ export const LibraryItemFormModal: React.FC<LibraryItemFormModalProps> = ({
 
   return (
     <ModalPortal
+      scrollInContent
       onClick={() => {
         if (!saving) onClose();
       }}
@@ -206,7 +207,7 @@ export const LibraryItemFormModal: React.FC<LibraryItemFormModalProps> = ({
       aria-labelledby="library-modal-title"
     >
       <div
-        className="w-full max-w-xl bg-white rounded-2xl border border-slate-200 shadow-2xl max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden my-auto"
+        className="w-full max-w-xl bg-white rounded-2xl border border-slate-200 shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}

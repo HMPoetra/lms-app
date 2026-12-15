@@ -767,4 +767,9 @@ export const DYNAMIC_PATTERNS: Array<[RegExp, (...args: string[]) => string]> = 
   [/^Detail (.+)$/, (_m, t) => `Details: ${mapTerm(t)}`],
   [/^Edit (.+)$/, (_m, l) => `Edit ${mapTerm(l)}`],
   [/^Pilih (.+)$/, (_m, code) => `Select ${code}`],
+  [/^Hasil Rekaman \((\d+) file siap di perangkat\):$/, (_m, n) => `Recordings (${n} file(s) ready on device):`],
+  [/^Hasil Rekaman Sesi \((\d+) file siap disimpan ke perangkat\):$/, (_m, n) => `Session Recordings (${n} file(s) ready to save on device):`],
+  [/^(\d+) file rekaman \(Video\+Audio & Audio Only\) siap disimpan ke perangkat Anda\.$/, (_m, n) => `${n} recording file(s) (Video+Audio & Audio Only) ready to save to your device.`],
+  [/^(\d+) file rekaman \(Video\+Audio & Audio Only\) diunduh ke perangkat Anda\.$/, (_m, n) => `${n} recording file(s) (Video+Audio & Audio Only) downloaded to your device.`],
+  [/^Merekam Voice Note\.\.\. (\d{2}:\d{2})$/, (_m, t) => `Recording Voice Note... ${t}`],
 ];

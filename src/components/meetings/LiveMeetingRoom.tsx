@@ -43,6 +43,7 @@ import {
   clearPreJoinPasscode,
   loadPreJoinPreferences,
 } from "@/lib/meeting-client-prefs";
+import { acquireBackgroundTabLock, startBackgroundTicker } from "@/lib/background-keepalive";
 import { MeetingHeader } from "./MeetingHeader";
 import { VideoStage } from "./VideoStage";
 import { MeetingControlBar } from "./MeetingControlBar";
@@ -53,6 +54,12 @@ import type {
   LiveParticipantView,
 } from "./types";
 import { ModalPortal } from "@/components/ui/ModalPortal";
+import {
+  formatRecordedFileSize,
+  triggerRecordingDownload,
+  useMeetingRecorder,
+} from "@/lib/use-meeting-recorder";
+import { Download } from "lucide-react";
 
 interface LiveMeetingRoomProps {
   roomCode: string;
@@ -205,6 +212,12 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
     }
   }, [isAuthenticated, isStoreHydrated, roomCode, router]);
   const { notify, confirm } = useFeedback();
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
+  const isAuthenticatedRef = useRef(isAuthenticated);
+  isAuthenticatedRef.current = isAuthenticated;
+  const currentUserNameRef = useRef(currentUser?.fullName || "");
+  currentUserNameRef.current = currentUser?.fullName || "";
 
   // Room & Server Metadata
   const [roomMeta, setRoomMeta] = useState<VirtualRoomDTO | null>(null);
@@ -260,6 +273,51 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
 
   const lkRoomRef = useRef<Room | null>(null);
   const sidebarOpenRef = useRef(sidebarOpen);
+
+  const recorder = useMeetingRecorder({
+    roomCode,
+    canRecord: Boolean(roomMeta?.canModerate),
+    getLocalMicStream: () => {
+      const pub = lkRoomRef.current?.localParticipant.getTrackPublication(Track.Source.Microphone);
+      const mt = pub?.track?.mediaStreamTrack;
+      return mt && mt.readyState === "live" ? new MediaStream([mt]) : null;
+    },
+    getRemoteAudioStreams: () => {
+      const streams: MediaStream[] = [];
+      const lk = lkRoomRef.current;
+      if (!lk) return streams;
+      lk.remoteParticipants.forEach((rp) => {
+        rp.trackPublications.forEach((pub) => {
+          if (pub.kind === Track.Kind.Audio && pub.track?.mediaStreamTrack?.readyState === "live") {
+            streams.push(new MediaStream([pub.track.mediaStreamTrack]));
+          }
+        });
+      });
+      return streams;
+    },
+    onRecordingStarted: () => {
+      void fetch(`/api/meetings/${encodeURIComponent(roomCode)}/events`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eventType: "recording_started" }),
+      }).catch(() => undefined);
+    },
+    onRecordingStopped: (files) => {
+      void fetch(`/api/meetings/${encodeURIComponent(roomCode)}/events`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eventType: "recording_stopped" }),
+      }).catch(() => undefined);
+      notify({
+        type: "success",
+        title: "Rekaman Disimpan",
+        message: `${files.length} file rekaman (Video+Audio & Audio Only) siap disimpan ke perangkat Anda.`,
+        category: "Kelas Online",
+      });
+    },
+    onError: (msg) =>
+      notify({ type: "error", title: "Rekam Layar Gagal", message: msg, category: "Kelas Online" }),
+  });
   const sidebarTabRef = useRef(sidebarTab);
   const screenShareModeRef = useRef<ScreenShareQualityMode>(screenShareMode);
   const intentionalLeaveRef = useRef(false);
@@ -462,7 +520,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
 
     const prefs = loadPreJoinPreferences(roomCode);
     const displayName =
-      prefs?.displayName || (isAuthenticated ? currentUser?.fullName || "" : "");
+      prefs?.displayName || (isAuthenticatedRef.current ? currentUserNameRef.current : "");
     if (prefs?.cameraDeviceId) setSelectedCameraId(prefs.cameraDeviceId);
     if (prefs?.microphoneDeviceId) setSelectedMicId(prefs.microphoneDeviceId);
     if (prefs?.speakerDeviceId) setSelectedSpeakerId(prefs.speakerDeviceId);
@@ -553,7 +611,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
           bump();
         })
         .on(RoomEvent.Reconnecting, () => {
-          notify({
+          notifyRef.current({
             type: "warning",
             title: "Menghubungkan Ulang",
             message: "Koneksi tidak stabil, mencoba reconnect otomatis...",
@@ -561,7 +619,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
           });
         })
         .on(RoomEvent.Reconnected, () => {
-          notify({
+          notifyRef.current({
             type: "success",
             title: "Terhubung Kembali",
             message: "Koneksi meeting berhasil dipulihkan.",
@@ -662,7 +720,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
         })
         .on(RoomEvent.LocalTrackUnpublished, bump)
         .on(RoomEvent.MediaDevicesError, (err: Error) => {
-          notify({
+          notifyRef.current({
             type: "error",
             title: "Kendala Perangkat Media",
             message:
@@ -767,7 +825,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
         try {
           await lkRoom.localParticipant.setMicrophoneEnabled(true);
         } catch {
-          notify({
+          notifyRef.current({
             type: "warning",
             title: "Mikrofon Tidak Aktif",
             message: "Izin mikrofon ditolak atau perangkat tidak tersedia.",
@@ -779,7 +837,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
         try {
           await lkRoom.localParticipant.setCameraEnabled(true);
         } catch {
-          notify({
+          notifyRef.current({
             type: "warning",
             title: "Kamera Tidak Aktif",
             message: "Izin kamera ditolak atau perangkat tidak tersedia.",
@@ -802,10 +860,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
     }
   }, [
     roomCode,
-    currentUser?.fullName,
-    currentUser?.id,
     disconnectAndCleanupMedia,
-    notify,
     refreshMediaDevices,
     syncParticipantsAndRoom,
     loadInitialMessages,
@@ -814,9 +869,14 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
     broadcastDataPacket,
   ]);
 
-  // Initial connect & strict unmount cleanup
+  const connectToLiveKitRef = useRef(connectToLiveKit);
+  connectToLiveKitRef.current = connectToLiveKit;
+  const disconnectCleanupRef = useRef(disconnectAndCleanupMedia);
+  disconnectCleanupRef.current = disconnectAndCleanupMedia;
+
+  // Initial connect & strict unmount cleanup (pinned to roomCode only so parent/focus renders never drop the call)
   useEffect(() => {
-    connectToLiveKit();
+    void connectToLiveKitRef.current();
 
     const handleBeforeUnload = () => {
       intentionalLeaveRef.current = true;
@@ -839,14 +899,20 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
     return () => {
       window.removeEventListener("beforeunload", handleBeforeUnload);
       intentionalLeaveRef.current = true;
-      disconnectAndCleanupMedia();
+      void disconnectCleanupRef.current();
     };
-  }, [connectToLiveKit, disconnectAndCleanupMedia, roomCode]);
+  }, [roomCode]);
 
-  // Periodic background metadata sync (waiting room, raise hand, participant list)
+  // Hold Web Lock while waiting or live so background/Alt+Tab does not freeze the meeting tab
   useEffect(() => {
     if (bootState !== "connected" && bootState !== "waiting") return;
-    const interval = setInterval(async () => {
+    return acquireBackgroundTabLock(`livekit-meeting:${roomCode}`);
+  }, [bootState, roomCode]);
+
+  // Periodic background metadata sync powered by Blob Web Worker ticker
+  useEffect(() => {
+    if (bootState !== "connected" && bootState !== "waiting") return;
+    return startBackgroundTicker(async () => {
       await syncParticipantsAndRoom();
       if (bootState === "waiting") {
         const res = await fetch(`/api/meetings/${encodeURIComponent(roomCode)}`, {
@@ -854,15 +920,14 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
         });
         const data = await res.json();
         if (data.room?.myStatus === "admitted" || data.room?.myStatus === "joined") {
-          connectToLiveKit();
+          void connectToLiveKitRef.current();
         } else if (data.room?.myStatus === "rejected") {
           setBootState("removed");
           setBootError("Permintaan bergabung Anda ditolak oleh Host.");
         }
       }
     }, 5000);
-    return () => clearInterval(interval);
-  }, [bootState, roomCode, syncParticipantsAndRoom, connectToLiveKit]);
+  }, [bootState, roomCode, syncParticipantsAndRoom]);
 
   // Build unified LiveParticipantView list combining LiveKit real-time tracks + DB metadata
   const liveParticipants = useMemo<LiveParticipantView[]>(() => {
@@ -1492,6 +1557,36 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
         </div>
       )}
 
+      {/* Host/Mod Recorded Outputs Bar */}
+      {roomMeta.canModerate && recorder.savedRecordings.length > 0 && (
+        <div className="shrink-0 bg-emerald-950/80 border-b border-emerald-600/40 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-emerald-200">
+            Hasil Rekaman ({recorder.savedRecordings.length} file siap di perangkat):
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {recorder.savedRecordings.slice(0, 4).map((rec) => (
+              <button
+                key={rec.id}
+                type="button"
+                onClick={() => triggerRecordingDownload(rec)}
+                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{rec.kind === "audio_only" ? "Audio Only" : "Video + Audio"}</span>
+                <span className="text-[10px] opacity-80">({formatRecordedFileSize(rec.sizeBytes)})</span>
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={recorder.clearSavedRecordings}
+              className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* B & C. Main Stage + Right Sidebar */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
         <VideoStage
@@ -1639,6 +1734,15 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
         }
         onLeaveClick={() => setLeaveDialogOpen(true)}
         onEndForEveryoneClick={() => setLeaveDialogOpen(true)}
+        isRecording={recorder.isRecording}
+        recordingSeconds={recorder.elapsedSeconds}
+        onToggleRecording={() => {
+          if (recorder.isRecording) {
+            void recorder.stopRecording();
+          } else {
+            void recorder.startRecording();
+          }
+        }}
       />
 
       {/* Leave / End Meeting Confirmation Modal */}

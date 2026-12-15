@@ -97,7 +97,7 @@ export const ModalPortal: React.FC<ModalPortalProps> = ({
     <div
       {...attributes}
       ref={backdropRef}
-      className={`fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center ${unbounded ? "p-0 overflow-hidden" : "p-4 overflow-y-auto"} ${className || ""}`}
+      className={`fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center ${unbounded ? "p-0 overflow-hidden" : "p-3 sm:p-5 overflow-hidden"} ${className || ""}`}
       style={{ ...attributes.style, zIndex }}
       onClick={(event) => {
         onClick?.(event);
@@ -113,7 +113,7 @@ export const ModalPortal: React.FC<ModalPortalProps> = ({
       {unbounded || scrollInContent ? (
         children
       ) : (
-        <div className="max-h-[90vh] max-w-[calc(100vw-2rem)] overflow-y-auto">
+        <div className="w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[calc(100vw-2.5rem)] max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-y-auto flex justify-center">
           {children}
         </div>
       )}

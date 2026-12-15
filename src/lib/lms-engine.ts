@@ -654,7 +654,7 @@ export function evaluateCompletionAndCertificate(params: {
     );
     const catScore = Math.min(
       100,
-      Math.max(0, safeFiniteNumber(enrollment.quizScores[pkg.category], 0))
+      Math.max(0, safeFiniteNumber(enrollment.quizScores?.[pkg.category], 0))
     );
     const hasMultiInCat = (pkgCountByCat[pkg.category] || 0) > 1;
     const catPendingReview = pendingReviewCategories.includes(pkg.category);
@@ -895,6 +895,7 @@ export function validateScheduleProposal(params: {
   modules: ModuleItem[];
   enrollments: UserTrainingEnrollment[];
   allowUnapprovedOverride?: boolean;
+  isSyllabusAutoSchedule?: boolean;
 }): ScheduleConflictResult {
   const {
     proposal,
@@ -903,6 +904,7 @@ export function validateScheduleProposal(params: {
     modules,
     enrollments,
     allowUnapprovedOverride = false,
+    isSyllabusAutoSchedule = false,
   } = params;
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -932,17 +934,18 @@ export function validateScheduleProposal(params: {
     errors.push("Modul yang dipilih tidak ditemukan.");
   } else if (
     targetModule.verificationStatus !== "Approved" &&
-    !allowUnapprovedOverride
+    !allowUnapprovedOverride &&
+    !isSyllabusAutoSchedule
   ) {
     errors.push(
       `Modul ${targetModule.moduleCode} berstatus "${targetModule.verificationStatus}". Hanya modul Approved yang boleh dijadwalkan (atau gunakan override Kepala Admin).`
     );
   } else if (
     targetModule.verificationStatus !== "Approved" &&
-    allowUnapprovedOverride
+    (allowUnapprovedOverride || isSyllabusAutoSchedule)
   ) {
     warnings.push(
-      `Override Kepala Admin: modul ${targetModule.moduleCode} berstatus ${targetModule.verificationStatus}.`
+      `Override Modul: modul ${targetModule.moduleCode} berstatus ${targetModule.verificationStatus}.`
     );
   }
 
@@ -970,12 +973,16 @@ export function validateScheduleProposal(params: {
       );
     });
 
-    if (conflictingTrainerBatches.length > 0) {
+    if (conflictingTrainerBatches.length > 0 && !isSyllabusAutoSchedule) {
       errors.push(
         `Bentrok jadwal Trainer dengan batch ${conflictingTrainerBatches
           .map((b) => b.batchCode)
           .join(", ")} (${conflictingTrainerBatches[0].startDate} s/d ${conflictingTrainerBatches[0].endDate
         }).`
+      );
+    } else if (conflictingTrainerBatches.length > 0) {
+      warnings.push(
+        `Catatan: Terdapat jadwal komponen/batch lain pada waktu yang beririsan (${conflictingTrainerBatches[0].batchCode}).`
       );
     }
   }
@@ -1818,6 +1825,12 @@ export function normalizeTieredProgramSessions(
       moduleIds: Array.from(new Set(ses.moduleIds || [])),
       quizPackageIds: Array.from(new Set(ses.quizPackageIds || [])),
       caseStudies: Array.isArray(ses.caseStudies) ? ses.caseStudies : [],
+      syllabusComponents: Array.isArray(ses.syllabusComponents)
+        ? ses.syllabusComponents.map((comp, cIdx) => ({
+            ...comp,
+            sequenceOrder: Math.max(1, Number(comp.sequenceOrder || cIdx + 1)),
+          }))
+        : [],
     }));
 }
 

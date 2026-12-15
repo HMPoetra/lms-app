@@ -2,8 +2,10 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   BookOpen,
   Briefcase,
@@ -18,12 +20,17 @@ import {
   Lock,
   Plus,
   Search,
+  Settings2,
   ShieldCheck,
   SquarePen,
   Trash2,
   Unlock,
+  UserPlus,
+  Users,
   XCircle,
 } from "lucide-react";
+import { dispatchNavigationStart } from "@/components/LoadingIndicators";
+import { formatInvitationSummary } from "@/lib/lms-audience";
 import { useFeedback } from "@/context/FeedbackContext";
 import {
   computeTieredProgramStats,
@@ -74,6 +81,7 @@ export const TieredSchoolProgramsSection: React.FC<
     quizPackages,
     caseTasks,
     tieredPrograms,
+    jobLevels,
     addTieredProgram,
     updateTieredProgram,
     deleteTieredProgram,
@@ -83,7 +91,22 @@ export const TieredSchoolProgramsSection: React.FC<
     reorderTieredProgramSessions,
     getUserName,
   } = useLMS();
+  const router = useRouter();
   const { notify: pushToast, confirm } = useFeedback();
+
+  const navigateToProgramSettings = (
+    programId: number,
+    options?: { action?: "add-session"; sessionId?: string; hash?: string }
+  ) => {
+    const query = new URLSearchParams();
+    if (options?.action) query.set("action", options.action);
+    if (options?.sessionId) query.set("session", options.sessionId);
+    const qs = query.toString();
+    const hash = options?.hash ? `#${options.hash}` : "";
+    const href = `/modules/future-leader/${programId}${qs ? `?${qs}` : ""}${hash}`;
+    dispatchNavigationStart(href);
+    router.push(href);
+  };
 
   const emitNotice = (type: "success" | "error", text: string) => {
     if (onFeedback) {
@@ -109,7 +132,7 @@ export const TieredSchoolProgramsSection: React.FC<
   const [progTitle, setProgTitle] = useState("");
   const [progDescription, setProgDescription] = useState("");
   const [progCategory, setProgCategory] = useState("Field Operations & Teknis");
-  const [progTargetLevel, setProgTargetLevel] = useState("Berjenjang L1 â†’ L3");
+  const [progTargetLevel, setProgTargetLevel] = useState("Berjenjang L1 → L3");
   const [progOwnerId, setProgOwnerId] = useState("");
   const [progStatus, setProgStatus] = useState<"Draft" | "Active" | "Archived">(
     "Active"
@@ -250,9 +273,9 @@ export const TieredSchoolProgramsSection: React.FC<
       setSelectedProgramId(res.data.id);
       emitNotice(
         "success",
-        `Program "${res.data.title}" dibuat. Silakan tambahkan Sesi #1 sekarang.`
+        `Program "${res.data.title}" dibuat. Mengalihkan ke halaman manajemen sesi & silabus...`
       );
-      openAddSessionModal(res.data);
+      navigateToProgramSettings(res.data.id, { action: "add-session" });
     } else if (res.error) {
       emitNotice("error", res.error);
     }
@@ -289,7 +312,7 @@ export const TieredSchoolProgramsSection: React.FC<
     setEditingSessionId(null);
     setSesTitle(`Sesi ${nextNumber}: `);
     setSesDescription("");
-    setSesPeriodLabel(`Periode ${nextNumber} â€¢ Rilis Berkala`);
+    setSesPeriodLabel(`Periode ${nextNumber} • Rilis Berkala`);
     setSesEstimatedHours(16);
     setSesStatus("Published");
     setSesReleasedAt(new Date().toISOString().slice(0, 10));
@@ -671,8 +694,14 @@ export const TieredSchoolProgramsSection: React.FC<
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
                       <span>Owner: <strong className="text-slate-800">{getUserName(prog.ownerTrainerId)}</strong></span>
                       {prog.targetLevel && (
-                        <span className="text-slate-400">â€¢ Target: {prog.targetLevel}</span>
+                        <span className="text-slate-400">• Target: {prog.targetLevel}</span>
                       )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-indigo-700 bg-indigo-50/70 border border-indigo-200/70 rounded-lg px-2.5 py-1">
+                      <Users className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate font-medium">
+                        {formatInvitationSummary(prog.invitedAudience, jobLevels)}
+                      </span>
                     </div>
                   </div>
 
@@ -705,28 +734,46 @@ export const TieredSchoolProgramsSection: React.FC<
                     </div>
 
                     <div
-                      className="flex items-center justify-between gap-2"
+                      className="flex flex-wrap items-center justify-between gap-2"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <button
-                        type="button"
-                        onClick={() => setSelectedProgramId(prog.id)}
-                        className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition ${isSelected
-                          ? "bg-slate-900 text-white"
-                          : "bg-slate-100 hover:bg-slate-200 text-slate-800"
-                          }`}
+                      <Link
+                        href={`/modules/future-leader/${prog.id}`}
+                        onClick={() =>
+                          dispatchNavigationStart(`/modules/future-leader/${prog.id}`)
+                        }
+                        className="flex-1 min-w-[140px] py-2 px-3 rounded-xl bg-slate-900 hover:bg-blue-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
                       >
-                        {isSelected ? "Sedang Dibuka" : "Kelola Sesi & Ketentuan"}
-                      </button>
+                        <Settings2 className="w-3.5 h-3.5" />
+                        <span>Pengaturan &amp; Silabus</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
                       {canManage && prog.allowPeriodicSessionAdd && (
                         <button
                           type="button"
-                          onClick={() => openAddSessionModal(prog)}
+                          onClick={() =>
+                            navigateToProgramSettings(prog.id, { action: "add-session" })
+                          }
                           className="inline-flex items-center gap-1 py-2 px-3 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-semibold transition"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>Tambah Sesi</span>
                         </button>
+                      )}
+                      {canManage && (
+                        <Link
+                          href={`/modules/future-leader/${prog.id}#mfl-audience-invite`}
+                          onClick={() =>
+                            dispatchNavigationStart(
+                              `/modules/future-leader/${prog.id}#mfl-audience-invite`
+                            )
+                          }
+                          className="inline-flex items-center gap-1 py-2 px-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold transition"
+                          title="Undang Peserta (Department / Job Level / Perorangan)"
+                        >
+                          <UserPlus className="w-3.5 h-3.5" />
+                          <span>Undang</span>
+                        </Link>
                       )}
                     </div>
                   </div>
@@ -765,17 +812,41 @@ export const TieredSchoolProgramsSection: React.FC<
 
                 {canManage && (
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Link
+                      href={`/modules/future-leader/${activeProgram.id}#mfl-audience-invite`}
+                      onClick={() =>
+                        dispatchNavigationStart(
+                          `/modules/future-leader/${activeProgram.id}#mfl-audience-invite`
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Undang Peserta</span>
+                    </Link>
+                    <Link
+                      href={`/modules/future-leader/${activeProgram.id}`}
+                      onClick={() =>
+                        dispatchNavigationStart(`/modules/future-leader/${activeProgram.id}`)
+                      }
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
+                    >
+                      <Settings2 className="w-3.5 h-3.5" />
+                      <span>Halaman Pengaturan Lengkap</span>
+                    </Link>
                     <button
                       type="button"
                       onClick={() => openEditProgramModal(activeProgram)}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
                     >
                       <SquarePen className="w-3.5 h-3.5" />
-                      <span>Edit Program</span>
+                      <span>Edit Info</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => openAddSessionModal(activeProgram)}
+                      onClick={() =>
+                        navigateToProgramSettings(activeProgram.id, { action: "add-session" })
+                      }
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -795,12 +866,14 @@ export const TieredSchoolProgramsSection: React.FC<
                     Belum Ada Sesi di Program Ini
                   </div>
                   <p className="text-xs text-slate-500">
-                    Tambahkan Sesi #1 beserta daftar Modul, Quiz/Games, dan Studi Kasus sesuai ketentuan Trainer.
+                    Buka halaman pengaturan sesi &amp; silabus untuk menambahkan Sesi #1 beserta daftar Modul, Quiz/Games, Audio/VN, Studi Kasus, dan jadwal otomatis.
                   </p>
                   {canManage && (
                     <button
                       type="button"
-                      onClick={() => openAddSessionModal(activeProgram)}
+                      onClick={() =>
+                        navigateToProgramSettings(activeProgram.id, { action: "add-session" })
+                      }
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -912,11 +985,15 @@ export const TieredSchoolProgramsSection: React.FC<
                               </button>
                               <button
                                 type="button"
-                                onClick={() => openEditSessionModal(activeProgram, ses)}
+                                onClick={() =>
+                                  navigateToProgramSettings(activeProgram.id, {
+                                    sessionId: ses.id,
+                                  })
+                                }
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-semibold transition"
                               >
                                 <SquarePen className="w-3 h-3" />
-                                <span>Atur Sesi</span>
+                                <span>Atur Sesi &amp; Silabus</span>
                               </button>
                               <button
                                 type="button"
@@ -1033,7 +1110,7 @@ export const TieredSchoolProgramsSection: React.FC<
                                       {mod.moduleTitle}
                                     </div>
                                     <div className="text-[10px] text-slate-500 mt-1">
-                                      {mod.totalMaterials} Item â€¢ KKM {mod.passingGrade} â€¢{" "}
+                                      {mod.totalMaterials} Item • KKM {mod.passingGrade} •{" "}
                                       {mod.standardHours} Jam
                                     </div>
                                   </Link>
@@ -1183,7 +1260,9 @@ export const TieredSchoolProgramsSection: React.FC<
                   {canManage && activeProgram.allowPeriodicSessionAdd && (
                     <button
                       type="button"
-                      onClick={() => openAddSessionModal(activeProgram)}
+                      onClick={() =>
+                        navigateToProgramSettings(activeProgram.id, { action: "add-session" })
+                      }
                       className="w-full p-4 rounded-2xl border-2 border-dashed border-blue-200 hover:border-blue-400 bg-blue-50/40 hover:bg-blue-50/80 text-blue-700 text-xs font-semibold flex items-center justify-center gap-2 transition"
                     >
                       <Plus className="w-4 h-4" />
@@ -1202,11 +1281,12 @@ export const TieredSchoolProgramsSection: React.FC<
       {/* Modal Create / Edit Megavision Future Leader */}
       {programModalOpen && (
         <ModalPortal
+          scrollInContent
           onClose={() => setProgramModalOpen(false)}
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-y-auto my-auto p-5 sm:p-6 shadow-2xl overflow-hidden my-auto border border-slate-200">
+          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base sm:text-lg font-bold text-slate-900">
                 {editingProgramId !== null
@@ -1363,11 +1443,12 @@ export const TieredSchoolProgramsSection: React.FC<
       {/* Modal Create / Edit Session Builder */}
       {sessionModalOpen && (
         <ModalPortal
+          scrollInContent
           onClose={() => setSessionModalOpen(false)}
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-y-auto my-auto p-5 sm:p-6 shadow-2xl overflow-hidden my-auto border border-slate-200">
+          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <h3 className="text-base sm:text-lg font-bold text-slate-900">
@@ -1416,7 +1497,7 @@ export const TieredSchoolProgramsSection: React.FC<
                       type="text"
                       value={sesPeriodLabel}
                       onChange={(e) => setSesPeriodLabel(e.target.value)}
-                      placeholder="Contoh: Periode 2 â€¢ Minggu Ke-3"
+                      placeholder="Contoh: Periode 2 • Minggu Ke-3"
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 outline-none"
                     />
                   </div>

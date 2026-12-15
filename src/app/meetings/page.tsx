@@ -55,7 +55,7 @@ export default function VirtualMeetingsHubPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/meetings", { cache: "no-store" });
+      const res = await fetch("/api/meetings?engine=livekit", { cache: "no-store" });
       const data = await res.json();
       if (!res.ok || !data.ok) {
         setError(data.error || "Gagal memuat daftar ruang virtual.");
@@ -112,7 +112,20 @@ export default function VirtualMeetingsHubPage() {
       });
       return;
     }
-    router.push(`/meetings/${encodeURIComponent(code)}`);
+    if (code.startsWith("LCL-")) {
+      notify({
+        type: "warning",
+        title: "Kode Kelas Online Local",
+        message: "Silakan buka menu Kelas Online Local untuk bergabung dengan kode LCL.",
+        category: "Kelas Online",
+      });
+      return;
+    }
+    const targetUrl = `/meetings/${encodeURIComponent(code)}?tab=meeting`;
+    const opened = window.open(targetUrl, "_blank", "noopener,noreferrer");
+    if (!opened) {
+      router.push(targetUrl);
+    }
   };
 
   const handleCopyLink = async (roomCode: string) => {
@@ -212,13 +225,6 @@ export default function VirtualMeetingsHubPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <Link
-              href="/meetings/local"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-sm font-semibold transition whitespace-nowrap"
-            >
-              <Radio className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Kelas Online Local</span>
-            </Link>
             {canCreate && (
               <Link
                 href="/meetings/create"
@@ -473,13 +479,15 @@ export default function VirtualMeetingsHubPage() {
                 <div className="flex items-center gap-2 pt-1">
                   {room.roomStatus !== "ended" ? (
                     <>
-                      <Link
-                        href={`/meetings/${encodeURIComponent(room.roomCode)}`}
+                      <a
+                        href={`/meetings/${encodeURIComponent(room.roomCode)}?tab=meeting`}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition"
                       >
                         <Video className="w-4 h-4 shrink-0" />
                         <span>{room.roomStatus === "active" ? "Gabung" : "Masuk"}</span>
-                      </Link>
+                      </a>
                       <Link
                         href={`/meetings/${encodeURIComponent(room.roomCode)}/detail`}
                         aria-label="Detail Sesi & History Absensi"

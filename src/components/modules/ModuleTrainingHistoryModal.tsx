@@ -108,6 +108,10 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
   const [selectedResources, setSelectedResources] = useState<HistoryResourceSnapshot[]>([]);
 
   const [showAllMeetings, setShowAllMeetings] = useState(false);
+  const [showAllMeetingsList, setShowAllMeetingsList] = useState(false);
+  const [showAllQuizzesList, setShowAllQuizzesList] = useState(false);
+  const [showAllLibraryList, setShowAllLibraryList] = useState(false);
+  const [showAllMaterialsList, setShowAllMaterialsList] = useState(false);
   const [quizFilter, setQuizFilter] = useState<"used" | "module" | "all">("all");
   const [resourceTab, setResourceTab] = useState<"library" | "materials" | "custom">("library");
   const [resourceSearch, setResourceSearch] = useState("");
@@ -127,6 +131,10 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
     if (!open) return;
     setErrorMsg(null);
     setSaving(false);
+    setShowAllMeetingsList(false);
+    setShowAllQuizzesList(false);
+    setShowAllLibraryList(false);
+    setShowAllMaterialsList(false);
     setResourceSearch("");
     setCustomTitle("");
     setCustomUrl("");
@@ -375,14 +383,17 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
 
   return (
     <ModalPortal
+      scrollInContent
       onClick={() => !saving && onClose()}
-     role="dialog" aria-modal="true">
+      role="dialog"
+      aria-modal="true"
+    >
       <div
-        className="w-full max-w-4xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)]"
+        className="w-full max-w-4xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
+        <div className="shrink-0 px-5 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
               <History className="w-4.5 h-4.5" />
@@ -414,8 +425,9 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
           </button>
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-5">
+        {/* Form Body + Pinned Footer (single scrollbar only) */}
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col">
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
           {errorMsg && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
@@ -440,7 +452,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
               >
                 {modules.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.moduleCode} â€” {m.moduleTitle} ({m.verificationStatus})
+                    {m.moduleCode} — {m.moduleTitle} ({m.verificationStatus})
                   </option>
                 ))}
               </select>
@@ -502,7 +514,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                 <option value="">-- Tidak terikat batch tertentu --</option>
                 {moduleSchedules.map((sc) => (
                   <option key={sc.id} value={sc.id}>
-                    {sc.batchCode} ({sc.startDate} â€¢ {sc.method} â€¢ {sc.participantCount} Peserta)
+                    {sc.batchCode} ({sc.startDate} • {sc.method} • {sc.participantCount} Peserta)
                   </option>
                 ))}
               </select>
@@ -579,8 +591,9 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-52 overflow-y-auto pr-1">
-                {visibleMeetings.map((rm) => {
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {(showAllMeetingsList ? visibleMeetings : visibleMeetings.slice(0, 6)).map((rm) => {
                   const active = isMeetingSelected(rm.roomCode);
                   return (
                     <button
@@ -640,8 +653,8 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                         </div>
                         <div className="text-[10px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                           <span>Host: {rm.hostName}</span>
-                          <span>â€¢ {rm.joinedParticipantCount} Peserta</span>
-                          <span>â€¢ {rm.messageCount} Chat</span>
+                          <span>• {rm.joinedParticipantCount} Peserta</span>
+                          <span>• {rm.messageCount} Chat</span>
                         </div>
                         {rm.endedAt && (
                           <div className="text-[10px] text-slate-400">
@@ -652,6 +665,18 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                     </button>
                   );
                 })}
+                </div>
+                {visibleMeetings.length > 6 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllMeetingsList((v) => !v)}
+                    className="text-[11px] font-semibold text-emerald-700 hover:underline"
+                  >
+                    {showAllMeetingsList
+                      ? tr("Tampilkan lebih sedikit", "Show fewer")
+                      : tr(`Tampilkan semua (${visibleMeetings.length})`, `Show all (${visibleMeetings.length})`)}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -704,8 +729,9 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                 Tidak ada paket Quiz untuk filter ini.
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
-                {visibleQuizzes.map((qz) => {
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {(showAllQuizzesList ? visibleQuizzes : visibleQuizzes.slice(0, 6)).map((qz) => {
                   const active = isQuizSelected(qz.quizPackageId);
                   return (
                     <button
@@ -744,7 +770,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                           </span>
                           {qz.isUsed ? (
                             <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                              Dipakai â€¢ {qz.submissionCount} Jawaban
+                              Dipakai • {qz.submissionCount} Jawaban
                             </span>
                           ) : (
                             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
@@ -757,7 +783,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                         </div>
                         {qz.averageScore !== null && (
                           <div className="text-[10px] text-slate-500">
-                            {qz.uniqueParticipantCount} Peserta â€¢ Rata-rata skor:{" "}
+                            {qz.uniqueParticipantCount} Peserta • Rata-rata skor:{" "}
                             <strong className="text-slate-800">{qz.averageScore}</strong>
                           </div>
                         )}
@@ -765,6 +791,18 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                     </button>
                   );
                 })}
+                </div>
+                {visibleQuizzes.length > 6 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllQuizzesList((v) => !v)}
+                    className="text-[11px] font-semibold text-purple-700 hover:underline"
+                  >
+                    {showAllQuizzesList
+                      ? tr("Tampilkan lebih sedikit", "Show fewer")
+                      : tr(`Tampilkan semua (${visibleQuizzes.length})`, `Show all (${visibleQuizzes.length})`)}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -838,13 +876,17 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
             )}
 
             {resourceTab === "library" && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
-                {visibleLibraryResources.length === 0 ? (
-                  <div className="sm:col-span-2 p-3 rounded-xl bg-white border border-dashed border-blue-200 text-xs text-slate-500 text-center">
-                    Tidak ada item Pustaka Kerja yang cocok dengan filter.
-                  </div>
-                ) : (
-                  visibleLibraryResources.map((lib) => {
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {visibleLibraryResources.length === 0 ? (
+                    <div className="sm:col-span-2 p-3 rounded-xl bg-white border border-dashed border-blue-200 text-xs text-slate-500 text-center">
+                      Tidak ada item Pustaka Kerja yang cocok dengan filter.
+                    </div>
+                  ) : (
+                    (showAllLibraryList
+                      ? visibleLibraryResources
+                      : visibleLibraryResources.slice(0, 6)
+                    ).map((lib) => {
                     const active = isResourceSelected(lib.id);
                     return (
                       <button
@@ -888,7 +930,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                             </span>
                             {lib.viewCount > 0 && (
                               <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800">
-                                Dibuka {lib.viewCount}Ã—
+                                Dibuka {lib.viewCount}×
                               </span>
                             )}
                           </div>
@@ -902,18 +944,37 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                       </button>
                     );
                   })
+                  )}
+                </div>
+                {visibleLibraryResources.length > 6 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllLibraryList((v) => !v)}
+                    className="text-[11px] font-semibold text-blue-700 hover:underline"
+                  >
+                    {showAllLibraryList
+                      ? tr("Tampilkan lebih sedikit", "Show fewer")
+                      : tr(
+                          `Tampilkan semua (${visibleLibraryResources.length})`,
+                          `Show all (${visibleLibraryResources.length})`
+                        )}
+                  </button>
                 )}
               </div>
             )}
 
             {resourceTab === "materials" && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
-                {visibleModuleMaterials.length === 0 ? (
-                  <div className="sm:col-span-2 p-3 rounded-xl bg-white border border-dashed border-blue-200 text-xs text-slate-500 text-center">
-                    Belum ada sub-materi PDF/Video/Slide/Praktik pada modul.
-                  </div>
-                ) : (
-                  visibleModuleMaterials.map((mat) => {
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {visibleModuleMaterials.length === 0 ? (
+                    <div className="sm:col-span-2 p-3 rounded-xl bg-white border border-dashed border-blue-200 text-xs text-slate-500 text-center">
+                      Belum ada sub-materi PDF/Video/Slide/Praktik pada modul.
+                    </div>
+                  ) : (
+                    (showAllMaterialsList
+                      ? visibleModuleMaterials
+                      : visibleModuleMaterials.slice(0, 6)
+                    ).map((mat) => {
                     const active = isResourceSelected(mat.id);
                     return (
                       <button
@@ -926,7 +987,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                             materialId: mat.materialId,
                             category: mat.category,
                             title: mat.title,
-                            parentTitle: `${mat.moduleCode} â€” ${mat.moduleTitle}`,
+                            parentTitle: `${mat.moduleCode} — ${mat.moduleTitle}`,
                             contentUrl: mat.contentUrl,
                             fileName: null,
                             contentBody: mat.contentBody,
@@ -963,12 +1024,27 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                             {mat.title}
                           </div>
                           <div className="text-[10px] text-slate-500 truncate">
-                            {mat.moduleCode} â€” {mat.moduleTitle}
+                            {mat.moduleCode} — {mat.moduleTitle}
                           </div>
                         </div>
                       </button>
                     );
                   })
+                  )}
+                </div>
+                {visibleModuleMaterials.length > 6 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllMaterialsList((v) => !v)}
+                    className="text-[11px] font-semibold text-blue-700 hover:underline"
+                  >
+                    {showAllMaterialsList
+                      ? tr("Tampilkan lebih sedikit", "Show fewer")
+                      : tr(
+                          `Tampilkan semua (${visibleModuleMaterials.length})`,
+                          `Show all (${visibleModuleMaterials.length})`
+                        )}
+                  </button>
                 )}
               </div>
             )}
@@ -1101,13 +1177,15 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
             />
           </div>
 
-          {/* Footer Submit */}
-          <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2.5">
+          </div>
+
+          {/* Pinned Footer Submit */}
+          <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 bg-slate-50/90 flex flex-wrap items-center justify-end gap-2.5">
             <button
               type="button"
               disabled={saving}
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               {tr("Batal", "Cancel")}
             </button>

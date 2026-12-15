@@ -21,6 +21,7 @@ import {
   ShieldCheck,
   SquarePen,
   Video,
+  Volume2,
   Wrench,
 } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
@@ -66,6 +67,8 @@ function getMaterialTypeIcon(contentType: ModuleMaterial["contentType"]) {
   switch (contentType) {
     case "Video":
       return Video;
+    case "Audio":
+      return Volume2;
     case "PDF":
       return FileText;
     case "Slide":

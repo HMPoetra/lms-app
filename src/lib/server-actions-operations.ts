@@ -170,7 +170,7 @@ function buildExternalTraineeUser(params: {
   return {
     id: params.traineeId,
     fullName: params.fullName,
-    email: `${params.traineeId.toLowerCase()}@participant.megavision.local`,
+    email: `${params.traineeId.toLowerCase()}@lms.id`,
     phoneNumber: params.phoneNumber || "-",
     role: "trainee",
     gender: params.gender,
@@ -1607,10 +1607,10 @@ export function handleOperationsAction(params: {
 
     /* ------------------- TRAINING SCHEDULES & ATTENDANCE ------------------- */
     case "ADD_SCHEDULE": {
-      if (!hasPermission(actor.role, "manage_schedule")) {
+      if (!hasPermission(actor.role, "manage_schedule") && !hasPermission(actor.role, "manage_module")) {
         return fail("Anda tidak memiliki izin membuat jadwal pelatihan.");
       }
-      const raw = (p.schedule || {}) as Partial<TrainingSchedule>;
+      const raw = (p.schedule || {}) as Partial<TrainingSchedule> & { isSyllabusSchedule?: boolean };
       const validInput = validateScheduleInput({
         moduleId: raw.moduleId,
         trainerId: raw.trainerId,
@@ -1627,9 +1627,11 @@ export function handleOperationsAction(params: {
       const targetMod = snap.modules.find((m) => m.id === validInput.data!.moduleId);
       if (!targetMod) return fail("Modul pelatihan tidak ditemukan.");
 
-      const wantOverride = Boolean(raw.overrideUnapprovedReason);
+      const isSyllabusAuto = Boolean(raw.isSyllabusSchedule) || raw.overrideUnapprovedReason === "AUTO_SYLLABUS";
+      const wantOverride = Boolean(raw.overrideUnapprovedReason) && !isSyllabusAuto;
       const allowOverride =
-        wantOverride && hasPermission(actor.role, "override_schedule_unapproved_module");
+        isSyllabusAuto ||
+        (wantOverride && hasPermission(actor.role, "override_schedule_unapproved_module"));
       if (wantOverride && !allowOverride) {
         return fail("Hanya Kepala Admin yang berwenang melakukan override modul belum Approved.");
       }
@@ -1644,6 +1646,7 @@ export function handleOperationsAction(params: {
         modules: snap.modules,
         enrollments: snap.enrollments,
         allowUnapprovedOverride: allowOverride,
+        isSyllabusAutoSchedule: isSyllabusAuto,
       });
       if (!conflict.ok) return fail(conflict.errors[0]);
 
@@ -2262,10 +2265,13 @@ export function handleOperationsAction(params: {
         return fail("Nama peserta dan modul pelatihan valid wajib diisi.");
       }
 
+      const rawEmailOrName = fullName.toLowerCase();
       const linkedUser = raw.traineeId
         ? snap.users.find((u) => u.id === String(raw.traineeId))
         : snap.users.find(
-          (u) => u.fullName.trim().toLowerCase() === fullName.toLowerCase()
+          (u) =>
+            u.email.trim().toLowerCase() === rawEmailOrName ||
+            u.fullName.trim().toLowerCase() === rawEmailOrName
         );
       const nextId = snap.enrollments.reduce((mx, e) => Math.max(mx, e.id), 0) + 1;
       const traineeId = linkedUser

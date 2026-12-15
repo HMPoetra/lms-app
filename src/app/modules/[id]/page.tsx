@@ -31,8 +31,10 @@ import {
   SquarePen,
   Trash2,
   Unlock,
+  UserPlus,
   Users,
   Video,
+  Volume2,
   Wrench,
   Zap,
 } from "lucide-react";
@@ -51,8 +53,12 @@ import {
   getQueueVisualKind,
   ModuleMaterial,
   QUEUE_VISUAL_KIND_STYLES,
+  TrainingMethod,
   UnifiedModuleQueueItem,
 } from "@/context/LMSContext";
+import { AudienceInvitationPanel } from "@/components/AudienceInvitationPanel";
+import { SyllabusScheduleInputs } from "@/components/SyllabusScheduleInputs";
+import { computeEndTimeFromStart, formatInvitationSummary } from "@/lib/lms-audience";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
 import { MaterialFileDropzone } from "@/components/MaterialFileDropzone";
 import { detectInternalMeetingCode } from "@/components/meetings/EmbeddedMeetingCard";
@@ -108,11 +114,13 @@ export default function ModuleSubMaterialsPage() {
     modules,
     materials,
     schedules,
+    jobLevels,
     quizPackages,
     assessmentSubmissions,
     mcQuestions,
     getQuizPackagesForModule,
     updateQuizPackageModules,
+    updateModuleAudience,
     updateAssessmentSubmissionScore,
     addMaterial,
     updateMaterial,
@@ -169,6 +177,7 @@ export default function ModuleSubMaterialsPage() {
   const [matType, setMatType] = useState<
     | "PDF"
     | "Video"
+    | "Audio"
     | "Slide"
     | "Text"
     | "Praktik"
@@ -180,7 +189,7 @@ export default function ModuleSubMaterialsPage() {
   const [matUrl, setMatUrl] = useState("");
   const [matDesc, setMatDesc] = useState("");
   const [matBody, setMatBody] = useState("");
-  const [matMinutes, setMatMinutes] = useState<number>(60);
+  const [matMinutes, setMatMinutes] = useState<string>("60");
   const [editingMaterialModal, setEditingMaterialModal] =
     useState<ModuleMaterial | null>(null);
   const [editMatTitle, setEditMatTitle] = useState("");
@@ -189,7 +198,7 @@ export default function ModuleSubMaterialsPage() {
   const [editMatUrl, setEditMatUrl] = useState("");
   const [editMatDesc, setEditMatDesc] = useState("");
   const [editMatBody, setEditMatBody] = useState("");
-  const [editMatMinutes, setEditMatMinutes] = useState<number>(30);
+  const [editMatMinutes, setEditMatMinutes] = useState<string>("30");
   const [editMatMandatory, setEditMatMandatory] = useState<boolean>(true);
   const [previewResource, setPreviewResource] = useState<{
     url: string;
@@ -202,6 +211,12 @@ export default function ModuleSubMaterialsPage() {
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [subMatTab, setSubMatTab] = useState<"manual" | "meeting" | "quiz" | "exam">("manual");
+  const [schedAutoEnabled, setSchedAutoEnabled] = useState(true);
+  const [schedDate, setSchedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [schedStartTime, setSchedStartTime] = useState("09:00");
+  const [schedEndTime, setSchedEndTime] = useState("10:00");
+  const [schedMethod, setSchedMethod] = useState<TrainingMethod>("Online");
+  const [schedRoomOrLink, setSchedRoomOrLink] = useState("");
   const [selectedQuizId, setSelectedQuizId] = useState<string>("");
   const [quickLinkQuizId, setQuickLinkQuizId] = useState<string>("");
   const [quizSequenceOrder, setQuizSequenceOrder] = useState<number>(1);
@@ -471,6 +486,19 @@ export default function ModuleSubMaterialsPage() {
     );
     const duration = Math.max(5, Number(meetingMatMinutes) || 60);
 
+    const currentSchedPayload =
+      schedAutoEnabled && schedDate && schedStartTime
+        ? {
+            enabled: true,
+            startDate: schedDate,
+            endDate: schedDate,
+            startTime: schedStartTime,
+            endTime: schedEndTime || computeEndTimeFromStart(schedStartTime, duration),
+            method: schedMethod,
+            roomOrLink: schedRoomOrLink.trim() || undefined,
+          }
+        : undefined;
+
     if (meetingInsertMode === "existing") {
       if (!selectedMeetingRoom) {
         notify({
@@ -496,12 +524,13 @@ export default function ModuleSubMaterialsPage() {
         sequenceOrder: targetOrder,
         estimatedMinutes: duration,
         isMandatory: meetingMandatory,
-      });
+      }, currentSchedPayload);
       setMeetingMatTitle("");
       setMeetingMatDesc("");
+      setSchedRoomOrLink("");
       setMeetingSequenceOrder(activeMaterials.length + 2);
       setMeetingSuccessToast(
-        `Sesi "${title}" (${selectedMeetingRoom.roomCode}) disisipkan pada urutan #${targetOrder}.`
+        `Sesi "${title}" (${selectedMeetingRoom.roomCode}) disisipkan pada urutan #${targetOrder}${currentSchedPayload ? " & ditambahkan ke Jadwal" : ""}.`
       );
       setTimeout(() => setMeetingSuccessToast(null), 4500);
       return;
@@ -571,15 +600,16 @@ export default function ModuleSubMaterialsPage() {
         sequenceOrder: targetOrder,
         estimatedMinutes: duration,
         isMandatory: meetingMandatory,
-      });
+      }, currentSchedPayload);
 
       setMeetingMatTitle("");
       setMeetingMatDesc("");
       setNewMeetingPasscode("");
       setNewMeetingWaitingRoom(false);
+      setSchedRoomOrLink("");
       setMeetingSequenceOrder(activeMaterials.length + 2);
       setMeetingSuccessToast(
-        `Room baru ${createdRoom.roomCode} dibuat & disisipkan pada urutan #${targetOrder}.`
+        `Room baru ${createdRoom.roomCode} dibuat & disisipkan pada urutan #${targetOrder}${currentSchedPayload ? " + masuk ke Jadwal" : ""}.`
       );
       setTimeout(() => setMeetingSuccessToast(null), 5000);
       await fetchAvailableMeetingRooms();
@@ -620,6 +650,19 @@ export default function ModuleSubMaterialsPage() {
   const handleAddSubMaterial = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeModule || !matTitle.trim()) return;
+    const durationMinutes = Math.max(1, Number(matMinutes) || 15);
+    const schedPayload =
+      schedAutoEnabled && schedDate && schedStartTime
+        ? {
+            enabled: true,
+            startDate: schedDate,
+            endDate: schedDate,
+            startTime: schedStartTime,
+            endTime: schedEndTime || computeEndTimeFromStart(schedStartTime, durationMinutes),
+            method: schedMethod,
+            roomOrLink: schedRoomOrLink.trim() || undefined,
+          }
+        : undefined;
     addMaterial({
       moduleId: activeModule.id,
       materialTitle: matTitle.trim(),
@@ -628,12 +671,22 @@ export default function ModuleSubMaterialsPage() {
       description: matDesc.trim() || undefined,
       contentBody: matBody.trim() || undefined,
       sequenceOrder: activeMaterials.length + 1,
-      estimatedMinutes: matMinutes,
+      estimatedMinutes: durationMinutes,
       isMandatory: true,
-    });
+    }, schedPayload);
+    if (schedPayload) {
+      notify({
+        type: "success",
+        title: "Ditambahkan ke Silabus & Jadwal",
+        message: `Komponen "${matTitle.trim()}" dijadwalkan pada ${schedPayload.startDate} (${schedPayload.startTime}–${schedPayload.endTime}).`,
+        category: "Jadwal",
+      });
+    }
     setMatTitle("");
     setMatDesc("");
     setMatBody("");
+    setMatMinutes("60");
+    setSchedRoomOrLink("");
   };
 
   const openEditMaterialModal = (mat: ModuleMaterial) => {
@@ -643,7 +696,7 @@ export default function ModuleSubMaterialsPage() {
     setEditMatUrl(mat.contentUrl);
     setEditMatDesc(mat.description || "");
     setEditMatBody(mat.contentBody || "");
-    setEditMatMinutes(mat.estimatedMinutes);
+    setEditMatMinutes(String(Math.max(1, Number(mat.estimatedMinutes) || 15)));
     setEditMatMandatory(mat.isMandatory !== false);
   };
 
@@ -656,7 +709,7 @@ export default function ModuleSubMaterialsPage() {
       contentUrl: editMatUrl.trim(),
       description: editMatDesc.trim() || undefined,
       contentBody: editMatBody.trim() || undefined,
-      estimatedMinutes: Math.max(5, Number(editMatMinutes) || 15),
+      estimatedMinutes: Math.max(1, Number(editMatMinutes) || 15),
       isMandatory: editMatMandatory,
     });
     setEditingMaterialModal(null);
@@ -722,6 +775,18 @@ export default function ModuleSubMaterialsPage() {
     const quiz = selectedQuizPkg;
     if (!quiz) return;
     const targetOrder = Math.max(1, Number(quizSequenceOrder) || activeMaterials.length + 1);
+    const schedPayload =
+      schedAutoEnabled && schedDate && schedStartTime
+        ? {
+            enabled: true,
+            startDate: schedDate,
+            endDate: schedDate,
+            startTime: schedStartTime,
+            endTime: schedEndTime || computeEndTimeFromStart(schedStartTime, quiz.estimatedMinutes),
+            method: schedMethod,
+            roomOrLink: schedRoomOrLink.trim() || undefined,
+          }
+        : undefined;
 
     insertQuizAsMaterial(activeModule.id, {
       title: quiz.title,
@@ -732,9 +797,12 @@ export default function ModuleSubMaterialsPage() {
       quizIsManuallyUnlocked: quizInitiallyUnlocked,
       requiredMaterialTitle: quizSelectedPrereqTitle,
       zoomMeetingTitle: "Workshop Hands-on Dropcore FTTH & K3 Panjat Tiang (Live via Zoom)",
-    });
+    }, schedPayload);
 
-    setQuizSuccessToast(`Kuis "${quiz.title}" berhasil disisipkan pada urutan #${targetOrder}!`);
+    setSchedRoomOrLink("");
+    setQuizSuccessToast(
+      `Kuis "${quiz.title}" berhasil disisipkan pada urutan #${targetOrder}${schedPayload ? " & masuk ke Jadwal" : ""}!`
+    );
     setTimeout(() => setQuizSuccessToast(null), 4000);
   };
 
@@ -767,6 +835,18 @@ export default function ModuleSubMaterialsPage() {
     const checkpointMat = activeMaterials.find(
       (m, idx) => (m.sequenceOrder || idx + 1) === examCheckpointOrder
     );
+    const schedPayload =
+      schedAutoEnabled && schedDate && schedStartTime
+        ? {
+            enabled: true,
+            startDate: schedDate,
+            endDate: schedDate,
+            startTime: schedStartTime,
+            endTime: schedEndTime || computeEndTimeFromStart(schedStartTime, examMinutes),
+            method: schedMethod,
+            roomOrLink: schedRoomOrLink.trim() || undefined,
+          }
+        : undefined;
 
     insertExamAsMaterial(activeModule.id, {
       title: examTitle,
@@ -780,7 +860,7 @@ export default function ModuleSubMaterialsPage() {
         examGatingMode === "checkpoint"
           ? checkpointMat?.materialTitle || `Materi #${examCheckpointOrder}`
           : undefined,
-    });
+    }, schedPayload);
 
     const ruleSummary =
       examGatingMode === "checkpoint"
@@ -789,8 +869,9 @@ export default function ModuleSubMaterialsPage() {
           ? `Syarat: Seluruh Materi #${activeMaterials.length} Tuntas`
           : "Bebas Akses Langsung";
 
+    setSchedRoomOrLink("");
     setExamSuccessToast(
-      `Ujian Akhir "${examTitle}" berhasil disisipkan di posisi #${activeMaterials.length + 1} (${ruleSummary})!`
+      `Ujian Akhir "${examTitle}" berhasil disisipkan di posisi #${activeMaterials.length + 1} (${ruleSummary})${schedPayload ? " & ditambahkan ke Jadwal" : ""}!`
     );
     setTimeout(() => setExamSuccessToast(null), 4500);
   };
@@ -840,6 +921,8 @@ export default function ModuleSubMaterialsPage() {
         return <FileText className="w-4 h-4 text-rose-600" />;
       case "Video":
         return <Video className="w-4 h-4 text-blue-600" />;
+      case "Audio":
+        return <Volume2 className="w-4 h-4 text-indigo-600" />;
       case "Slide":
         return <Presentation className="w-4 h-4 text-amber-600" />;
       case "Text":
@@ -1027,6 +1110,18 @@ export default function ModuleSubMaterialsPage() {
                   {moduleHistories.length}
                 </span>
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  document
+                    .getElementById("module-audience-invite")
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-[11px] font-bold text-indigo-800 transition"
+              >
+                <UserPlus className="w-3 h-3 text-indigo-600" />
+                <span>Undang Peserta: {formatInvitationSummary(activeModule.invitedAudience, jobLevels)}</span>
+              </button>
               {activeModuleBatches.length > 0 && activeModule.verificationStatus === "Approved" && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900">
                   <AlertTriangle className="w-3 h-3 text-amber-600" />
@@ -1059,7 +1154,7 @@ export default function ModuleSubMaterialsPage() {
         </div>
       </div>
 
-      {/* Inbox ACC & Penilaian Tugas Mandiri Peserta (Modul Aktif) */}
+        {/* Inbox ACC & Penilaian Tugas Mandiri Peserta (Modul Aktif) */}
       {inboxOpen && (
         <section id="module-submission-inbox" className="scroll-mt-4">
           <TrainerSubmissionInboxPanel
@@ -1303,6 +1398,16 @@ export default function ModuleSubMaterialsPage() {
 
                         <div className="flex items-center gap-2 text-[11px] text-slate-500 flex-wrap">
                           <span>{item.estimatedMinutes} mnt</span>
+                          {mat?.scheduleDate && mat?.scheduleStartTime && (
+                            <>
+                              <span>•</span>
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-semibold text-[10px]">
+                                <CalendarDays className="w-2.5 h-2.5" />
+                                {mat.scheduleDate} ({mat.scheduleStartTime}
+                                {mat.scheduleEndTime ? `–${mat.scheduleEndTime}` : ""})
+                              </span>
+                            </>
+                          )}
                           {linkedPkg && (
                             <>
                               <span>•</span>
@@ -1867,6 +1972,23 @@ export default function ModuleSubMaterialsPage() {
                 <span>Wajib diikuti peserta sebagai syarat kelulusan modul (Mandatory)</span>
               </label>
 
+              <SyllabusScheduleInputs
+                enabled={schedAutoEnabled}
+                onEnabledChange={setSchedAutoEnabled}
+                startDate={schedDate}
+                onStartDateChange={setSchedDate}
+                startTime={schedStartTime}
+                onStartTimeChange={setSchedStartTime}
+                endTime={schedEndTime}
+                onEndTimeChange={setSchedEndTime}
+                method={schedMethod}
+                onMethodChange={setSchedMethod}
+                roomOrLink={schedRoomOrLink}
+                onRoomOrLinkChange={setSchedRoomOrLink}
+                durationMinutes={Math.max(5, Number(meetingMatMinutes) || 60)}
+                accent="emerald"
+              />
+
               <button
                 type="submit"
                 disabled={
@@ -2148,6 +2270,23 @@ export default function ModuleSubMaterialsPage() {
                 Catatan: Kuis akan langsung ditempatkan pada posisi <strong>#{quizSequenceOrder}</strong> di antara sub-materi lainnya. Materi setelah urutan ini akan bergeser turun secara otomatis.
               </p>
 
+              <SyllabusScheduleInputs
+                enabled={schedAutoEnabled}
+                onEnabledChange={setSchedAutoEnabled}
+                startDate={schedDate}
+                onStartDateChange={setSchedDate}
+                startTime={schedStartTime}
+                onStartTimeChange={setSchedStartTime}
+                endTime={schedEndTime}
+                onEndTimeChange={setSchedEndTime}
+                method={schedMethod}
+                onMethodChange={setSchedMethod}
+                roomOrLink={schedRoomOrLink}
+                onRoomOrLinkChange={setSchedRoomOrLink}
+                durationMinutes={selectedQuizPkg?.estimatedMinutes || 30}
+                accent="purple"
+              />
+
               <button
                 type="submit"
                 disabled={!selectedQuizPkg}
@@ -2376,6 +2515,23 @@ export default function ModuleSubMaterialsPage() {
                 )}
               </div>
 
+              <SyllabusScheduleInputs
+                enabled={schedAutoEnabled}
+                onEnabledChange={setSchedAutoEnabled}
+                startDate={schedDate}
+                onStartDateChange={setSchedDate}
+                startTime={schedStartTime}
+                onStartTimeChange={setSchedStartTime}
+                endTime={schedEndTime}
+                onEndTimeChange={setSchedEndTime}
+                method={schedMethod}
+                onMethodChange={setSchedMethod}
+                roomOrLink={schedRoomOrLink}
+                onRoomOrLinkChange={setSchedRoomOrLink}
+                durationMinutes={Math.max(10, Number(customExamMinutes) || 60)}
+                accent="amber"
+              />
+
               <button
                 type="submit"
                 className="w-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-black py-2.5 rounded-xl shadow-xs transition flex items-center justify-center gap-1.5"
@@ -2408,9 +2564,9 @@ export default function ModuleSubMaterialsPage() {
                   required
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1 whitespace-nowrap">
                     Tipe Konten
                   </label>
                   <select
@@ -2420,6 +2576,7 @@ export default function ModuleSubMaterialsPage() {
                         e.target.value as
                         | "PDF"
                         | "Video"
+                        | "Audio"
                         | "Slide"
                         | "Text"
                         | "Praktik"
@@ -2428,10 +2585,11 @@ export default function ModuleSubMaterialsPage() {
                         | "Virtual Meeting"
                       )
                     }
-                    className="w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    className="w-full h-9 rounded-xl border border-slate-200 px-2.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                   >
                     <option value="PDF">PDF Document</option>
                     <option value="Video">Video Tutorial</option>
+                    <option value="Audio">Audio / Voice Note (VN)</option>
                     <option value="Slide">Slide Presentasi</option>
                     <option value="Text">Artikel / Ringkasan Teks</option>
                     <option value="Praktik">Job Sheet Praktik</option>
@@ -2440,15 +2598,21 @@ export default function ModuleSubMaterialsPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1 whitespace-nowrap">
                     Durasi Baca (Menit)
                   </label>
                   <input
                     type="number"
-                    min={5}
+                    min={1}
+                    max={600}
                     value={matMinutes}
-                    onChange={(e) => setMatMinutes(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    onWheel={(e) => e.currentTarget.blur()}
+                    onChange={(e) => setMatMinutes(e.target.value)}
+                    onBlur={() => {
+                      const num = Number(matMinutes);
+                      if (!Number.isFinite(num) || num < 1) setMatMinutes("15");
+                    }}
+                    className="w-full h-9 rounded-xl border border-slate-200 px-2.5 text-xs bg-white tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                     required
                   />
                 </div>
@@ -2522,6 +2686,22 @@ export default function ModuleSubMaterialsPage() {
                   className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                 />
               </div>
+              <SyllabusScheduleInputs
+                enabled={schedAutoEnabled}
+                onEnabledChange={setSchedAutoEnabled}
+                startDate={schedDate}
+                onStartDateChange={setSchedDate}
+                startTime={schedStartTime}
+                onStartTimeChange={setSchedStartTime}
+                endTime={schedEndTime}
+                onEndTimeChange={setSchedEndTime}
+                method={schedMethod}
+                onMethodChange={setSchedMethod}
+                roomOrLink={schedRoomOrLink}
+                onRoomOrLinkChange={setSchedRoomOrLink}
+                durationMinutes={Math.max(1, Number(matMinutes) || 30)}
+                accent="indigo"
+              />
               <button
                 type="submit"
                 className="w-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold py-2 rounded-xl shadow-xs transition"
@@ -2532,6 +2712,28 @@ export default function ModuleSubMaterialsPage() {
           )}
         </div>
       </div>
+
+      {/* Section: Undang Peserta Modul berdasarkan Department / Job Level / Perorangan */}
+      <AudienceInvitationPanel
+        id="module-audience-invite"
+        title={`Undang Peserta ke Modul ${activeModule.moduleCode}`}
+        subtitle="Pilih target peserta berdasarkan Department, Job Level, atau Perorangan agar mereka otomatis terdaftar dan dapat mengakses modul ini."
+        initialRule={activeModule.invitedAudience}
+        canEdit={can("manage_module")}
+        onSave={async (rule, opts) => {
+          const res = await updateModuleAudience({
+            moduleId: activeModule.id,
+            invitedAudience: rule,
+            autoEnrollMatched: opts.autoEnrollMatched,
+            allowAllModeAutoEnroll: opts.allowAllModeAutoEnroll,
+          });
+          return {
+            ok: res.ok,
+            enrolledCount: res.data?.enrolledCount,
+            error: res.error,
+          };
+        }}
+      />
 
       {/* Section: History Pelatihan Modul */}
       <section id="module-training-history" className="scroll-mt-4">
@@ -2554,12 +2756,16 @@ export default function ModuleSubMaterialsPage() {
       {/* Modal Penyesuaian Checkpoint Gating Ujian (Frame Kotak) */}
       {editingExamModal && (
         <ModalPortal
+          scrollInContent
           onClose={() => setEditingExamModal(null)}
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 shadow-2xl border border-amber-200 space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-hidden flex flex-col shadow-2xl border border-amber-200"
+          >
+            <div className="shrink-0 flex items-center justify-between gap-2 px-5 py-4 border-b border-slate-200">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="p-2 rounded-xl bg-amber-500 text-white shrink-0">
                   <ShieldCheck className="w-4 h-4" />
@@ -2582,7 +2788,7 @@ export default function ModuleSubMaterialsPage() {
               </button>
             </div>
 
-            <div className="space-y-3">
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-3">
               <label className="text-xs font-bold text-slate-700">
                 Pilih Aturan Pembukaan Ujian:
               </label>
@@ -2664,11 +2870,11 @@ export default function ModuleSubMaterialsPage() {
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+            <div className="shrink-0 flex items-center justify-end gap-2 px-5 py-3.5 border-t border-slate-200 bg-slate-50/80">
               <button
                 type="button"
                 onClick={() => setEditingExamModal(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 Batal
               </button>
@@ -2687,26 +2893,29 @@ export default function ModuleSubMaterialsPage() {
       {/* Modal Edit Sub-Materi */}
       {editingMaterialModal && (
         <ModalPortal
+          scrollInContent
           onClose={() => setEditingMaterialModal(null)}
           role="dialog"
           aria-modal="true"
         >
           <form
             onSubmit={handleSaveMaterialEdit}
-            className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 shadow-2xl border border-blue-200 space-y-3 text-xs"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-hidden flex flex-col shadow-2xl border border-blue-200 text-xs"
           >
-            <div className="flex items-center justify-between pb-2 border-b border-slate-200">
+            <div className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50/70">
               <h3 className="text-sm font-black text-slate-900">
                 Edit Sub-Materi #{editingMaterialModal.sequenceOrder}
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingMaterialModal(null)}
-                className="w-7 h-7 bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center"
+                className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center"
               >
                 ✕
               </button>
             </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-3">
             <div>
               <label className="block font-bold text-slate-700 mb-1">Judul Materi</label>
               <input
@@ -2717,18 +2926,19 @@ export default function ModuleSubMaterialsPage() {
                 className="w-full rounded-xl border border-slate-200 px-3 py-2"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Tipe Konten</label>
+                <label className="block font-bold text-slate-700 mb-1 whitespace-nowrap">Tipe Konten</label>
                 <select
                   value={editMatType}
                   onChange={(e) =>
                     setEditMatType(e.target.value as ModuleMaterial["contentType"])
                   }
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white"
+                  className="w-full h-9 rounded-xl border border-slate-200 px-3 bg-white"
                 >
                   <option value="PDF">PDF</option>
                   <option value="Video">Video</option>
+                  <option value="Audio">Audio / Voice Note (VN)</option>
                   <option value="Slide">Slide</option>
                   <option value="Text">Text</option>
                   <option value="Praktik">Praktik</option>
@@ -2740,13 +2950,20 @@ export default function ModuleSubMaterialsPage() {
                 </select>
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Durasi (Menit)</label>
+                <label className="block font-bold text-slate-700 mb-1 whitespace-nowrap">Durasi (Menit)</label>
                 <input
                   type="number"
-                  min={5}
+                  min={1}
+                  max={600}
                   value={editMatMinutes}
-                  onChange={(e) => setEditMatMinutes(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  onWheel={(e) => e.currentTarget.blur()}
+                  onChange={(e) => setEditMatMinutes(e.target.value)}
+                  onBlur={() => {
+                    const num = Number(editMatMinutes);
+                    if (!Number.isFinite(num) || num < 1) setEditMatMinutes("15");
+                  }}
+                  className="w-full h-9 rounded-xl border border-slate-200 px-3 tabular-nums"
+                  required
                 />
               </div>
             </div>
@@ -2812,11 +3029,12 @@ export default function ModuleSubMaterialsPage() {
               />
               <span>Wajib diselesaikan peserta untuk kelulusan modul (Mandatory)</span>
             </label>
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+            </div>
+            <div className="shrink-0 flex justify-end gap-2 px-5 py-3.5 border-t border-slate-200 bg-slate-50/80">
               <button
                 type="button"
                 onClick={() => setEditingMaterialModal(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 font-semibold"
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white font-semibold"
               >
                 Batal
               </button>

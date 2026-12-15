@@ -29,14 +29,18 @@ import {
   TrendingUp,
   User,
   UserCheck,
+  Users,
   Video,
+  Volume2,
   Wrench,
   X,
 } from "lucide-react";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { matchUserAgainstInvitationRule } from "@/lib/lms-audience";
+import { FutureLeaderTraineeSection } from "@/components/trainee/FutureLeaderTraineeSection";
 import type {
   TraineeKindChartDatum,
   TraineeModuleCompareDatum,
@@ -88,6 +92,8 @@ function getMaterialTypeIcon(contentType: ModuleMaterial["contentType"]) {
   switch (contentType) {
     case "Video":
       return Video;
+    case "Audio":
+      return Volume2;
     case "PDF":
       return FileText;
     case "Slide":
@@ -117,6 +123,35 @@ function formatDurationId(totalMinutes: number): string {
   return m > 0 ? `${h} jam ${m} mnt` : `${h} jam`;
 }
 
+function TraineeUrlParamsSync({
+  onParamsSync,
+}: {
+  onParamsSync: (params: {
+    legacyTab: string | null;
+    enrollmentId: number | null;
+    previewParam: string;
+    filterParam: string | null;
+  }) => void;
+}) {
+  const searchParams = useSearchParams();
+  const legacyTab = searchParams.get("tab");
+  const enrRaw = searchParams.get("enrollment");
+  const previewParam = searchParams.get("preview") || "";
+  const filterParam = searchParams.get("filter");
+
+  useEffect(() => {
+    const parsedEnr = enrRaw ? Number(enrRaw) : NaN;
+    onParamsSync({
+      legacyTab,
+      enrollmentId: Number.isFinite(parsedEnr) && parsedEnr > 0 ? parsedEnr : null,
+      previewParam,
+      filterParam,
+    });
+  }, [legacyTab, enrRaw, previewParam, filterParam, onParamsSync]);
+
+  return null;
+}
+
 export function TraineePortalClient({
   section,
 }: {
@@ -132,6 +167,9 @@ export function TraineePortalClient({
     schedules,
     quizPackages,
     enrollments,
+    tieredPrograms,
+    jobPositions,
+    jobLevels,
     moduleWeights,
     moduleEnabledCategories,
     assessmentSubmissions,
@@ -155,61 +193,69 @@ export function TraineePortalClient({
   const [catalogSearch, setCatalogSearch] = useState<string>("");
   const modulePickerRef = useRef<HTMLDivElement | null>(null);
 
-  // Read URL params & handle legacy ?tab=learn / ?tab=grades redirect gracefully
+  // Reactively keep URL query params & legacy ?tab=learn / ?tab=grades redirects in sync with Next.js Router
+  const handleUrlParamsSync = useCallback(
+    ({
+      legacyTab,
+      enrollmentId,
+      previewParam,
+      filterParam,
+    }: {
+      legacyTab: string | null;
+      enrollmentId: number | null;
+      previewParam: string;
+      filterParam: string | null;
+    }) => {
+      if (section === "dashboard") {
+        if (legacyTab === "learn" || legacyTab === "quiz") {
+          router.replace(
+            buildTraineePortalHref({
+              section: "learn",
+              enrollmentId,
+              previewTraineeId: previewParam || undefined,
+              filter: filterParam || undefined,
+            })
+          );
+          return;
+        }
+        if (legacyTab === "grades" || legacyTab === "transcript") {
+          router.replace(
+            buildTraineePortalHref({
+              section: "grades",
+              previewTraineeId: previewParam || undefined,
+            })
+          );
+          return;
+        }
+      }
+
+      if (previewParam) {
+        setPreviewTraineeId(previewParam);
+      }
+      if (enrollmentId) {
+        setSelectedEnrollmentId(enrollmentId);
+      }
+      if (
+        filterParam === "all" ||
+        filterParam === "material" ||
+        filterParam === "quiz" ||
+        filterParam === "games" ||
+        filterParam === "exam"
+      ) {
+        setQueueFilter(filterParam);
+      } else if (section === "learn") {
+        setQueueFilter("all");
+      }
+    },
+    [section, router]
+  );
+
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const legacyTab = params.get("tab");
-    const enrParam = Number(params.get("enrollment"));
-    const previewParam = params.get("preview") || "";
-    const filterParam = params.get("filter");
-
-    if (section === "dashboard") {
-      if (legacyTab === "learn" || legacyTab === "quiz") {
-        router.replace(
-          buildTraineePortalHref({
-            section: "learn",
-            enrollmentId: Number.isFinite(enrParam) && enrParam > 0 ? enrParam : null,
-            previewTraineeId: previewParam || undefined,
-            filter: filterParam || undefined,
-          })
-        );
-        return;
-      }
-      if (legacyTab === "grades" || legacyTab === "transcript") {
-        router.replace(
-          buildTraineePortalHref({
-            section: "grades",
-            previewTraineeId: previewParam || undefined,
-          })
-        );
-        return;
-      }
-    }
-
-    if (previewParam) {
-      setPreviewTraineeId(previewParam);
-    }
-    if (Number.isFinite(enrParam) && enrParam > 0) {
-      setSelectedEnrollmentId(enrParam);
-    }
-    if (
-      filterParam === "all" ||
-      filterParam === "material" ||
-      filterParam === "quiz" ||
-      filterParam === "games" ||
-      filterParam === "exam"
-    ) {
-      setQueueFilter(filterParam);
-    } else if (section === "learn") {
-      setQueueFilter("all");
-    }
-
     if (section === "grades") {
       setSelectedTranscriptEnrollmentId(null);
     }
     setModulePickerOpen(false);
-  }, [section, router]);
+  }, [section]);
 
   useEffect(() => {
     if (!modulePickerOpen) return;
@@ -296,8 +342,19 @@ export function TraineePortalClient({
   }, [switchableEnrollments, selectedEnrollmentId]);
 
   const approvedModules = useMemo(
-    () => modules.filter((m) => m.verificationStatus === "Approved"),
-    [modules]
+    () =>
+      modules.filter((m) => {
+        if (m.verificationStatus === "Archived") return false;
+        if (m.invitedAudience?.mode === "targeted") {
+          return matchUserAgainstInvitationRule(
+            activeTrainee,
+            m.invitedAudience,
+            jobPositions
+          ).matched;
+        }
+        return m.verificationStatus === "Approved";
+      }),
+    [modules, activeTrainee, jobPositions]
   );
 
   const unjoinedApprovedModules = useMemo(
@@ -306,6 +363,39 @@ export function TraineePortalClient({
         (m) => !switchableEnrollments.some((e) => e.moduleId === m.id)
       ),
     [approvedModules, switchableEnrollments]
+  );
+
+  const handleJoinOrOpenFutureLeaderModule = useCallback(
+    (moduleId: number) => {
+      const existing = switchableEnrollments.find((e) => e.moduleId === moduleId);
+      if (existing) {
+        const href = buildTraineePortalHref({
+          section: "learn",
+          enrollmentId: existing.id,
+          previewTraineeId: activePreviewParam,
+        });
+        dispatchNavigationStart(href);
+        router.push(href);
+        return;
+      }
+      const res = selfEnrollInModule(moduleId, activeTrainee.id);
+      if (res.ok && res.data) {
+        const href = buildTraineePortalHref({
+          section: "learn",
+          enrollmentId: res.data.id,
+          previewTraineeId: activePreviewParam,
+        });
+        dispatchNavigationStart(href);
+        router.push(href);
+      }
+    },
+    [
+      switchableEnrollments,
+      activePreviewParam,
+      router,
+      selfEnrollInModule,
+      activeTrainee.id,
+    ]
   );
 
   const enrollmentProgressMap = useMemo(() => {
@@ -558,27 +648,25 @@ export function TraineePortalClient({
         category: "Pembelajaran",
       });
     }
-    if (section !== "grades" && typeof window !== "undefined") {
+    if (section !== "grades") {
       const nextHref = buildTraineePortalHref({
         section,
         enrollmentId: nextId,
         previewTraineeId: activePreviewParam,
       });
-      window.history.replaceState(null, "", nextHref);
+      router.replace(nextHref, { scroll: false });
     }
   };
 
   const handleFilterChange = (nextFilter: QueueFilter) => {
     setQueueFilter(nextFilter);
-    if (typeof window !== "undefined") {
-      const nextHref = buildTraineePortalHref({
-        section: "learn",
-        enrollmentId: activeEnrollment?.id,
-        previewTraineeId: activePreviewParam,
-        filter: nextFilter,
-      });
-      window.history.replaceState(null, "", nextHref);
-    }
+    const nextHref = buildTraineePortalHref({
+      section: "learn",
+      enrollmentId: activeEnrollment?.id,
+      previewTraineeId: activePreviewParam,
+      filter: nextFilter,
+    });
+    router.replace(nextHref, { scroll: false });
   };
 
   const learnPageHref = buildTraineePortalHref({
@@ -681,6 +769,9 @@ export function TraineePortalClient({
 
   return (
     <div className="space-y-5 sm:space-y-6">
+      <Suspense fallback={null}>
+        <TraineeUrlParamsSync onParamsSync={handleUrlParamsSync} />
+      </Suspense>
       {/* Charts right above Ruang Belajar Aktif (Beranda) */}
       {section === "dashboard" && activeEnrollment && activeModule && (
         <TraineeOverviewCharts
@@ -1015,28 +1106,41 @@ export function TraineePortalClient({
       </div>
 
       {!activeEnrollment || !activeModule ? (
-        <div className="bg-white rounded-2xl p-8 sm:p-10 border border-slate-200 shadow-sm text-center space-y-3">
-          <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center">
-            <BookOpen className="w-6 h-6 text-slate-400" />
-          </div>
-          <h2 className="text-base sm:text-lg font-bold text-slate-900">
-            Belum Ada Program Pelatihan Terdaftar
-          </h2>
-          <p className="text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
-            Pilih modul pelatihan yang tersedia di katalog untuk mulai belajar.
-          </p>
-          {approvedModules.length > 0 && (
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => setCatalogOpen(true)}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs transition"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Lihat Katalog Modul ({approvedModules.length})</span>
-              </button>
+        <div className="space-y-5">
+          <div className="bg-white rounded-2xl p-8 sm:p-10 border border-slate-200 shadow-sm text-center space-y-3">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center">
+              <BookOpen className="w-6 h-6 text-slate-400" />
             </div>
-          )}
+            <h2 className="text-base sm:text-lg font-bold text-slate-900">
+              Belum Ada Program Pelatihan Terdaftar
+            </h2>
+            <p className="text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
+              Pilih modul pelatihan yang tersedia di katalog atau program undangan di bawah ini untuk mulai belajar.
+            </p>
+            {approvedModules.length > 0 && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setCatalogOpen(true)}
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs transition"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Lihat Katalog Modul ({approvedModules.length})</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <FutureLeaderTraineeSection
+            activeTrainee={activeTrainee}
+            tieredPrograms={tieredPrograms}
+            modules={modules}
+            quizPackages={quizPackages}
+            enrollments={myEnrollments}
+            jobPositions={jobPositions}
+            jobLevels={jobLevels}
+            onJoinOrOpenModule={handleJoinOrOpenFutureLeaderModule}
+          />
         </div>
       ) : (
         <>
@@ -1292,7 +1396,7 @@ export function TraineePortalClient({
                     </div>
                     <div className="flex items-baseline gap-2">
                       <span className="text-2xl sm:text-3xl font-bold tabular-nums">
-                        {activeEnrollment.finalGrade.toFixed(1)}
+                        {Number(activeEnrollment.finalGrade ?? 0).toFixed(1)}
                       </span>
                       <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-white/20">
                         {gradeMeta.letter}
@@ -1811,6 +1915,17 @@ export function TraineePortalClient({
                         </button>
                       </div>
                     )}
+
+                    <FutureLeaderTraineeSection
+                      activeTrainee={activeTrainee}
+                      tieredPrograms={tieredPrograms}
+                      modules={modules}
+                      quizPackages={quizPackages}
+                      enrollments={myEnrollments}
+                      jobPositions={jobPositions}
+                      jobLevels={jobLevels}
+                      onJoinOrOpenModule={handleJoinOrOpenFutureLeaderModule}
+                    />
                   </div>
                 </div>
               </div>
@@ -2281,7 +2396,7 @@ export function TraineePortalClient({
                                 : "bg-rose-50 border-rose-200 text-rose-700"
                         }`}
                       >
-                        {selectedWorkedEntry.finalGrade.toFixed(1)} â€¢{" "}
+                        {Number(selectedWorkedEntry.finalGrade ?? 0).toFixed(1)} â€¢{" "}
                         {selectedWorkedEntry.letter}
                       </div>
                       {switchableEnrollments.length > 1 && (
@@ -2302,7 +2417,7 @@ export function TraineePortalClient({
                         Nilai Akhir
                       </div>
                       <div className="text-2xl sm:text-3xl font-bold tabular-nums">
-                        {selectedWorkedEntry.finalGrade.toFixed(1)}
+                        {Number(selectedWorkedEntry.finalGrade ?? 0).toFixed(1)}
                       </div>
                       <div className="text-xs text-blue-100">
                         Huruf {selectedWorkedEntry.letter} ({gradeMeta.predicate})
@@ -2508,9 +2623,17 @@ export function TraineePortalClient({
                       className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col justify-between gap-3"
                     >
                       <div className="space-y-1.5">
-                        <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 inline-block">
-                          {mod.moduleCode}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 inline-block">
+                            {mod.moduleCode}
+                          </span>
+                          {mod.invitedAudience?.mode === "targeted" && (
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 inline-flex items-center gap-1">
+                              <Users className="w-3 h-3" />
+                              <span>Undangan Khusus</span>
+                            </span>
+                          )}
+                        </div>
                         <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
                           {mod.moduleTitle}
                         </h3>

@@ -28,6 +28,7 @@ import { useFeedback } from "@/context/FeedbackContext";
 import { CertificateInspectorModal } from "@/components/CertificateInspectorModal";
 import {
   useLMS,
+  UserAccount,
   UserTrainingEnrollment,
   GenderType,
   TrainingMethod,
@@ -74,6 +75,8 @@ export default function UsersDataMatrixPage() {
     getCompanyName,
     getPlacementName,
     getPositionName,
+    getPositionDepartment,
+    getUserDivision,
     getLevelName,
     getTrainingTitle,
     getModuleTitle,
@@ -141,6 +144,7 @@ export default function UsersDataMatrixPage() {
   // CRUD Modal State (15 Explicit Attributes)
   const [crudModalOpen, setCrudModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [selectedUserId, setSelectedUserId] = useState<string>("");
 
   const [fullName, setFullName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
@@ -212,11 +216,35 @@ export default function UsersDataMatrixPage() {
     clearProctoringViolations(proctoringModalTarget.id);
   };
 
-  // Only Approved modules appear in the Select Box per specification
+  // Only Approved modules appear in primary group, with non-archived modules available as fallback
   const approvedModules = useMemo(
     () => modules.filter((m) => m.verificationStatus === "Approved"),
     [modules]
   );
+  const selectableEnrollmentModules = useMemo(
+    () => modules.filter((m) => m.verificationStatus !== "Archived"),
+    [modules]
+  );
+
+  const registeredTraineeAccounts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return users
+      .filter((u) => u.role === "trainee")
+      .filter((u) => {
+        if (filterPlacement !== "ALL" && u.placementId !== Number(filterPlacement)) return false;
+        if (filterCompany !== "ALL" && u.companyId !== Number(filterCompany)) return false;
+        if (!q) return true;
+        return (
+          u.fullName.toLowerCase().includes(q) ||
+          u.email.toLowerCase().includes(q) ||
+          (u.phoneNumber || "").toLowerCase().includes(q) ||
+          getUserDivision(u).toLowerCase().includes(q) ||
+          getPositionName(u.jobPositionId).toLowerCase().includes(q) ||
+          getLevelName(u.jobLevelId).toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+  }, [users, searchQuery, filterPlacement, filterCompany, getUserDivision, getPositionName, getLevelName]);
 
   const filteredEnrollments = useMemo(() => {
     const base = enrollments.filter((enr) => {
@@ -313,20 +341,40 @@ export default function UsersDataMatrixPage() {
     setSelectedIds([]);
   };
 
-  const openAddModal = () => {
+  const applySelectedUserToForm = (targetUser?: UserAccount) => {
+    if (!targetUser) {
+      setSelectedUserId("");
+      return;
+    }
+    setSelectedUserId(targetUser.id);
+    setFullName(targetUser.fullName);
+    setPhoneNumber(targetUser.phoneNumber || "0812");
+    setJobPositionId(targetUser.jobPositionId || jobPositions.find((p) => p.isActive)?.id || 1);
+    setJobLevelId(targetUser.jobLevelId || jobLevels.find((l) => l.isActive)?.id || 1);
+    setPlacementId(targetUser.placementId || placements.find((p) => p.isActive)?.id || 1);
+    setGender(targetUser.gender || "Male");
+    setCompanyId(targetUser.companyId || companies.find((c) => c.isActive)?.id || 1);
+  };
+
+  const openAddModalForUser = (targetUser?: UserAccount) => {
     setEditingId(null);
     setModalError(null);
-    setFullName("");
-    setPhoneNumber("0857");
-    setJobPositionId(
-      jobPositions.find((p) => p.isActive)?.id || jobPositions[0]?.id || 1
-    );
-    setJobLevelId(jobLevels.find((l) => l.isActive)?.id || jobLevels[1]?.id || 2);
-    setPlacementId(
-      placements.find((p) => p.isActive)?.id || placements[0]?.id || 1
-    );
-    setGender("Male");
-    setCompanyId(companies.find((c) => c.isActive)?.id || companies[0]?.id || 1);
+    if (targetUser) {
+      applySelectedUserToForm(targetUser);
+    } else {
+      setSelectedUserId("");
+      setFullName("");
+      setPhoneNumber("0857");
+      setJobPositionId(
+        jobPositions.find((p) => p.isActive)?.id || jobPositions[0]?.id || 1
+      );
+      setJobLevelId(jobLevels.find((l) => l.isActive)?.id || jobLevels[1]?.id || 2);
+      setPlacementId(
+        placements.find((p) => p.isActive)?.id || placements[0]?.id || 1
+      );
+      setGender("Male");
+      setCompanyId(companies.find((c) => c.isActive)?.id || companies[0]?.id || 1);
+    }
     setTrainingNameId(
       trainingNames.find((t) => t.isActive)?.id || trainingNames[0]?.id || 1
     );
@@ -336,7 +384,7 @@ export default function UsersDataMatrixPage() {
     setDurationValue(2);
     setDurationUnit("Day");
     setHours(16);
-    setModuleId(approvedModules[0]?.id || 1);
+    setModuleId(approvedModules[0]?.id || selectableEnrollmentModules[0]?.id || 1);
     setScheduleId("");
     setFormQuizScores({
       "Pilihan Ganda": 0,
@@ -348,8 +396,11 @@ export default function UsersDataMatrixPage() {
     setCrudModalOpen(true);
   };
 
+  const openAddModal = () => openAddModalForUser();
+
   const openEditModal = (enr: UserTrainingEnrollment) => {
     setEditingId(enr.id);
+    setSelectedUserId(enr.traineeId);
     setModalError(null);
     setFullName(enr.fullName);
     setPhoneNumber(enr.phoneNumber);
@@ -414,8 +465,11 @@ export default function UsersDataMatrixPage() {
         })
         : addEnrollment({
           traineeId:
+            (selectedUserId && users.some((u) => u.id === selectedUserId) ? selectedUserId : "") ||
             users.find(
-              (u) => u.fullName.trim().toLowerCase() === fullName.trim().toLowerCase()
+              (u) =>
+                u.email.trim().toLowerCase() === fullName.trim().toLowerCase() ||
+                u.fullName.trim().toLowerCase() === fullName.trim().toLowerCase()
             )?.id || `u-trainee-${Date.now()}`,
           fullName,
           phoneNumber,
@@ -819,6 +873,99 @@ export default function UsersDataMatrixPage() {
         )}
       </div>
 
+      {/* REGISTERED TRAINEE ACCOUNTS DIRECTORY (Participants from User Accounts) */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Users className="w-4 h-4 text-blue-600" />
+              <span>Akun Peserta Terdaftar ({registeredTraineeAccounts.length})</span>
+            </h2>
+            <p className="text-[11px] text-slate-500">
+              Seluruh akun dengan role Trainee otomatis masuk ke daftar peserta dan siap didaftarkan ke modul pelatihan.
+            </p>
+          </div>
+          <Link
+            href="/repository/users"
+            className="text-[11px] font-semibold text-blue-700 hover:underline"
+          >
+            Kelola Akun Pengguna →
+          </Link>
+        </div>
+        {registeredTraineeAccounts.length === 0 ? (
+          <div className="p-6 text-center text-xs text-slate-500">
+            Belum ada akun Trainee yang cocok dengan filter pencarian.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse whitespace-nowrap text-xs">
+              <thead>
+                <tr className="bg-slate-50/60 border-b border-slate-200 text-slate-600 font-semibold">
+                  <th className="py-2.5 px-4">Nama Peserta</th>
+                  <th className="py-2.5 px-4">Email</th>
+                  <th className="py-2.5 px-4">Department</th>
+                  <th className="py-2.5 px-4">Jabatan &amp; Job Level</th>
+                  <th className="py-2.5 px-4">System Operasi</th>
+                  <th className="py-2.5 px-4">Status Modul</th>
+                  <th className="py-2.5 px-4 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {registeredTraineeAccounts.map((u) => {
+                  const userEnrs = enrollments.filter((e) => e.traineeId === u.id);
+                  return (
+                    <tr key={u.id} className="hover:bg-slate-50/70">
+                      <td className="py-2.5 px-4 font-bold text-slate-900">
+                        <div className="flex items-center gap-2">
+                          <span>{u.fullName}</span>
+                          {!u.isActive && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-semibold">
+                              Nonaktif
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-slate-600">{u.email}</td>
+                      <td className="py-2.5 px-4 text-slate-700">
+                        {getUserDivision(u) || getPositionDepartment(u.jobPositionId)}
+                      </td>
+                      <td className="py-2.5 px-4 text-slate-700">
+                        {getPositionName(u.jobPositionId)} •{" "}
+                        <span className="font-semibold text-indigo-700">
+                          {getLevelName(u.jobLevelId)}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-4 text-slate-700">{getPlacementName(u.placementId)}</td>
+                      <td className="py-2.5 px-4">
+                        {userEnrs.length > 0 ? (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                            {userEnrs.length} Modul Terdaftar
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                            Belum Terdaftar di Modul
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={() => openAddModalForUser(u)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold transition"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Daftarkan ke Modul</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       {/* 15-COLUMN INTERACTIVE MATRIX TABLE */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
@@ -1111,6 +1258,30 @@ export default function UsersDataMatrixPage() {
             </div>
 
             <form onSubmit={handleSaveCrud} className="space-y-4 mt-4">
+              {!editingId && users.length > 0 && (
+                <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200">
+                  <label className="block text-[11px] font-bold text-blue-900 uppercase mb-1">
+                    Pilih dari Akun Pengguna Terdaftar (Opsional)
+                  </label>
+                  <select
+                    value={selectedUserId}
+                    onChange={(e) => {
+                      const picked = users.find((u) => u.id === e.target.value);
+                      applySelectedUserToForm(picked);
+                    }}
+                    className="w-full rounded-xl border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
+                  >
+                    <option value="">-- Ketik Manual atau Pilih Akun Peserta --</option>
+                    {[...users]
+                      .sort((a, b) => (a.role === "trainee" ? -1 : 1) - (b.role === "trainee" ? -1 : 1) || a.fullName.localeCompare(b.fullName))
+                      .map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.fullName} ({u.email}) — {u.role} • {getUserDivision(u)} • {getLevelName(u.jobLevelId)}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
@@ -1303,16 +1474,16 @@ export default function UsersDataMatrixPage() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    14. Modul (Approved Select Box)
+                    14. Modul (Select Box)
                   </label>
                   <select
                     value={moduleId}
                     onChange={(e) => setModuleId(Number(e.target.value))}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
                   >
-                    {approvedModules.map((m) => (
+                    {selectableEnrollmentModules.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.moduleCode} - {m.moduleTitle}
+                        {m.moduleCode} - {m.moduleTitle}{m.verificationStatus !== "Approved" ? ` (${m.verificationStatus})` : ""}
                       </option>
                     ))}
                   </select>

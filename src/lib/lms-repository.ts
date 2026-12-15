@@ -569,9 +569,9 @@ export function buildRepositoryGlobalIndex(
         status: enr.status,
         isArchived: enr.status === "Cancelled" || enr.status === "Suspended",
         needsAction: enr.status === "Pending" || pendingCert,
-        relationsText: `${mod?.moduleCode || "MOD"} • Nilai: ${enr.finalGrade.toFixed(
-          1
-        )} • ${getSafeCompanyOrPl(companyNameMap.get(enr.companyId), placementNameMap.get(enr.placementId))}`,
+        relationsText: `${mod?.moduleCode || "MOD"} • Nilai: ${Number(
+          enr.finalGrade ?? 0
+        ).toFixed(1)} • ${getSafeCompanyOrPl(companyNameMap.get(enr.companyId), placementNameMap.get(enr.placementId))}`,
         targetHref: `/repository/operations?tab=enrollments&inspect=${enr.id}`,
         updatedAt: enr.enrolledAt,
       });

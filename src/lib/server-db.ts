@@ -16,6 +16,7 @@ import {
   ModuleMaterial,
   ModuleQuizPackage,
   MultipleChoiceQuestion,
+  ParticipantInvitationRule,
   QuizAttemptSession,
   QuizCategory,
   SopGameChallenge,
@@ -292,6 +293,85 @@ export async function getPasswordHashMapFromDb(): Promise<Map<string, string>> {
 }
 
 const STANDALONE_QUIZ_META_KEY = "standalone_quiz_store";
+const LMS_INVITATIONS_META_KEY = "lms_invitations_meta";
+
+interface LmsInvitationsMetaStore {
+  moduleInvitations: Record<string, ParticipantInvitationRule>;
+  tieredProgramMeta: Record<
+    string,
+    { invitedAudience?: ParticipantInvitationRule; linkedModuleId?: number }
+  >;
+  materialSchedules: Record<
+    string,
+    {
+      scheduleDate?: string;
+      scheduleStartTime?: string;
+      scheduleEndTime?: string;
+      scheduleId?: number;
+    }
+  >;
+}
+
+function createEmptyInvitationsMeta(): LmsInvitationsMetaStore {
+  return {
+    moduleInvitations: {},
+    tieredProgramMeta: {},
+    materialSchedules: {},
+  };
+}
+
+function parseInvitationsMeta(raw: unknown): LmsInvitationsMetaStore {
+  if (typeof raw !== "string" || !raw) return createEmptyInvitationsMeta();
+  try {
+    const parsed = JSON.parse(raw) as Partial<LmsInvitationsMetaStore>;
+    return {
+      moduleInvitations:
+        parsed.moduleInvitations && typeof parsed.moduleInvitations === "object"
+          ? parsed.moduleInvitations
+          : {},
+      tieredProgramMeta:
+        parsed.tieredProgramMeta && typeof parsed.tieredProgramMeta === "object"
+          ? parsed.tieredProgramMeta
+          : {},
+      materialSchedules:
+        parsed.materialSchedules && typeof parsed.materialSchedules === "object"
+          ? parsed.materialSchedules
+          : {},
+    };
+  } catch {
+    return createEmptyInvitationsMeta();
+  }
+}
+
+function buildInvitationsMetaFromSnapshot(
+  snap: Pick<LMSStoreSnapshot, "modules" | "materials" | "tieredPrograms">
+): LmsInvitationsMetaStore {
+  const out = createEmptyInvitationsMeta();
+  for (const m of snap.modules || []) {
+    if (m.invitedAudience) {
+      out.moduleInvitations[String(m.id)] = m.invitedAudience;
+    }
+  }
+  for (const tp of snap.tieredPrograms || []) {
+    if (tp.invitedAudience || tp.linkedModuleId !== undefined) {
+      out.tieredProgramMeta[String(tp.id)] = {
+        ...(tp.invitedAudience ? { invitedAudience: tp.invitedAudience } : {}),
+        ...(tp.linkedModuleId !== undefined ? { linkedModuleId: tp.linkedModuleId } : {}),
+      };
+    }
+  }
+  for (const mat of snap.materials || []) {
+    if (mat.scheduleDate || mat.scheduleStartTime || mat.scheduleEndTime || mat.scheduleId) {
+      out.materialSchedules[String(mat.id)] = {
+        ...(mat.scheduleDate ? { scheduleDate: mat.scheduleDate } : {}),
+        ...(mat.scheduleStartTime ? { scheduleStartTime: mat.scheduleStartTime } : {}),
+        ...(mat.scheduleEndTime ? { scheduleEndTime: mat.scheduleEndTime } : {}),
+        ...(mat.scheduleId !== undefined ? { scheduleId: mat.scheduleId } : {}),
+      };
+    }
+  }
+  return out;
+}
 
 interface StandaloneQuizStore {
   quizPackages: ModuleQuizPackage[];
@@ -509,11 +589,18 @@ async function loadFullSnapshotFromSupabaseUncached(): Promise<LMSStoreSnapshot>
     }).catch(() => []),
     supabaseSelectAll<{ meta_key: string; meta_value: string }>("system_meta", {
       select: "meta_key,meta_value",
-      filters: [["meta_key", `in.(${STANDALONE_QUIZ_META_KEY},cert_serial_seq)`]],
+      filters: [
+        [
+          "meta_key",
+          `in.(${STANDALONE_QUIZ_META_KEY},cert_serial_seq,${LMS_INVITATIONS_META_KEY})`,
+        ],
+      ],
     }).catch(() => []),
   ]);
 
   const standaloneMetaRow = metaRows.find((r) => r.meta_key === STANDALONE_QUIZ_META_KEY);
+  const invitationsMetaRow = metaRows.find((r) => r.meta_key === LMS_INVITATIONS_META_KEY);
+  const invitationsMeta = parseInvitationsMeta(invitationsMetaRow?.meta_value);
   const certSeqRow = metaRows.find((r) => r.meta_key === "cert_serial_seq");
   if (certSeqRow?.meta_value) {
     g.__megavisionLastCertSeq = Math.max(
@@ -600,6 +687,7 @@ async function loadFullSnapshotFromSupabaseUncached(): Promise<LMSStoreSnapshot>
     transcriptCategoryLabels: r.transcript_category_labels_json
       ? parseJson(r.transcript_category_labels_json, undefined)
       : undefined,
+    invitedAudience: invitationsMeta.moduleInvitations[String(r.id)],
   }));
 
   const moduleEnabledCategories: Record<number, QuizCategory[]> = {};
@@ -650,6 +738,7 @@ async function loadFullSnapshotFromSupabaseUncached(): Promise<LMSStoreSnapshot>
       r.passing_grade !== null && r.passing_grade !== undefined
         ? Number(r.passing_grade)
         : undefined,
+    ...(invitationsMeta.materialSchedules[String(r.id)] || {}),
   }));
 
   const nativeQuizPackages: ModuleQuizPackage[] = pkgRows.map((r) => {
@@ -794,21 +883,26 @@ async function loadFullSnapshotFromSupabaseUncached(): Promise<LMSStoreSnapshot>
     (a, b) => a.id - b.id
   );
 
-  const tieredPrograms: TieredSchoolProgram[] = tieredRows.map((r) => ({
-    id: Number(r.id),
-    programCode: String(r.program_code),
-    title: String(r.title),
-    description: String(r.description),
-    targetLevel: r.target_level ? String(r.target_level) : undefined,
-    category: r.category ? String(r.category) : undefined,
-    ownerTrainerId: String(r.owner_trainer_id),
-    status: r.status as TieredSchoolProgram["status"],
-    allowPeriodicSessionAdd: Number(r.allow_periodic_session_add) === 1,
-    sessions: parseJson(r.sessions_json, []),
-    createdBy: String(r.created_by),
-    createdAt: String(r.created_at),
-    updatedAt: String(r.updated_at),
-  }));
+  const tieredPrograms: TieredSchoolProgram[] = tieredRows.map((r) => {
+    const tpMeta = invitationsMeta.tieredProgramMeta[String(r.id)];
+    return {
+      id: Number(r.id),
+      programCode: String(r.program_code),
+      title: String(r.title),
+      description: String(r.description),
+      targetLevel: r.target_level ? String(r.target_level) : undefined,
+      category: r.category ? String(r.category) : undefined,
+      ownerTrainerId: String(r.owner_trainer_id),
+      status: r.status as TieredSchoolProgram["status"],
+      allowPeriodicSessionAdd: Number(r.allow_periodic_session_add) === 1,
+      sessions: parseJson(r.sessions_json, []),
+      createdBy: String(r.created_by),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+      ...(tpMeta?.invitedAudience ? { invitedAudience: tpMeta.invitedAudience } : {}),
+      ...(tpMeta?.linkedModuleId !== undefined ? { linkedModuleId: tpMeta.linkedModuleId } : {}),
+    };
+  });
 
   const schedules: TrainingSchedule[] = schedRows.map((r) => ({
     id: Number(r.id),
@@ -1889,6 +1983,32 @@ export async function writeSnapshotIntoDb(
       "id",
       staleNativeDeletes.quiz_packages
     );
+  }
+
+  if (
+    modDiff.upserts.length > 0 ||
+    modDiff.deletedIds.length > 0 ||
+    matDiff.upserts.length > 0 ||
+    matDiff.deletedIds.length > 0 ||
+    tieredDiff.upserts.length > 0 ||
+    tieredDiff.deletedIds.length > 0
+  ) {
+    const prevInvMeta = JSON.stringify(buildInvitationsMetaFromSnapshot(prevSnapshot));
+    const nextInvMetaObj = buildInvitationsMetaFromSnapshot(snapshot);
+    const nextInvMeta = JSON.stringify(nextInvMetaObj);
+    if (prevInvMeta !== nextInvMeta) {
+      await supabaseUpsert(
+        "system_meta",
+        [
+          {
+            meta_key: LMS_INVITATIONS_META_KEY,
+            meta_value: nextInvMeta,
+            updated_at: new Date().toISOString(),
+          },
+        ],
+        "meta_key"
+      );
+    }
   }
 
   if (attemptDiff.upserts.length > 0) {

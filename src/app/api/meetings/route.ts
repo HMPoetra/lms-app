@@ -25,7 +25,15 @@ export async function GET(request: Request) {
   }
 
   try {
-    const rooms = await listVisibleRoomsForUser(actor);
+    const { searchParams } = new URL(request.url);
+    const engineFilter = searchParams.get("engine");
+    const allRooms = await listVisibleRoomsForUser(actor);
+    const rooms =
+      engineFilter === "local"
+        ? allRooms.filter((r) => r.roomEngine === "local" || r.roomCode.startsWith("LCL-"))
+        : engineFilter === "livekit"
+          ? allRooms.filter((r) => r.roomEngine !== "local" && !r.roomCode.startsWith("LCL-"))
+          : allRooms;
     const livekit = getPublicLiveKitStatus();
     const canCreate = hasPermission(actor.role, "create_virtual_meeting");
     const invitableUsers = canCreate ? await listInvitableUsers(actor) : [];

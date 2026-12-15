@@ -220,10 +220,12 @@ export function extractRoomCodeFromInput(raw: string): string {
       const parsed = new URL(trimmed);
       const queryCode = parsed.searchParams.get("code");
       if (queryCode) return queryCode.trim().toUpperCase();
-      const match = parsed.pathname.match(/\/meetings\/(?:local\/)?([A-Za-z0-9-]+)(?:\/live|\/detail)?/i);
+      const match = parsed.pathname.match(
+        /\/(?:meetings|kelas-online-local)\/([A-Za-z0-9-]+)(?:\/live|\/detail)?/i
+      );
       if (
         match?.[1] &&
-        !["create", "join", "manage", "local", "detail"].includes(match[1].toLowerCase())
+        !["create", "join", "manage", "detail"].includes(match[1].toLowerCase())
       ) {
         return match[1].toUpperCase();
       }
@@ -235,10 +237,12 @@ export function extractRoomCodeFromInput(raw: string): string {
   if (queryFallback?.[1]) {
     return queryFallback[1].trim().toUpperCase();
   }
-  const pathMatch = trimmed.match(/\/meetings\/(?:local\/)?([A-Za-z0-9-]+)(?:\/live|\/detail)?/i);
+  const pathMatch = trimmed.match(
+    /\/(?:meetings|kelas-online-local)\/([A-Za-z0-9-]+)(?:\/live|\/detail)?/i
+  );
   if (
     pathMatch?.[1] &&
-    !["create", "join", "manage", "local", "detail"].includes(pathMatch[1].toLowerCase())
+    !["create", "join", "manage", "detail"].includes(pathMatch[1].toLowerCase())
   ) {
     return pathMatch[1].toUpperCase();
   }
@@ -259,6 +263,8 @@ export interface MeetingParticipantAttendanceDTO {
   fullName: string;
   displayName: string;
   email: string;
+  department?: string;
+  jobLevelName?: string;
   lmsRole: UserRole;
   participantRole: VirtualParticipantRole;
   currentStatus: VirtualParticipantStatus;

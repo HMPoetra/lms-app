@@ -10,6 +10,11 @@ import React, {
   useState,
 } from "react";
 import { usePathname } from "next/navigation";
+import {
+  getEphemeralClientTransportKey,
+  openSealedTransportEnvelope,
+  type SealedTransportEnvelope,
+} from "@/lib/client-payload-cipher";
 
 export * from "@/lib/lms-types";
 export * from "@/lib/lms-engine";
@@ -42,11 +47,13 @@ import {
   ModuleMaterial,
   ModuleQuizPackage,
   MultipleChoiceQuestion,
+  ParticipantInvitationRule,
   QuizAttemptSession,
   QuizCategory,
   SopGameChallenge,
   TieredProgramSession,
   TieredSchoolProgram,
+  TieredSessionSyllabusComponent,
   TrainingMethod,
   TrainingReport,
   TrainingSchedule,
@@ -169,6 +176,19 @@ export interface BulkUserImportRowInput {
   jobLevel?: string;
   isActive?: boolean | string;
   password?: string;
+}
+
+export interface SyllabusSchedulePayload {
+  enabled?: boolean;
+  startDate?: string;
+  endDate?: string;
+  startTime?: string;
+  endTime?: string;
+  method?: TrainingMethod;
+  roomOrLink?: string;
+  placementId?: number;
+  maxQuota?: number;
+  batchPrefix?: string;
 }
 
 export interface LMSContextType {
@@ -319,7 +339,11 @@ export interface LMSContextType {
     status: ApprovalStatus,
     rejectionReason?: string
   ) => ActionResult;
-  addMaterial: (mat: Omit<ModuleMaterial, "id">) => ActionResult<ModuleMaterial>;
+
+  addMaterial: (
+    mat: Omit<ModuleMaterial, "id">,
+    schedule?: SyllabusSchedulePayload
+  ) => ActionResult<ModuleMaterial>;
   updateMaterial: (id: number, patch: Partial<ModuleMaterial>) => ActionResult;
   deleteMaterial: (id: number) => ActionResult;
   reorderMaterials: (
@@ -337,7 +361,8 @@ export interface LMSContextType {
       quizIsManuallyUnlocked?: boolean;
       requiredMaterialTitle?: string;
       zoomMeetingTitle?: string;
-    }
+    },
+    schedule?: SyllabusSchedulePayload
   ) => ActionResult;
   toggleMaterialQuizLock: (materialId: number) => ActionResult;
   insertExamAsMaterial: (
@@ -351,7 +376,8 @@ export interface LMSContextType {
       examGatingMode?: "all" | "checkpoint" | "none";
       requiredCheckpointOrder?: number;
       requiredCheckpointTitle?: string;
-    }
+    },
+    schedule?: SyllabusSchedulePayload
   ) => ActionResult;
   updateMaterialExamGating: (
     materialId: number,
@@ -386,6 +412,42 @@ export interface LMSContextType {
     programId: number,
     orderedSessionIds: string[]
   ) => ActionResult;
+  updateModuleAudience: (params: {
+    moduleId: number;
+    invitedAudience: ParticipantInvitationRule;
+    autoEnrollMatched?: boolean;
+    allowAllModeAutoEnroll?: boolean;
+  }) => Promise<ActionResult<{ invitedAudience: ParticipantInvitationRule; enrolledCount: number }>>;
+  updateTieredProgramAudience: (params: {
+    programId: number;
+    sessionId?: string;
+    invitedAudience: ParticipantInvitationRule;
+    autoEnrollMatched?: boolean;
+    allowAllModeAutoEnroll?: boolean;
+  }) => Promise<ActionResult<{ invitedAudience: ParticipantInvitationRule; enrolledCount: number }>>;
+  addTieredSyllabusComponent: (params: {
+    programId: number;
+    sessionId: string;
+    component: Omit<TieredSessionSyllabusComponent, "id">;
+    syncToModule?: boolean;
+    schedule?: SyllabusSchedulePayload;
+  }) => Promise<ActionResult<{ component: TieredSessionSyllabusComponent; schedule?: TrainingSchedule }>>;
+  updateTieredSyllabusComponent: (params: {
+    programId: number;
+    sessionId: string;
+    componentId: string;
+    patch: Partial<TieredSessionSyllabusComponent>;
+  }) => Promise<ActionResult>;
+  deleteTieredSyllabusComponent: (params: {
+    programId: number;
+    sessionId: string;
+    componentId: string;
+  }) => Promise<ActionResult>;
+  reorderTieredSyllabusComponents: (params: {
+    programId: number;
+    sessionId: string;
+    orderedIds: string[];
+  }) => Promise<ActionResult>;
 
   getQuizPackagesForModule: (moduleId: number) => ModuleQuizPackage[];
   createQuizPackage: (payload: {
@@ -725,6 +787,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const pendingMutationsRef = useRef(0);
   const refreshInFlightRef = useRef(false);
   const lastRawStateTextRef = useRef<string>("");
+  const lastDecodedStateSigRef = useRef<string>("");
   const noticeCounterRef = useRef(0);
 
   const notifyAction = useCallback((type: ActionNotice["type"], message: string) => {
@@ -738,10 +801,52 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const commitStore = useCallback(
     (updater: (prev: LMSStoreSnapshot) => LMSStoreSnapshot): LMSStoreSnapshot => {
       lastRawStateTextRef.current = "";
+      lastDecodedStateSigRef.current = "";
       const next = updater(storeRef.current);
       storeRef.current = next;
       setStore(next);
       return next;
+    },
+    []
+  );
+
+  const decodeLmsStateResponse = useCallback(
+    async (
+      rawText: string,
+      privateKey: CryptoKey | null
+    ): Promise<{
+      ok: boolean;
+      user?: UserAccount;
+      snapshot?: LMSStoreSnapshot;
+    } | null> => {
+      if (!rawText) return null;
+      const parsed = JSON.parse(rawText) as {
+        ok?: boolean;
+        user?: UserAccount;
+        snapshot?: LMSStoreSnapshot;
+        sealed?: SealedTransportEnvelope;
+      };
+      if (!parsed?.ok) return null;
+      if (parsed.sealed && privateKey) {
+        const opened = await openSealedTransportEnvelope<{
+          user?: UserAccount;
+          snapshot?: LMSStoreSnapshot;
+        }>(parsed.sealed, privateKey);
+        if (!opened?.user || !opened?.snapshot) return null;
+        return {
+          ok: true,
+          user: opened.user,
+          snapshot: opened.snapshot,
+        };
+      }
+      if (parsed.user && parsed.snapshot) {
+        return {
+          ok: true,
+          user: parsed.user,
+          snapshot: parsed.snapshot,
+        };
+      }
+      return null;
     },
     []
   );
@@ -754,10 +859,14 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       refreshInFlightRef.current = true;
       try {
+        const transportKey = await getEphemeralClientTransportKey();
         const res = await fetch("/api/lms/state", {
           method: "GET",
           credentials: "same-origin",
           cache: "no-store",
+          headers: transportKey
+            ? { "X-LMS-Client-PK": transportKey.publicKeyB64 }
+            : undefined,
         });
         if (!res.ok) {
           if (res.status === 401) {
@@ -785,13 +894,17 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (silent && rawText === lastRawStateTextRef.current) {
           return;
         }
-        const data = JSON.parse(rawText) as {
-          ok: boolean;
-          user?: UserAccount;
-          snapshot?: LMSStoreSnapshot;
-        };
-        if (data.ok && data.user && data.snapshot) {
+        const data = await decodeLmsStateResponse(
+          rawText,
+          transportKey?.privateKey ?? null
+        );
+        if (data?.ok && data.user && data.snapshot) {
           lastRawStateTextRef.current = rawText;
+          const decodedSig = JSON.stringify({ user: data.user, snapshot: data.snapshot });
+          if (silent && decodedSig === lastDecodedStateSigRef.current) {
+            return;
+          }
+          lastDecodedStateSigRef.current = decodedSig;
           setSessionCheckError(null);
           setStorageError(null);
           currentUserRef.current = data.user;
@@ -808,14 +921,18 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshInFlightRef.current = false;
       }
     },
-    []
+    [decodeLmsStateResponse]
   );
 
   const runSessionHydration = useCallback(async (isActive: () => boolean) => {
     const retryDelaysMs = [0, 700];
     let lastTransientFailure = false;
 
-    const fetchWithTimeout = async (url: string, timeoutMs: number) => {
+    const fetchWithTimeout = async (
+      url: string,
+      timeoutMs: number,
+      headers?: Record<string, string>
+    ) => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
@@ -823,6 +940,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           method: "GET",
           credentials: "same-origin",
           cache: "no-store",
+          headers,
           signal: controller.signal,
         });
       } finally {
@@ -837,7 +955,12 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!isActive()) return;
 
       try {
-        const stateRes = await fetchWithTimeout("/api/lms/state", 14_000);
+        const transportKey = await getEphemeralClientTransportKey();
+        const stateRes = await fetchWithTimeout(
+          "/api/lms/state",
+          14_000,
+          transportKey ? { "X-LMS-Client-PK": transportKey.publicKeyB64 } : undefined
+        );
         if (!isActive()) return;
 
         if (stateRes.status === 401) {
@@ -852,13 +975,16 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         if (stateRes.ok) {
           const rawText = await stateRes.text().catch(() => "");
-          const stateJson = (rawText ? JSON.parse(rawText) : {}) as {
-            ok?: boolean;
-            user?: UserAccount;
-            snapshot?: LMSStoreSnapshot;
-          };
-          if (stateJson.ok && stateJson.user && stateJson.snapshot) {
+          const stateJson = await decodeLmsStateResponse(
+            rawText,
+            transportKey?.privateKey ?? null
+          ).catch(() => null);
+          if (stateJson?.ok && stateJson.user && stateJson.snapshot) {
             lastRawStateTextRef.current = rawText;
+            lastDecodedStateSigRef.current = JSON.stringify({
+              user: stateJson.user,
+              snapshot: stateJson.snapshot,
+            });
             setSessionCheckError(null);
             setStorageError(null);
             currentUserRef.current = stateJson.user;
@@ -913,7 +1039,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
       }
     }
-  }, []);
+  }, [decodeLmsStateResponse]);
 
   const hydrationSeqRef = useRef(0);
   const retrySessionHydration = useCallback(async () => {
@@ -966,7 +1092,13 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!isStoreHydrated || !isAuthenticated || sessionCheckError) return;
     const p = String(pathname || "");
-    if (p.startsWith("/quiz/play") || p.startsWith("/login")) return;
+    if (
+      p.startsWith("/quiz/play") ||
+      p.startsWith("/login") ||
+      /^\/(?:meetings|kelas-online-local)\/[^/]+\/live/.test(p)
+    ) {
+      return;
+    }
 
     const isFastQuizRoute = p.startsWith("/quiz");
     const isLiveDashboardRoute =
@@ -1933,7 +2065,10 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true };
   };
 
-  const addMaterial = (mat: Omit<ModuleMaterial, "id">): ActionResult<ModuleMaterial> => {
+  const addMaterial = (
+    mat: Omit<ModuleMaterial, "id">,
+    schedule?: SyllabusSchedulePayload
+  ): ActionResult<ModuleMaterial> => {
     const denied = requirePermission<ModuleMaterial>("manage_module", "Izin ditolak.");
     if (denied) return denied;
     if (!mat.materialTitle.trim()) return { ok: false, error: "Judul materi wajib diisi." };
@@ -1943,7 +2078,17 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     let created!: ModuleMaterial;
     commitStore((prev) => {
-      created = { ...mat, id: nextNumericId(prev.materials) };
+      created = {
+        ...mat,
+        id: nextNumericId(prev.materials),
+        ...(schedule && schedule.enabled !== false && schedule.startDate && schedule.startTime
+          ? {
+              scheduleDate: schedule.startDate,
+              scheduleStartTime: schedule.startTime,
+              scheduleEndTime: schedule.endTime,
+            }
+          : {}),
+      };
       const nextMats = [...prev.materials, created];
       return {
         ...prev,
@@ -1955,7 +2100,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
       };
     });
-    enqueueServerAction("ADD_MATERIAL", { material: mat });
+    enqueueServerAction("ADD_MATERIAL", { material: mat, ...(schedule ? { schedule } : {}) });
     return { ok: true, data: created };
   };
 
@@ -2015,7 +2160,8 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const insertQuizAsMaterial: LMSContextType["insertQuizAsMaterial"] = (
     moduleId,
-    quizData
+    quizData,
+    schedule
   ) => {
     const denied = requirePermission("manage_module", "Izin ditolak.");
     if (denied) return denied;
@@ -2035,10 +2181,21 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         quizIsManuallyUnlocked: Boolean(quizData.quizIsManuallyUnlocked),
         requiredMaterialTitle: quizData.requiredMaterialTitle,
         zoomMeetingTitle: quizData.zoomMeetingTitle,
+        ...(schedule && schedule.enabled !== false && schedule.startDate && schedule.startTime
+          ? {
+              scheduleDate: schedule.startDate,
+              scheduleStartTime: schedule.startTime,
+              scheduleEndTime: schedule.endTime,
+            }
+          : {}),
       };
       return { ...prev, materials: [...prev.materials, newMat] };
     });
-    enqueueServerAction("INSERT_QUIZ_AS_MATERIAL", { moduleId, quizData });
+    enqueueServerAction("INSERT_QUIZ_AS_MATERIAL", {
+      moduleId,
+      quizData,
+      ...(schedule ? { schedule } : {}),
+    });
     return { ok: true };
   };
 
@@ -2057,7 +2214,8 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const insertExamAsMaterial: LMSContextType["insertExamAsMaterial"] = (
     moduleId,
-    examData
+    examData,
+    schedule
   ) => {
     const denied = requirePermission("manage_module", "Izin ditolak.");
     if (denied) return denied;
@@ -2082,10 +2240,21 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         examGatingMode: examData.examGatingMode || "all",
         requiredCheckpointOrder: examData.requiredCheckpointOrder,
         requiredCheckpointTitle: examData.requiredCheckpointTitle,
+        ...(schedule && schedule.enabled !== false && schedule.startDate && schedule.startTime
+          ? {
+              scheduleDate: schedule.startDate,
+              scheduleStartTime: schedule.startTime,
+              scheduleEndTime: schedule.endTime,
+            }
+          : {}),
       };
       return { ...prev, materials: [...prev.materials, created] };
     });
-    enqueueServerAction("INSERT_EXAM_AS_MATERIAL", { moduleId, examData });
+    enqueueServerAction("INSERT_EXAM_AS_MATERIAL", {
+      moduleId,
+      examData,
+      ...(schedule ? { schedule } : {}),
+    });
     return { ok: true };
   };
 
@@ -2271,6 +2440,87 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     enqueueServerAction("REORDER_TIERED_SESSIONS", { programId, orderedSessionIds });
     return { ok: true };
   };
+
+  const updateModuleAudience: LMSContextType["updateModuleAudience"] = useCallback(
+    async (params) => {
+      const denied = requirePermission<{ invitedAudience: ParticipantInvitationRule; enrolledCount: number }>(
+        "manage_module",
+        "Izin mengatur undangan peserta modul ditolak."
+      );
+      if (denied) return denied;
+      return executeServerActionDirect<{ invitedAudience: ParticipantInvitationRule; enrolledCount: number }>(
+        "UPDATE_MODULE_AUDIENCE",
+        params as unknown as Record<string, unknown>
+      );
+    },
+    [executeServerActionDirect]
+  );
+
+  const updateTieredProgramAudience: LMSContextType["updateTieredProgramAudience"] = useCallback(
+    async (params) => {
+      const denied = requirePermission<{ invitedAudience: ParticipantInvitationRule; enrolledCount: number }>(
+        "manage_module",
+        "Izin mengatur undangan peserta program ditolak."
+      );
+      if (denied) return denied;
+      return executeServerActionDirect<{ invitedAudience: ParticipantInvitationRule; enrolledCount: number }>(
+        "UPDATE_TIERED_PROGRAM_AUDIENCE",
+        params as unknown as Record<string, unknown>
+      );
+    },
+    [executeServerActionDirect]
+  );
+
+  const addTieredSyllabusComponent: LMSContextType["addTieredSyllabusComponent"] = useCallback(
+    async (params) => {
+      const denied = requirePermission<{ component: TieredSessionSyllabusComponent; schedule?: TrainingSchedule }>(
+        "manage_module",
+        "Izin menambah komponen silabus ditolak."
+      );
+      if (denied) return denied;
+      return executeServerActionDirect<{ component: TieredSessionSyllabusComponent; schedule?: TrainingSchedule }>(
+        "ADD_TIERED_SYLLABUS_COMPONENT",
+        params as unknown as Record<string, unknown>
+      );
+    },
+    [executeServerActionDirect]
+  );
+
+  const updateTieredSyllabusComponent: LMSContextType["updateTieredSyllabusComponent"] = useCallback(
+    async (params) => {
+      const denied = requirePermission("manage_module", "Izin mengubah komponen silabus ditolak.");
+      if (denied) return denied;
+      return executeServerActionDirect(
+        "UPDATE_TIERED_SYLLABUS_COMPONENT",
+        params as unknown as Record<string, unknown>
+      );
+    },
+    [executeServerActionDirect]
+  );
+
+  const deleteTieredSyllabusComponent: LMSContextType["deleteTieredSyllabusComponent"] = useCallback(
+    async (params) => {
+      const denied = requirePermission("manage_module", "Izin menghapus komponen silabus ditolak.");
+      if (denied) return denied;
+      return executeServerActionDirect(
+        "DELETE_TIERED_SYLLABUS_COMPONENT",
+        params as unknown as Record<string, unknown>
+      );
+    },
+    [executeServerActionDirect]
+  );
+
+  const reorderTieredSyllabusComponents: LMSContextType["reorderTieredSyllabusComponents"] = useCallback(
+    async (params) => {
+      const denied = requirePermission("manage_module", "Izin mengurutkan komponen silabus ditolak.");
+      if (denied) return denied;
+      return executeServerActionDirect(
+        "REORDER_TIERED_SYLLABUS_COMPONENTS",
+        params as unknown as Record<string, unknown>
+      );
+    },
+    [executeServerActionDirect]
+  );
 
   // ==================== QUIZ PACKAGES & QUESTION BANK ====================
 
@@ -3761,6 +4011,12 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updateTieredProgramSession,
       deleteTieredProgramSession,
       reorderTieredProgramSessions,
+      updateModuleAudience,
+      updateTieredProgramAudience,
+      addTieredSyllabusComponent,
+      updateTieredSyllabusComponent,
+      deleteTieredSyllabusComponent,
+      reorderTieredSyllabusComponents,
       getQuizPackagesForModule,
       createQuizPackage,
       updateQuizPackageModules,

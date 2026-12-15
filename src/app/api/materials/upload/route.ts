@@ -1,4 +1,4 @@
-﻿import fs from "node:fs";
+import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
@@ -36,6 +36,17 @@ const DOC_EXT_MIME: Record<string, { mime: string; kind: "pdf" | "word" | "pptx"
     mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     kind: "pptx",
   },
+};
+
+const AUDIO_EXT_MIME: Record<string, string> = {
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".m4a": "audio/mp4",
+  ".ogg": "audio/ogg",
+  ".opus": "audio/opus",
+  ".aac": "audio/aac",
+  ".weba": "audio/webm",
+  ".webm": "audio/webm",
 };
 
 const IMAGE_EXT_MIME: Record<string, string> = {
@@ -78,6 +89,32 @@ function hasValidMagicSignature(buf: Buffer, ext: string): boolean {
       buf.subarray(0, 4).toString("ascii") === "RIFF" &&
       buf.subarray(8, 12).toString("ascii") === "WEBP"
     );
+  }
+  if (ext === ".mp3") {
+    const isId3 = buf.subarray(0, 3).toString("ascii") === "ID3";
+    const isMpegSync = buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
+    return isId3 || isMpegSync;
+  }
+  if (ext === ".wav") {
+    return (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buf.subarray(8, 12).toString("ascii") === "WAVE"
+    );
+  }
+  if (ext === ".ogg" || ext === ".opus") {
+    return buf.subarray(0, 4).toString("ascii") === "OggS";
+  }
+  if (ext === ".weba" || ext === ".webm") {
+    return buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3;
+  }
+  if (ext === ".m4a") {
+    return buf.length >= 8 && buf.subarray(4, 8).toString("ascii") === "ftyp";
+  }
+  if (ext === ".aac") {
+    const isAdts = buf[0] === 0xff && (buf[1] & 0xf6) === 0xf0;
+    const isAdif = buf.subarray(0, 4).toString("ascii") === "ADIF";
+    return isAdts || isAdif;
   }
   return false;
 }
@@ -169,7 +206,12 @@ export async function POST(request: Request) {
   const ext = path.extname(rawName).toLowerCase();
   const rawMime = (fileEntry.type || "").toLowerCase();
 
-  if (VIDEO_EXTS.has(ext) || rawMime.startsWith("video/")) {
+  const isAudioUpload =
+    (Boolean(AUDIO_EXT_MIME[ext]) && ext !== ".webm") ||
+    ((ext === ".webm" || ext === ".weba") &&
+      (rawMime.startsWith("audio/") || purposeRaw === "material_audio"));
+
+  if (!isAudioUpload && (VIDEO_EXTS.has(ext) || rawMime.startsWith("video/"))) {
     return NextResponse.json(
       {
         ok: false,
@@ -182,13 +224,14 @@ export async function POST(request: Request) {
 
   const isImage = Boolean(IMAGE_EXT_MIME[ext]);
   const docMeta = DOC_EXT_MIME[ext];
+  const audioMime = isAudioUpload ? AUDIO_EXT_MIME[ext] || "audio/webm" : undefined;
 
-    if (!isImage && !docMeta) {
+  if (!isImage && !docMeta && !audioMime) {
     return NextResponse.json(
       {
         ok: false,
         error:
-          "Format file tidak didukung. Gunakan PDF, Word (DOC/DOCX), PPTX, atau Gambar (JPG/JPEG/PNG/WEBP/GIF maks. 5 MB).",
+          "Format file tidak didukung. Gunakan PDF, Word (DOC/DOCX), PPTX, Audio/VN (MP3, WAV, M4A, OGG, WEBA/WEBM), atau Gambar (JPG/JPEG/PNG/WEBP/GIF maks. 5 MB).",
       },
       { status: 400 }
     );
@@ -253,8 +296,12 @@ export async function POST(request: Request) {
 
   const uniqueToken = `${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
   const storedName = `${uniqueToken}-${baseSlug}${ext}`;
-  const mimeType = isImage ? IMAGE_EXT_MIME[ext] : docMeta.mime;
-  const kind = isImage ? "image" : docMeta.kind;
+  const mimeType = isImage
+    ? IMAGE_EXT_MIME[ext]
+    : audioMime
+      ? audioMime
+      : docMeta!.mime;
+  const kind = isImage ? "image" : audioMime ? "audio" : docMeta!.kind;
 
   try {
     fs.mkdirSync(uploadsDir, { recursive: true });

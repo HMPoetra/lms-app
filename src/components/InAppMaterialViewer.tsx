@@ -864,7 +864,37 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
       );
     }
 
-        if (resolved.kind === "image") {
+        if (resolved.kind === "audio_native") {
+      return (
+        <div className="rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50/90 via-white to-blue-50/70 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 font-bold text-indigo-950 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                <Volume2 className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="truncate">{title}</div>
+                <div className="text-[11px] font-medium text-indigo-600">
+                  Audio / Voice Note (VN)
+                </div>
+              </div>
+            </div>
+          </div>
+          <audio
+            controls
+            preload="metadata"
+            controlsList="nodownload"
+            src={resolved.embedUrl}
+            onEnded={() => onVideoCompleted?.()}
+            className="w-full"
+          >
+            Browser Anda tidak mendukung pemutar audio HTML5.
+          </audio>
+        </div>
+      );
+    }
+
+    if (resolved.kind === "image") {
       return (
         <div className="rounded-xl bg-slate-900/5 border border-slate-200 p-3 flex flex-col items-center justify-center gap-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1192,6 +1222,8 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
           resolved.kind === "video_youtube" ||
           isExternalVideoEmbed ? (
             <Video className="w-4 h-4 text-blue-600 shrink-0" />
+          ) : resolved.kind === "audio_native" ? (
+            <Volume2 className="w-4 h-4 text-indigo-600 shrink-0" />
           ) : resolved.kind === "image" ? (
             <FileImage className="w-4 h-4 text-emerald-600 shrink-0" />
           ) : (
@@ -1349,10 +1381,13 @@ export const InAppResourceModal: React.FC<InAppResourceModalProps> = ({
 
   return (
     <ModalPortal
+      scrollInContent
       onClick={onClose}
-     role="dialog" aria-modal="true">
+      role="dialog"
+      aria-modal="true"
+    >
       <div
-        className="w-full max-w-5xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)]"
+        className="w-full max-w-5xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-3">

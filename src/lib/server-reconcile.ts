@@ -23,6 +23,7 @@ import {
   recomputeModuleCategoryScoresFromSubmissions,
 } from "./lms-engine";
 import { sanitizeAuditPayload } from "./lms-repository";
+import { matchUserAgainstInvitationRule } from "./lms-audience";
 
 export function scrambleStepsDeterministically(
   steps: string[],
@@ -392,8 +393,63 @@ export function buildScopedSnapshotForSession(
       .filter((id): id is number => typeof id === "number")
   );
 
+  const invitedModuleIds = new Set(
+    fullSnap.modules
+      .filter(
+        (m) =>
+          m.invitedAudience?.mode === "targeted" &&
+          matchUserAgainstInvitationRule(
+            sessionUser,
+            m.invitedAudience,
+            fullSnap.jobPositions
+          ).matched
+      )
+      .map((m) => m.id)
+  );
+
+  const scopedTieredPrograms = (fullSnap.tieredPrograms || [])
+    .filter((tp) => {
+      if (tp.status !== "Active") return false;
+      if (!tp.invitedAudience || tp.invitedAudience.mode === "all") return true;
+      return matchUserAgainstInvitationRule(
+        sessionUser,
+        tp.invitedAudience,
+        fullSnap.jobPositions
+      ).matched;
+    })
+    .map((tp) => ({
+      ...tp,
+      invitedAudience: tp.invitedAudience
+        ? {
+            ...tp.invitedAudience,
+            userIds: tp.invitedAudience.userIds.filter((uid) => uid === sessionUser.id),
+          }
+        : undefined,
+      sessions: (tp.sessions || []).filter((ses) => {
+        if (ses.status !== "Published") return false;
+        if (!ses.invitedAudience || ses.invitedAudience.mode === "all") return true;
+        return matchUserAgainstInvitationRule(
+          sessionUser,
+          ses.invitedAudience,
+          fullSnap.jobPositions
+        ).matched;
+      }),
+    }));
+
+  const mflModuleIds = new Set<number>();
+  for (const tp of scopedTieredPrograms) {
+    if (tp.linkedModuleId) mflModuleIds.add(tp.linkedModuleId);
+    for (const ses of tp.sessions || []) {
+      for (const mid of ses.moduleIds || []) mflModuleIds.add(mid);
+    }
+  }
+
   const scopedModules = fullSnap.modules.filter(
-    (m) => m.verificationStatus === "Approved" || ownEnrolledModuleIds.has(m.id)
+    (m) =>
+      m.verificationStatus === "Approved" ||
+      ownEnrolledModuleIds.has(m.id) ||
+      invitedModuleIds.has(m.id) ||
+      mflModuleIds.has(m.id)
   );
   const visibleModuleIds = new Set(scopedModules.map((m) => m.id));
 
@@ -406,6 +462,9 @@ export function buildScopedSnapshotForSession(
       (s) =>
         s.scheduleStatus !== "Cancelled" &&
         (ownScheduleIds.has(s.id) ||
+          ownEnrolledModuleIds.has(s.moduleId) ||
+          invitedModuleIds.has(s.moduleId) ||
+          mflModuleIds.has(s.moduleId) ||
           (s.participantEnrollmentIds || []).some((eid) =>
             ownEnrollmentIds.has(eid)
           ))
@@ -524,6 +583,7 @@ export function buildScopedSnapshotForSession(
     enrollments: ownEnrollments,
     reports: [],
     auditLogs: [],
+    tieredPrograms: scopedTieredPrograms,
     personalNotesByUserMaterial: ownNotes,
   };
 }

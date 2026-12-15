@@ -32,7 +32,9 @@ export function sanitizePlainText(input: unknown, maxLength = 500): string {
   return input
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
     .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
+    .replace(/<(?:iframe|object|embed|svg|style)\b[^<]*(?:(?!<\/(?:iframe|object|embed|svg|style)>)<[^<]*)*<\/(?:iframe|object|embed|svg|style)>/gi, "")
     .replace(/on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/(?:javascript|vbscript)\s*:/gi, "")
     .replace(/<[^>]+>/g, "")
     .replace(/\s+/g, " ")
     .trim()
@@ -99,7 +101,11 @@ export function validateSafeUrl(rawUrl: string): ValidationResult<string> {
   if (!cleaned) {
     return { ok: false, error: "URL tidak boleh kosong." };
   }
-  if (/^(javascript|data|vbscript):/i.test(cleaned)) {
+  const normalizedForScheme = cleaned
+    .replace(/[\u0000-\u0020]+/g, "")
+    .replace(/%6a/gi, "j")
+    .replace(/%76/gi, "v");
+  if (/^(javascript|data|vbscript):/i.test(cleaned) || /^(javascript|data|vbscript):/i.test(normalizedForScheme)) {
     return { ok: false, error: "Skema URL tidak diizinkan demi keamanan." };
   }
   if (cleaned.startsWith("/")) {
@@ -119,7 +125,7 @@ export function validateSafeUrl(rawUrl: string): ValidationResult<string> {
   }
 }
 
-export const DEFAULT_LMS_EMAIL_DOMAIN = "lms-ops.id";
+export const DEFAULT_LMS_EMAIL_DOMAIN = "lms.id";
 
 export function buildAutoEmailFromName(
   fullName: string,

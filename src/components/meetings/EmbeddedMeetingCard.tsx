@@ -241,14 +241,20 @@ export const EmbeddedMeetingCard: React.FC<EmbeddedMeetingCardProps> = ({
             Sesi Kelas Online telah berakhir
           </span>
         ) : (
-          <Link
-            href={`/meetings/${encodeURIComponent(roomCode)}`}
+          <a
+            href={
+              roomCode.startsWith("LCL-")
+                ? `/kelas-online-local/${encodeURIComponent(roomCode)}?tab=meeting`
+                : `/meetings/${encodeURIComponent(roomCode)}?tab=meeting`
+            }
+            target="_blank"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-bold shadow-lg shadow-emerald-950/40 transition"
           >
             <Video className="w-4 h-4" />
             <span>Masuk Pre-Join Lobby &amp; Gabung Sesi</span>
             <ArrowRight className="w-4 h-4" />
-          </Link>
+          </a>
         )}
 
         <button

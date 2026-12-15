@@ -125,6 +125,7 @@ export const ROLE_ROUTE_PERMISSIONS: Record<UserRole, string[]> = {
     "/repository/users",
     "/schedule",
     "/meetings",
+    "/kelas-online-local",
     "/library",
     "/modules",
     "/quiz",
@@ -140,14 +141,15 @@ export const ROLE_ROUTE_PERMISSIONS: Record<UserRole, string[]> = {
     "/users-data",
     "/schedule",
     "/meetings",
+    "/kelas-online-local",
     "/library",
     "/modules",
     "/quiz",
     "/settings",
     "/profile",
   ],
-  trainer: ["/modules", "/quiz", "/schedule", "/meetings", "/library", "/users-data", "/profile"],
-  trainee: ["/trainee-portal", "/library", "/meetings", "/profile"],
+  trainer: ["/modules", "/quiz", "/schedule", "/meetings", "/kelas-online-local", "/library", "/users-data", "/profile"],
+  trainee: ["/trainee-portal", "/library", "/meetings", "/kelas-online-local", "/profile"],
 };
 
 export const ROLE_DEFAULT_ROUTES: Record<UserRole, string> = {

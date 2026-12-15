@@ -198,8 +198,8 @@ export const LocalAttendanceDrawer: React.FC<LocalAttendanceDrawerProps> = ({
     );
   }
 
-  const cardBg = dark ? "bg-slate-950/75 border-slate-800 text-slate-100" : "bg-slate-50 border-slate-200 text-slate-900";
-  const muted = dark ? "text-slate-400" : "text-slate-500";
+  const cardBg = dark ? "bg-[#071516]/85 border-[#173a3d] text-teal-50" : "bg-slate-50 border-slate-200 text-slate-900";
+  const muted = dark ? "text-teal-200/70" : "text-slate-500";
 
   return (
     <div className="space-y-3">
@@ -240,7 +240,7 @@ export const LocalAttendanceDrawer: React.FC<LocalAttendanceDrawerProps> = ({
           </div>
         </div>
 
-        <div className={`grid grid-cols-2 gap-2 text-[11px] pt-2 border-t ${dark ? "border-slate-800" : "border-slate-200"}`}>
+        <div className={`grid grid-cols-2 gap-2 text-[11px] pt-2 border-t ${dark ? "border-[#173a3d]" : "border-slate-200"}`}>
           <div>
             <span className={muted}>Mulai: </span>
             <strong className="tabular-nums">{fmtClock(detail.timing.classStartAt)}</strong>
@@ -255,7 +255,7 @@ export const LocalAttendanceDrawer: React.FC<LocalAttendanceDrawerProps> = ({
       {/* Sub-tabs: Daftar Absen vs Log Keluar/Masuk */}
       <div
         className={`grid grid-cols-2 gap-1 p-1 rounded-xl border ${
-          dark ? "bg-slate-950 border-slate-800" : "bg-slate-100 border-slate-200"
+          dark ? "bg-[#071314] border-[#173a3d]" : "bg-slate-100 border-slate-200"
         }`}
       >
         <button
@@ -263,9 +263,9 @@ export const LocalAttendanceDrawer: React.FC<LocalAttendanceDrawerProps> = ({
           onClick={() => setSubTab("attendance")}
           className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition ${
             subTab === "attendance"
-              ? "bg-blue-600 text-white"
+              ? "bg-teal-600 text-white"
               : dark
-                ? "text-slate-400 hover:text-white"
+                ? "text-teal-200/70 hover:text-white"
                 : "text-slate-600 hover:text-slate-900"
           }`}
         >
@@ -277,9 +277,9 @@ export const LocalAttendanceDrawer: React.FC<LocalAttendanceDrawerProps> = ({
           onClick={() => setSubTab("logs")}
           className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition ${
             subTab === "logs"
-              ? "bg-blue-600 text-white"
+              ? "bg-teal-600 text-white"
               : dark
-                ? "text-slate-400 hover:text-white"
+                ? "text-teal-200/70 hover:text-white"
                 : "text-slate-600 hover:text-slate-900"
           }`}
         >

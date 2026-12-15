@@ -189,6 +189,7 @@ export const LibraryResourceFormModal: React.FC<LibraryResourceFormModalProps> =
 
   return (
     <ModalPortal
+      scrollInContent
       onClick={() => {
         if (!saving) onClose();
       }}
@@ -197,7 +198,7 @@ export const LibraryResourceFormModal: React.FC<LibraryResourceFormModalProps> =
       aria-labelledby="lib-resource-modal-title"
     >
       <div
-        className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-2xl max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden my-auto"
+        className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">

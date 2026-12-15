@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "clean": "node -e \"for (const dir of ['.next', '.next-dev']) { try { require('fs').rmSync(dir, { recursive: true, force: true }); } catch (e) { console.error(e); } } console.log('Cache .next & .next-dev berhasil dibersihkan');\""
+    "clean": "node -e \"try { require('fs').rmSync('.next', { recursive: true, force: true }); } catch (e) { console.error(e); } console.log('Cache .next berhasil dibersihkan');\"",
+    "clean:dev": "node -e \"try { require('fs').rmSync('.next-dev', { recursive: true, force: true }); } catch (e) { console.error(e); } console.log('Cache .next-dev berhasil dibersihkan');\"",
+    "clean:all": "node -e \"for (const dir of ['.next', '.next-dev']) { try { require('fs').rmSync(dir, { recursive: true, force: true }); } catch (e) { console.error(e); } } console.log('Cache .next & .next-dev berhasil dibersihkan');\""
   },
   "dependencies": {
     "@fortawesome/fontawesome-svg-core": "^7.3.1",

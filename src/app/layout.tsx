@@ -8,6 +8,7 @@ import { GlobalFeedbackHost, LMSFeedbackBridge } from "@/components/GlobalFeedba
 import { MotionProvider } from "@/components/motion/MotionPrimitives";
 import { AppShell } from "@/components/AppShell";
 import { NavigationProgressOverlay } from "@/components/LoadingIndicators";
+import { PageSecurityShield } from "@/components/PageSecurityShield";
 
 export const metadata: Metadata = {
   title: "MEGAVISION Training Center",
@@ -33,6 +34,7 @@ export default function RootLayout({
             <FeedbackProvider>
               <LMSProvider>
                 <LMSFeedbackBridge />
+                <PageSecurityShield />
                 <NavigationProgressOverlay />
                 <GlobalFeedbackHost />
                 <AppShell>{children}</AppShell>

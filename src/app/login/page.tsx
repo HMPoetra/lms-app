@@ -251,7 +251,7 @@ export default function LoginPage() {
                       setEmail(appendDefaultEmailDomain(trimmed));
                     }
                   }}
-                  placeholder="nama@lms-ops.id"
+                  placeholder="nama@lms.id"
                   className="w-full pl-11 pr-4 py-3 rounded-xl bg-white border border-slate-300 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 outline-none transition"
                 />
               </div>

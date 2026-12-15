@@ -106,19 +106,25 @@ export default function RepositoryDashboardPage() {
       status: statusFilter,
     });
     const sorted = [...matched].sort((a, b) => {
+      const aName = String(a.name || "");
+      const bName = String(b.name || "");
+      const aEntity = String(a.entityLabel || "");
+      const bEntity = String(b.entityLabel || "");
+      const aStatus = String(a.status || "");
+      const bStatus = String(b.status || "");
       if (sortBy === "name") {
-        return a.name.localeCompare(b.name);
+        return aName.localeCompare(bName);
       }
       if (sortBy === "entity") {
-        return a.entityLabel.localeCompare(b.entityLabel);
+        return aEntity.localeCompare(bEntity);
       }
       if (sortBy === "status") {
-        return a.status.localeCompare(b.status);
+        return aStatus.localeCompare(bStatus);
       }
       // priority: needsAction first, then active, then archived
       const pa = a.needsAction ? 2 : a.isArchived ? 0 : 1;
       const pb = b.needsAction ? 2 : b.isArchived ? 0 : 1;
-      return pa - pb || a.name.localeCompare(b.name);
+      return pa - pb || aName.localeCompare(bName);
     });
     return sortDir === "desc" ? sorted.reverse() : sorted;
   }, [allEntries, globalSearch, groupFilter, statusFilter, sortBy, sortDir]);

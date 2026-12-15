@@ -1,9 +1,13 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import {
   getScopedStateForUser,
   resolveAuthenticatedUserFromRequest,
 } from "@/lib/server-lms-service";
-import { getClientIpFromHeaders, rateLimiter } from "@/lib/server-security";
+import {
+  getClientIpFromHeaders,
+  rateLimiter,
+  sealPayloadWithClientPubKey,
+} from "@/lib/server-security";
 
 export const dynamic = "force-dynamic";
 
@@ -27,13 +31,35 @@ export async function GET(request: Request) {
     }
 
     const state = await getScopedStateForUser(actor);
+    const clientPk = request.headers.get("x-lms-client-pk");
+    const sealed = sealPayloadWithClientPubKey(
+      { user: state.user, snapshot: state.snapshot },
+      clientPk
+    );
+
+    if (sealed) {
+      return NextResponse.json(
+        {
+          ok: true,
+          sealed,
+        },
+        {
+          status: 200,
+          headers: {
+            "Cache-Control": "no-store, no-cache, must-revalidate, private",
+            "X-LMS-Cipher": "ECDH-P256+AES-256-GCM",
+          },
+        }
+      );
+    }
+
     return NextResponse.json(
       {
         ok: true,
         user: state.user,
         snapshot: state.snapshot,
       },
-      { status: 200, headers: { "Cache-Control": "no-store" } }
+      { status: 200, headers: { "Cache-Control": "no-store, no-cache, must-revalidate, private" } }
     );
   } catch {
     return NextResponse.json(

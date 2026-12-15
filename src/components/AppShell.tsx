@@ -177,7 +177,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     "/repository": Database,
     "/schedule": CalendarRange,
     "/meetings": Video,
-    "/meetings/local": Radio,
+    "/kelas-online-local": Radio,
     "/library": Library,
     "/modules": BookOpen,
     "/quiz": Gamepad2,
@@ -217,7 +217,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       label: t("nav.meetings"),
     },
     {
-      href: "/meetings/local",
+      href: "/kelas-online-local",
       label: tr("Kelas Online Local", "Local Online Class"),
     },
     {
@@ -511,7 +511,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     "/repository": tr("Pusat Data", "Data"),
     "/schedule": tr("Jadwal", "Schedule"),
     "/meetings": tr("Kelas Online", "Online Class"),
-    "/meetings/local": tr("Kelas Local", "Local Class"),
+    "/kelas-online-local": tr("Kelas Local", "Local Class"),
     "/library": tr("Pustaka", "Library"),
     "/modules": tr("Modul", "Modules"),
     "/quiz": tr("Kuis", "Quiz"),
@@ -527,12 +527,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     grades: tr("Nilai", "Grades"),
   };
 
-  const isNavHrefActive = (href: string) => {
-    if (href === "/meetings" && pathname?.startsWith("/meetings/local")) {
-      return false;
-    }
-    return pathname === href || Boolean(pathname?.startsWith(`${href}/`));
-  };
+  const isNavHrefActive = (href: string) =>
+    pathname === href || Boolean(pathname?.startsWith(`${href}/`));
 
   const useMobileOverflow = activeRole !== "trainee" && authorizedNavItems.length > 4;
   const primaryMobileNavItems = useMobileOverflow
@@ -565,14 +561,22 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         t("nav.traineePortal")
       );
     }
+    if (
+      pathname?.startsWith("/kelas-online-local/attendance") ||
+      Boolean(pathname?.match(/^\/kelas-online-local\/[^/]+\/attendance$/))
+    ) {
+      return tr("Data Absensi Otomatis", "Auto Attendance Data");
+    }
     const matched = allNavItems.find((item) => isNavHrefActive(item.href));
     if (matched) return matched.label;
     if (pathname?.startsWith("/quiz")) return tr("Kuis & Ujian", "Quiz & Exam");
     return "MEGAVISION";
   })();
 
-  // Full-viewport immersive layout for Live Video Conference Room
-  const isLiveMeetingRoute = Boolean(pathname?.match(/^\/meetings\/[^/]+\/live$/));
+  // Full-viewport immersive layout for Live Video Conference Room (Kelas Online & Kelas Online Local)
+  const isLiveMeetingRoute = Boolean(
+    pathname?.match(/^\/(?:meetings|kelas-online-local)\/[^/]+\/live$/)
+  );
   if (isLiveMeetingRoute) {
     return <>{children}</>;
   }
@@ -631,7 +635,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 );
               })}
               <div className={`my-3 border-t border-white/50 ${sidebarCollapsed ? "mx-1" : "mx-2"}`} />
-              {[{href:'/library',label:t('nav.library'),icon:Library,active:pathname?.startsWith('/library')},{href:'/meetings',label:t('nav.meetings'),icon:Video,active:Boolean(pathname?.startsWith('/meetings') && !pathname?.startsWith('/meetings/local'))},{href:'/meetings/local',label:tr('Kelas Online Local','Local Online Class'),icon:Radio,active:pathname?.startsWith('/meetings/local')},{href:'/profile',label:t('nav.profile'),icon:UserCog,active:pathname?.startsWith('/profile')}].map((item)=>{
+              {[{href:'/library',label:t('nav.library'),icon:Library,active:pathname?.startsWith('/library')},{href:'/meetings',label:t('nav.meetings'),icon:Video,active:Boolean(pathname?.startsWith('/meetings'))},{href:'/kelas-online-local',label:tr('Kelas Online Local','Local Online Class'),icon:Radio,active:Boolean(pathname?.startsWith('/kelas-online-local'))},{href:'/profile',label:t('nav.profile'),icon:UserCog,active:pathname?.startsWith('/profile')}].map((item)=>{
                 const NavIcon=item.icon; const isActive=!!item.active; return (
                 <Link key={item.href} href={item.href} onClick={() => { setMobileMoreOpen(false); dispatchNavigationStart(item.href); }} title={sidebarCollapsed ? item.label : undefined}
                   className={`group relative flex items-center rounded-xl text-sm transition-colors duration-150 motion-reduce:transition-none border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-3"} ${isActive ? "bg-blue-50 text-blue-700 font-semibold border-blue-100" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-slate-100"}`}>
@@ -660,7 +664,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               const isActive = isNavHrefActive(item.href);
               return (
                 <div key={item.href} className="space-y-1">
-                  <Link href={item.href} onClick={() => setMobileMoreOpen(false)} title={sidebarCollapsed ? item.label : undefined}
+                  <Link
+                    href={item.href}
+                    onClick={() => {
+                      setMobileMoreOpen(false);
+                      dispatchNavigationStart(item.href);
+                    }}
+                    title={sidebarCollapsed ? item.label : undefined}
                     className={`group relative flex items-center rounded-xl text-sm transition-colors duration-150 motion-reduce:transition-none border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-2.5"} ${isActive ? "bg-blue-50 text-blue-700 font-semibold border-blue-100" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-slate-100"}`}>
                     {isActive && !sidebarCollapsed && <span className="absolute left-1.5 top-2.5 bottom-2.5 w-1 rounded-full bg-blue-600 shadow-[0_0_0_1px_rgba(255,255,255,0.7)]" />}
                     <div className={`flex items-center min-w-0 ${sidebarCollapsed ? "" : "gap-3 pl-0.5"}`}>
@@ -698,7 +708,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
         {/* Sidebar Footer: User Info + Logout */}
         <div className={`p-3 border-t border-white/50 ${sidebarCollapsed ? "space-y-2" : "space-y-2"}`}>
-          <Link href="/profile" title={sidebarCollapsed ? userFullName : t("shell.profileSecurity")} className={`group flex items-center rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 transition-colors duration-150 motion-reduce:transition-none ${sidebarCollapsed ? "justify-center p-2" : "gap-3 px-3 py-2.5"}`}>
+          <Link
+            href="/profile"
+            onClick={() => {
+              setMobileMoreOpen(false);
+              dispatchNavigationStart("/profile");
+            }}
+            title={sidebarCollapsed ? userFullName : t("shell.profileSecurity")}
+            className={`group flex items-center rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 transition-colors duration-150 motion-reduce:transition-none ${sidebarCollapsed ? "justify-center p-2" : "gap-3 px-3 py-2.5"}`}>
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-slate-800 to-slate-900 text-white font-semibold text-xs flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_8px_14px_-10px_rgba(15,23,42,0.9)]">
               {userInitials}
             </div>
@@ -866,7 +883,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     <Link
                       key={item.href}
                       href={item.href}
-                      onClick={() => setMobileMoreOpen(false)}
+                      onClick={() => {
+                        setMobileMoreOpen(false);
+                        dispatchNavigationStart(item.href);
+                      }}
                       className={`p-3 rounded-2xl border text-left flex items-center gap-2.5 transition ${
                         isActive
                           ? "bg-blue-50 border-blue-300 text-blue-700 font-semibold"
@@ -893,20 +913,20 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             {activeRole === "trainee" && (
               <>
                 <Link
-                  href="/meetings/local"
+                  href="/kelas-online-local"
                   onClick={() => {
                     setMobileMoreOpen(false);
-                    dispatchNavigationStart("/meetings/local");
+                    dispatchNavigationStart("/kelas-online-local");
                   }}
                   className={`p-3.5 rounded-2xl border flex items-center gap-3 transition ${
-                    pathname?.startsWith("/meetings/local")
+                    pathname?.startsWith("/kelas-online-local")
                       ? "bg-blue-50 border-blue-300 text-blue-700"
                       : "bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100"
                   }`}
                 >
                   <div
                     className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                      pathname?.startsWith("/meetings/local")
+                      pathname?.startsWith("/kelas-online-local")
                         ? "bg-blue-600 text-white"
                         : "bg-emerald-50 text-emerald-600 border border-emerald-100"
                     }`}
@@ -1002,7 +1022,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       <Link
                         key={grp.id}
                         href={grp.href}
-                        onClick={() => setMobileMoreOpen(false)}
+                        onClick={() => {
+                          setMobileMoreOpen(false);
+                          dispatchNavigationStart(grp.href);
+                        }}
                         className={`p-2 rounded-xl border text-[11px] font-semibold truncate ${
                           grpActive
                             ? "bg-blue-600 border-blue-600 text-white"
@@ -1053,7 +1076,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <div className="grid grid-cols-1 gap-2">
                 <Link
                   href="/profile"
-                  onClick={() => setMobileMoreOpen(false)}
+                  onClick={() => {
+                    setMobileMoreOpen(false);
+                    dispatchNavigationStart("/profile");
+                  }}
                   className={`py-3 px-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition ${
                     pathname?.startsWith("/profile")
                       ? "bg-blue-600 text-white"
@@ -1135,7 +1161,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             })}
             <Link
               href="/meetings"
-              onClick={() => setMobileMoreOpen(false)}
+              onClick={() => {
+                setMobileMoreOpen(false);
+                dispatchNavigationStart("/meetings");
+              }}
               aria-current={pathname?.startsWith("/meetings") ? "page" : undefined}
               className={`relative flex flex-col items-center justify-center gap-1 px-1 transition-[transform,color] duration-200 motion-reduce:transition-none active:translate-y-0.5 active:scale-95 ${
                 pathname?.startsWith("/meetings")
@@ -1191,7 +1220,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <Link
                   key={item.href}
                   href={item.href}
-                  onClick={() => setMobileMoreOpen(false)}
+                  onClick={() => {
+                    setMobileMoreOpen(false);
+                    dispatchNavigationStart(item.href);
+                  }}
                   aria-current={isActive ? "page" : undefined}
                   className={`relative flex flex-col items-center justify-center gap-1 px-1 transition-[transform,color] duration-200 motion-reduce:transition-none active:translate-y-0.5 active:scale-95 ${
                     isActive

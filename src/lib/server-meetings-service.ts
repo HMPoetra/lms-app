@@ -845,23 +845,53 @@ export async function listInvitableUsers(actor: UserAccount): Promise<
     fullName: string;
     email: string;
     role: UserRole;
+    jobPositionId?: number;
+    jobLevelId?: number;
+    department?: string;
+    jobLevelName?: string;
   }>
 > {
   if (!hasPermission(actor.role, "create_virtual_meeting")) {
     return [];
   }
-  const rows = await supabaseSelectLimited<UserSummary>("users", {
-    select: "id,full_name,email,role",
-    filters: [["is_active", "eq.1"]],
-    order: "full_name.asc",
-    limit: 300,
+  const [rows, posRows, levelRows] = await Promise.all([
+    supabaseSelectLimited<
+      UserSummary & {
+        job_position_id?: number;
+        job_level_id?: number;
+        division?: string | null;
+      }
+    >("users", {
+      select: "id,full_name,email,role,job_position_id,job_level_id,division",
+      filters: [["is_active", "eq.1"]],
+      order: "full_name.asc",
+      limit: 1000,
+    }),
+    supabaseSelectAll<{ id: number; department?: string }>("job_positions", {
+      select: "id,department",
+    }).catch(() => []),
+    supabaseSelectAll<{ id: number; level_name?: string }>("job_levels", {
+      select: "id,level_name",
+    }).catch(() => []),
+  ]);
+  const posDeptMap = new Map(posRows.map((p) => [Number(p.id), String(p.department || "").trim()]));
+  const lvlNameMap = new Map(levelRows.map((l) => [Number(l.id), String(l.level_name || "").trim()]));
+
+  return rows.map((u) => {
+    const posId = Number(u.job_position_id || 0);
+    const lvlId = Number(u.job_level_id || 0);
+    const dept = (u.division ? String(u.division).trim() : "") || posDeptMap.get(posId) || "";
+    return {
+      id: u.id,
+      fullName: u.full_name,
+      email: u.email,
+      role: u.role,
+      jobPositionId: posId || undefined,
+      jobLevelId: lvlId || undefined,
+      department: dept || undefined,
+      jobLevelName: lvlNameMap.get(lvlId) || undefined,
+    };
   });
-  return rows.map((u) => ({
-    id: u.id,
-    fullName: u.full_name,
-    email: u.email,
-    role: u.role,
-  }));
 }
 
 export interface CreateRoomInput {
@@ -2485,13 +2515,26 @@ export async function sendRoomChatMessage(params: {
     messageType: "regular",
   });
 
+  // Push chat message immediately over SSE for Local WebRTC rooms
+  if (isLocalRoomProvider(room.provider_room_name)) {
+    void livekitBroadcastPacket(room.provider_room_name, {
+      type: "chat",
+      message,
+    }).catch(() => undefined);
+  }
+
   return { ok: true, message };
 }
 
 export async function logMeetingClientEvent(params: {
   roomCode: string;
   actor: UserAccount;
-  eventType: "screen_share_started" | "screen_share_stopped" | "reaction_sent";
+  eventType:
+    | "screen_share_started"
+    | "screen_share_stopped"
+    | "reaction_sent"
+    | "recording_started"
+    | "recording_stopped";
   reactionKey?: MeetingReactionKey;
 }): Promise<
   { ok: true; message?: VirtualMessageDTO } | { ok: false; status: number; error: string }
@@ -2511,6 +2554,18 @@ export async function logMeetingClientEvent(params: {
     return { ok: false, status: 403, error: "Anda harus berada di dalam ruangan untuk mengirim event." };
   }
   const displayName = myPart?.display_name || params.actor.fullName;
+
+  if (params.eventType === "recording_started" || params.eventType === "recording_stopped") {
+    if (!isRoomModeratorOrHost(room, params.actor, myPart)) {
+      return {
+        ok: false,
+        status: 403,
+        error: "Hanya Host atau Moderator yang diizinkan merekam sesi Kelas Online.",
+      };
+    }
+    await recordRoomEvent(room.id, params.actor.id, params.eventType, { displayName });
+    return { ok: true };
+  }
 
   if (params.eventType === "reaction_sent") {
     const valid = MEETING_REACTIONS.find((r) => r.key === params.reactionKey);
@@ -2779,6 +2834,48 @@ function describeRoomTimelineEvent(
   };
 }
 
+async function fetchUserOrgMetaMap(
+  userIds: string[]
+): Promise<Map<string, { department?: string; jobLevelName?: string }>> {
+  const uniqueIds = Array.from(new Set(userIds.filter((id) => Boolean(id) && !id.startsWith("guest_"))));
+  const result = new Map<string, { department?: string; jobLevelName?: string }>();
+  if (uniqueIds.length === 0) return result;
+
+  const [userRows, posRows, levelRows] = await Promise.all([
+    supabaseSelectLimited<{
+      id: string;
+      job_position_id?: number | null;
+      job_level_id?: number | null;
+      division?: string | null;
+    }>("users", {
+      select: "id,job_position_id,job_level_id,division",
+      filters: [["id", `in.(${formatPostgrestInList(uniqueIds)})`]],
+      limit: uniqueIds.length + 10,
+    }).catch(() => []),
+    supabaseSelectAll<{ id: number; department?: string }>("job_positions", {
+      select: "id,department",
+    }).catch(() => []),
+    supabaseSelectAll<{ id: number; level_name?: string }>("job_levels", {
+      select: "id,level_name",
+    }).catch(() => []),
+  ]);
+
+  const posDeptMap = new Map(posRows.map((p) => [Number(p.id), String(p.department || "").trim()]));
+  const lvlNameMap = new Map(levelRows.map((l) => [Number(l.id), String(l.level_name || "").trim()]));
+
+  for (const row of userRows) {
+    const posId = Number(row.job_position_id || 0);
+    const lvlId = Number(row.job_level_id || 0);
+    const dept = (row.division ? String(row.division).trim() : "") || posDeptMap.get(posId) || "";
+    const lvl = lvlNameMap.get(lvlId) || "";
+    result.set(row.id, {
+      department: dept || undefined,
+      jobLevelName: lvl || undefined,
+    });
+  }
+  return result;
+}
+
 export async function getRoomSessionDetailAndAttendance(
   roomCode: string,
   actor: UserAccount
@@ -2838,7 +2935,10 @@ export async function getRoomSessionDetailAndAttendance(
     }
   }
 
-  const userMap = await fetchUserSummaryMap(Array.from(referencedUserIds));
+  const [userMap, orgMetaMap] = await Promise.all([
+    fetchUserSummaryMap(Array.from(referencedUserIds)),
+    fetchUserOrgMetaMap(Array.from(referencedUserIds)),
+  ]);
   const enrichedRoom: RoomRow = {
     ...room,
     created_by_name:
@@ -3066,11 +3166,14 @@ export async function getRoomSessionDetailAndAttendance(
     const displayName =
       part?.display_name || lastDisplayNameByUser.get(uid) || fullName;
 
+    const orgMeta = orgMetaMap.get(uid);
     fullAttendance.push({
       userId: uid,
       fullName,
       displayName,
       email: userSummary?.email || part?.email || "",
+      department: orgMeta?.department,
+      jobLevelName: orgMeta?.jobLevelName,
       lmsRole: (userSummary?.role || part?.lms_role || "trainee") as UserRole,
       participantRole:
         part?.participant_role ||

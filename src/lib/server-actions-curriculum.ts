@@ -2,6 +2,7 @@ import {
   ApprovalStatus,
   CaseStudyTask,
   CrosswordClueItem,
+  DurationUnitType,
   EssayPrompt,
   GradingWeightsMap,
   LMSStoreSnapshot,
@@ -11,18 +12,23 @@ import {
   ModuleMaterial,
   ModuleQuizPackage,
   MultipleChoiceQuestion,
+  ParticipantInvitationRule,
   QuizCategory,
   SopGameChallenge,
   TieredProgramSession,
   TieredSchoolProgram,
+  TieredSessionSyllabusComponent,
   TrainingMethod,
+  TrainingSchedule,
   UserAccount,
   UserRole,
+  UserTrainingEnrollment,
 } from "./lms-types";
 import { hasPermission } from "./lms-rbac";
 import {
   computeCategoryWeightsFromCounts,
   computeModuleCategoryCounts,
+  convertDurationToHours,
   DEFAULT_MODULE_WEIGHT_CONFIG,
   DEFAULT_ZERO_WEIGHTS,
   deriveQuizShareCode,
@@ -42,11 +48,18 @@ import {
   validateModuleInput,
   validateProfileUpdateInput,
   validateSafeUrl,
+  validateScheduleInput,
 } from "./lms-validation";
+import {
+  computeEndTimeFromStart,
+  normalizeInvitationRule,
+  resolveInvitedUsersFromRule,
+} from "./lms-audience";
 import { hashPasswordScrypt } from "./server-security";
 import {
   appendAuditInSnapshot,
   reconcileModuleEnrollmentsInSnapshot,
+  reconcileSingleEnrollmentInSnapshot,
   ServerActionOutcome,
   syncCategoriesAndWeightsInSnapshot,
 } from "./server-reconcile";
@@ -55,6 +68,249 @@ export type { ServerActionOutcome };
 
 function fail(error: string): ServerActionOutcome {
   return { ok: false, error };
+}
+
+interface SyllabusScheduleInput {
+  enabled?: boolean;
+  startDate?: string;
+  endDate?: string;
+  startTime?: string;
+  endTime?: string;
+  method?: TrainingMethod;
+  roomOrLink?: string;
+  placementId?: number;
+  maxQuota?: number;
+  batchPrefix?: string;
+  sessionTitleLabel?: string;
+}
+
+function appendSyllabusAutoScheduleToSnapshot(params: {
+  snap: LMSStoreSnapshot;
+  actor: UserAccount;
+  moduleId: number;
+  componentTitle: string;
+  contentType: string;
+  durationMinutes: number;
+  scheduleInput?: SyllabusScheduleInput | null;
+}): { snap: LMSStoreSnapshot; schedule?: TrainingSchedule; error?: string } {
+  const { snap, actor, moduleId, componentTitle, contentType, durationMinutes, scheduleInput } = params;
+  if (!scheduleInput || scheduleInput.enabled === false) {
+    return { snap };
+  }
+  const startDate = String(scheduleInput.startDate || "").trim();
+  const startTime = String(scheduleInput.startTime || "").trim();
+  if (!startDate || !startTime) {
+    return { snap };
+  }
+  const targetMod = snap.modules.find((m) => m.id === moduleId);
+  if (!targetMod) {
+    return { snap, error: "Modul acuan untuk pembuatan jadwal otomatis tidak ditemukan." };
+  }
+  const endDate = String(scheduleInput.endDate || startDate).trim() || startDate;
+  const rawEndTime = String(scheduleInput.endTime || "").trim();
+  const endTime =
+    rawEndTime && (!startDate || startDate !== endDate || rawEndTime > startTime)
+      ? rawEndTime
+      : computeEndTimeFromStart(startTime, durationMinutes);
+  const method: TrainingMethod =
+    scheduleInput.method && ["Online", "Offline", "Hybrid"].includes(scheduleInput.method)
+      ? scheduleInput.method
+      : contentType === "Kelas Online" || contentType === "Virtual Meeting"
+        ? "Online"
+        : "Online";
+  const prefixLabel = scheduleInput.sessionTitleLabel
+    ? `[${sanitizePlainText(scheduleInput.sessionTitleLabel, 60)}] `
+    : "";
+  const defaultRoom = `${prefixLabel}${sanitizePlainText(componentTitle, 120)} (${sanitizePlainText(contentType, 32)})`;
+  const roomOrLink = sanitizePlainText(scheduleInput.roomOrLink || defaultRoom, 240) || defaultRoom;
+
+  const valid = validateScheduleInput({
+    moduleId: targetMod.id,
+    trainerId: targetMod.ownerTrainerId || actor.id,
+    method,
+    roomOrLink,
+    startDate,
+    endDate,
+    startTime,
+    endTime,
+    maxQuota: scheduleInput.maxQuota ?? 50,
+  });
+  if (!valid.ok || !valid.data) {
+    return { snap, error: valid.error || "Data tanggal/waktu jadwal silabus tidak valid." };
+  }
+
+  const nextId = snap.schedules.reduce((mx, s) => Math.max(mx, s.id), 0) + 1;
+  const rawPrefix = sanitizePlainText(scheduleInput.batchPrefix || `SLB-${targetMod.moduleCode}`, 36)
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, "");
+  let batchCode = `${rawPrefix || "SLB"}-${String(nextId).padStart(3, "0")}`;
+  if (snap.schedules.some((s) => s.batchCode.toUpperCase() === batchCode)) {
+    batchCode = `${rawPrefix || "SLB"}-${nextId}-${String(Date.now()).slice(-3)}`;
+  }
+
+  const moduleParticipantIds = snap.enrollments
+    .filter((e) => e.moduleId === targetMod.id && e.status !== "Cancelled")
+    .slice(0, valid.data.maxQuota)
+    .map((e) => e.id);
+  const totalHours = Math.max(0.5, Number((Math.max(15, durationMinutes) / 60).toFixed(1)));
+  const createdSchedule: TrainingSchedule = {
+    id: nextId,
+    batchCode,
+    trainingNameId: targetMod.trainingNameId,
+    moduleId: targetMod.id,
+    trainerId: valid.data.trainerId,
+    placementId: Number(scheduleInput.placementId || actor.placementId || snap.placements[0]?.id || 1),
+    method: valid.data.method,
+    startDate: valid.data.startDate,
+    endDate: valid.data.endDate,
+    startTime: valid.data.startTime,
+    endTime: valid.data.endTime,
+    durationValue: Math.max(1, Math.round(durationMinutes / 60) || 1),
+    durationUnit: "Hour",
+    totalHours,
+    roomOrLink: valid.data.roomOrLink,
+    maxQuota: valid.data.maxQuota,
+    scheduleStatus: "On Progress",
+    participantEnrollmentIds: moduleParticipantIds,
+    attendanceMap: {},
+    attendanceByDate: {},
+    attendanceHistory: [],
+    overrideUnapprovedReason:
+      targetMod.verificationStatus !== "Approved" ? "AUTO_SYLLABUS" : undefined,
+    overrideApprovedBy:
+      targetMod.verificationStatus !== "Approved" ? actor.fullName : undefined,
+  };
+
+  let nextSnap: LMSStoreSnapshot = {
+    ...snap,
+    schedules: [...snap.schedules, createdSchedule],
+  };
+  nextSnap = {
+    ...nextSnap,
+    auditLogs: appendAuditInSnapshot(
+      nextSnap,
+      actor,
+      "ADD_SYLLABUS_SCHEDULE",
+      "training_schedules",
+      {},
+      createdSchedule as unknown as Record<string, unknown>,
+      String(nextId),
+      `Otomatis dari Tambah & Sisipkan Komponen Silabus: ${componentTitle}`
+    ),
+  };
+  return { snap: nextSnap, schedule: createdSchedule };
+}
+
+function autoEnrollMatchedUsersForModulesInSnapshot(params: {
+  snap: LMSStoreSnapshot;
+  moduleIds: number[];
+  rule: ParticipantInvitationRule;
+  actor: UserAccount;
+  allocateCertSeq: () => number;
+  allowAllModeAutoEnroll?: boolean;
+}): { snap: LMSStoreSnapshot; createdCount: number } {
+  const { snap, moduleIds, rule, actor, allocateCertSeq, allowAllModeAutoEnroll = false } = params;
+  if (rule.mode !== "targeted" && !allowAllModeAutoEnroll) {
+    return { snap, createdCount: 0 };
+  }
+  const uniqueModIds = Array.from(new Set(moduleIds.filter((id) => Number.isInteger(id) && id > 0)));
+  if (uniqueModIds.length === 0) {
+    return { snap, createdCount: 0 };
+  }
+
+  const matchedUsers = resolveInvitedUsersFromRule({
+    rule,
+    users: snap.users,
+    jobPositions: snap.jobPositions,
+  }).map((m) => m.user);
+  if (matchedUsers.length === 0) {
+    return { snap, createdCount: 0 };
+  }
+
+  let nextEnrId = snap.enrollments.reduce((mx, e) => Math.max(mx, e.id), 0);
+  const nextEnrollments = [...snap.enrollments];
+  const addedEnrollmentIdsByMod = new Map<number, number[]>();
+  let createdCount = 0;
+  const todayStr = formatDateTimeNow().slice(0, 10);
+
+  for (const modId of uniqueModIds) {
+    const mod = snap.modules.find((m) => m.id === modId);
+    if (!mod) continue;
+    for (const user of matchedUsers) {
+      const already = nextEnrollments.some(
+        (e) => e.traineeId === user.id && e.moduleId === modId && e.status !== "Cancelled"
+      );
+      if (already) continue;
+      nextEnrId += 1;
+      const draft: UserTrainingEnrollment = {
+        id: nextEnrId,
+        traineeId: user.id,
+        fullName: user.fullName,
+        phoneNumber: user.phoneNumber || "-",
+        jobPositionId: user.jobPositionId || snap.jobPositions[0]?.id || 1,
+        jobLevelId: user.jobLevelId || snap.jobLevels[0]?.id || 1,
+        placementId: user.placementId || snap.placements[0]?.id || 1,
+        gender: user.gender || "Male",
+        companyId: user.companyId || snap.companies[0]?.id || 1,
+        trainingNameId: mod.trainingNameId,
+        method: "Online",
+        status: "On Progress",
+        trainerId: mod.ownerTrainerId || actor.id,
+        durationValue: mod.standardHours || 8,
+        durationUnit: "Hour",
+        hours: mod.standardHours || 8,
+        moduleId: mod.id,
+        finalGrade: 0,
+        quizScores: { ...DEFAULT_ZERO_WEIGHTS },
+        completedMaterialIds: [],
+        materialNotes: {},
+        proctoringViolations: [],
+        isPassed: false,
+        enrolledAt: todayStr,
+      };
+      const rec = reconcileSingleEnrollmentInSnapshot({
+        enrollment: draft,
+        snap,
+        actor,
+        allocateCertSeq,
+      });
+      nextEnrollments.push(rec.enrollment);
+      createdCount += 1;
+      const list = addedEnrollmentIdsByMod.get(modId) || [];
+      list.push(rec.enrollment.id);
+      addedEnrollmentIdsByMod.set(modId, list);
+    }
+  }
+
+  if (createdCount === 0) {
+    return { snap, createdCount: 0 };
+  }
+
+  const nextSchedules = snap.schedules.map((s) => {
+    const added = addedEnrollmentIdsByMod.get(s.moduleId);
+    if (!added || added.length === 0 || s.scheduleStatus === "Cancelled") return s;
+    if (s.overrideUnapprovedReason !== "AUTO_SYLLABUS" && !s.batchCode.startsWith("SLB-") && !s.batchCode.startsWith("MFL-")) {
+      return s;
+    }
+    const existingIds = new Set(s.participantEnrollmentIds || []);
+    const merged = [...(s.participantEnrollmentIds || [])];
+    for (const eid of added) {
+      if (!existingIds.has(eid) && merged.length < s.maxQuota) {
+        merged.push(eid);
+        existingIds.add(eid);
+      }
+    }
+    return { ...s, participantEnrollmentIds: merged };
+  });
+
+  return {
+    snap: {
+      ...snap,
+      enrollments: nextEnrollments,
+      schedules: nextSchedules,
+    },
+    createdCount,
+  };
 }
 
 function canEditModuleScope(actor: UserAccount, mod: ModuleItem): boolean {
@@ -1909,6 +2165,25 @@ export function handleCurriculumAndMasterAction(params: {
           Math.floor(Number(m.sequenceOrder || existingModMats.length + 1))
         )
       );
+      const schedulePayload = (p.schedule || null) as SyllabusScheduleInput | null;
+      const durationMinutes = Math.max(1, Number(m.estimatedMinutes || 30));
+      let nextSnapForSched = snap;
+      let createdSchedule: TrainingSchedule | undefined;
+      if (schedulePayload && schedulePayload.enabled !== false && schedulePayload.startDate && schedulePayload.startTime) {
+        const schedRes = appendSyllabusAutoScheduleToSnapshot({
+          snap,
+          actor,
+          moduleId: mod.id,
+          componentTitle: title,
+          contentType: String(m.contentType || "PDF"),
+          durationMinutes,
+          scheduleInput: schedulePayload,
+        });
+        if (schedRes.error) return fail(schedRes.error);
+        nextSnapForSched = schedRes.snap;
+        createdSchedule = schedRes.schedule;
+      }
+
       const created: ModuleMaterial = {
         ...m,
         id: nextId,
@@ -1921,9 +2196,17 @@ export function handleCurriculumAndMasterAction(params: {
           ? sanitizePlainText(m.zoomMeetingTitle, 200)
           : undefined,
         sequenceOrder: requestedOrder,
-        estimatedMinutes: Math.max(1, Number(m.estimatedMinutes || 30)),
+        estimatedMinutes: durationMinutes,
+        ...(createdSchedule
+          ? {
+              scheduleDate: createdSchedule.startDate,
+              scheduleStartTime: createdSchedule.startTime,
+              scheduleEndTime: createdSchedule.endTime,
+              scheduleId: createdSchedule.id,
+            }
+          : {}),
       };
-      const otherMaterials = snap.materials.filter((mm) => mm.moduleId !== mod.id);
+      const otherMaterials = nextSnapForSched.materials.filter((mm) => mm.moduleId !== mod.id);
       const reorderedModMats = [
         ...existingModMats.slice(0, requestedOrder - 1),
         created,
@@ -1931,9 +2214,9 @@ export function handleCurriculumAndMasterAction(params: {
       ].map((item, idx) => ({ ...item, sequenceOrder: idx + 1 }));
       const nextMaterials = [...otherMaterials, ...reorderedModMats];
       let nextSnap: LMSStoreSnapshot = {
-        ...snap,
+        ...nextSnapForSched,
         materials: nextMaterials,
-        modules: snap.modules.map((x) =>
+        modules: nextSnapForSched.modules.map((x) =>
           x.id === mod.id
             ? { ...x, totalMaterials: nextMaterials.filter((mm) => mm.moduleId === mod.id).length }
             : x
@@ -1941,7 +2224,7 @@ export function handleCurriculumAndMasterAction(params: {
       };
       nextSnap = reconcileModuleEnrollmentsInSnapshot({ snap: nextSnap, moduleId: mod.id, actor, allocateCertSeq, grandfatherCompleted: true });
       nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "ADD_MATERIAL", "module_materials", {}, created as unknown as Record<string, unknown>, String(nextId)) };
-      return { ok: true, data: created, nextSnap };
+      return { ok: true, data: { material: created, schedule: createdSchedule }, nextSnap };
     }
 
     case "UPDATE_MATERIAL": {
@@ -2047,6 +2330,24 @@ export function handleCurriculumAndMasterAction(params: {
       if (!title) return fail("Judul kuis sisipan wajib diisi.");
       const nextId = snap.materials.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
       const quizId = q.quizId !== undefined ? String(q.quizId) : String(moduleId);
+      const durationMinutes = Math.max(5, Number(q.durationMinutes || 25));
+      const schedulePayload = (p.schedule || null) as SyllabusScheduleInput | null;
+      let nextSnapForSched = snap;
+      let createdSchedule: TrainingSchedule | undefined;
+      if (schedulePayload && schedulePayload.enabled !== false && schedulePayload.startDate && schedulePayload.startTime) {
+        const schedRes = appendSyllabusAutoScheduleToSnapshot({
+          snap,
+          actor,
+          moduleId,
+          componentTitle: title,
+          contentType: "Quiz",
+          durationMinutes,
+          scheduleInput: schedulePayload,
+        });
+        if (schedRes.error) return fail(schedRes.error);
+        nextSnapForSched = schedRes.snap;
+        createdSchedule = schedRes.schedule;
+      }
       const created: ModuleMaterial = {
         id: nextId,
         moduleId,
@@ -2054,24 +2355,32 @@ export function handleCurriculumAndMasterAction(params: {
         contentType: "Quiz",
         contentUrl: `/quiz/${encodeURIComponent(quizId)}?moduleId=${moduleId}`,
         sequenceOrder: Math.max(1, Number(q.sequenceOrder || 1)),
-        estimatedMinutes: Math.max(5, Number(q.durationMinutes || 25)),
+        estimatedMinutes: durationMinutes,
         isMandatory: true,
         quizId,
         quizLockType: (q.quizLockType as ModuleMaterial["quizLockType"]) || "none",
         quizIsManuallyUnlocked: Boolean(q.quizIsManuallyUnlocked),
         requiredMaterialTitle: q.requiredMaterialTitle ? sanitizePlainText(q.requiredMaterialTitle, 200) : undefined,
         zoomMeetingTitle: q.zoomMeetingTitle ? sanitizePlainText(q.zoomMeetingTitle, 200) : undefined,
+        ...(createdSchedule
+          ? {
+              scheduleDate: createdSchedule.startDate,
+              scheduleStartTime: createdSchedule.startTime,
+              scheduleEndTime: createdSchedule.endTime,
+              scheduleId: createdSchedule.id,
+            }
+          : {}),
       };
-      const nextMats = [...snap.materials, created];
+      const nextMats = [...nextSnapForSched.materials, created];
       let nextSnap: LMSStoreSnapshot = {
-        ...snap,
+        ...nextSnapForSched,
         materials: nextMats,
-        modules: snap.modules.map((m) =>
+        modules: nextSnapForSched.modules.map((m) =>
           m.id === moduleId ? { ...m, totalMaterials: nextMats.filter((x) => x.moduleId === moduleId).length } : m
         ),
       };
       nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "INSERT_QUIZ_MATERIAL", "module_materials", {}, created as unknown as Record<string, unknown>, String(nextId)) };
-      return { ok: true, data: created, nextSnap };
+      return { ok: true, data: { material: created, schedule: createdSchedule }, nextSnap };
     }
 
     case "TOGGLE_MATERIAL_QUIZ_LOCK": {
@@ -2097,6 +2406,24 @@ export function handleCurriculumAndMasterAction(params: {
       const maxSeq = snap.materials.filter((m) => m.moduleId === moduleId).reduce((mx, m) => Math.max(mx, m.sequenceOrder), 0);
       const examKkm = Math.min(100, Math.max(40, Number(e.passingGrade || mod.passingGrade || 80)));
       const examId = e.examId ? String(e.examId) : `exam-${moduleId}-${nextId}`;
+      const durationMinutes = Math.max(10, Number(e.durationMinutes || 60));
+      const schedulePayload = (p.schedule || null) as SyllabusScheduleInput | null;
+      let nextSnapForSched = snap;
+      let createdSchedule: TrainingSchedule | undefined;
+      if (schedulePayload && schedulePayload.enabled !== false && schedulePayload.startDate && schedulePayload.startTime) {
+        const schedRes = appendSyllabusAutoScheduleToSnapshot({
+          snap,
+          actor,
+          moduleId,
+          componentTitle: title,
+          contentType: "Exam",
+          durationMinutes,
+          scheduleInput: schedulePayload,
+        });
+        if (schedRes.error) return fail(schedRes.error);
+        nextSnapForSched = schedRes.snap;
+        createdSchedule = schedRes.schedule;
+      }
       const created: ModuleMaterial = {
         id: nextId,
         moduleId,
@@ -2104,7 +2431,7 @@ export function handleCurriculumAndMasterAction(params: {
         contentType: "Exam",
         contentUrl: `/quiz/${encodeURIComponent(examId)}?moduleId=${moduleId}`,
         sequenceOrder: maxSeq + 1,
-        estimatedMinutes: Math.max(10, Number(e.durationMinutes || 60)),
+        estimatedMinutes: durationMinutes,
         isMandatory: true,
         isExam: true,
         quizId: examId,
@@ -2113,18 +2440,71 @@ export function handleCurriculumAndMasterAction(params: {
         examGatingMode: (e.examGatingMode as ModuleMaterial["examGatingMode"]) || (e.requiresAllPriorCompleted === false ? "none" : "all"),
         requiredCheckpointOrder: e.requiredCheckpointOrder ? Number(e.requiredCheckpointOrder) : undefined,
         requiredCheckpointTitle: e.requiredCheckpointTitle ? sanitizePlainText(e.requiredCheckpointTitle, 200) : undefined,
+        ...(createdSchedule
+          ? {
+              scheduleDate: createdSchedule.startDate,
+              scheduleStartTime: createdSchedule.startTime,
+              scheduleEndTime: createdSchedule.endTime,
+              scheduleId: createdSchedule.id,
+            }
+          : {}),
       };
-      const nextMats = [...snap.materials, created];
+      const nextMats = [...nextSnapForSched.materials, created];
       let nextSnap: LMSStoreSnapshot = {
-        ...snap,
+        ...nextSnapForSched,
         materials: nextMats,
-        modules: snap.modules.map((m) =>
+        modules: nextSnapForSched.modules.map((m) =>
           m.id === moduleId ? { ...m, totalMaterials: nextMats.filter((x) => x.moduleId === moduleId).length } : m
         ),
       };
       nextSnap = reconcileModuleEnrollmentsInSnapshot({ snap: nextSnap, moduleId, actor, allocateCertSeq, grandfatherCompleted: true });
       nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "INSERT_EXAM_MATERIAL", "module_materials", {}, created as unknown as Record<string, unknown>, String(nextId)) };
-      return { ok: true, data: created, nextSnap };
+      return { ok: true, data: { material: created, schedule: createdSchedule }, nextSnap };
+    }
+
+    case "UPDATE_MODULE_AUDIENCE": {
+      const moduleId = Number(p.moduleId);
+      const existing = snap.modules.find((m) => m.id === moduleId);
+      if (!existing) return fail("Modul tidak ditemukan.");
+      if (!canEditModuleScope(actor, existing)) {
+        return fail("Anda tidak memiliki hak mengatur undangan peserta pada modul ini.");
+      }
+      const normalizedRule: ParticipantInvitationRule = {
+        ...normalizeInvitationRule(p.invitedAudience),
+        updatedAt: formatDateTimeNow(),
+        updatedBy: actor.fullName,
+      };
+      let nextSnap: LMSStoreSnapshot = {
+        ...snap,
+        modules: snap.modules.map((m) =>
+          m.id === moduleId ? { ...m, invitedAudience: normalizedRule } : m
+        ),
+      };
+      let enrolledCount = 0;
+      if (p.autoEnrollMatched !== false) {
+        const enrollRes = autoEnrollMatchedUsersForModulesInSnapshot({
+          snap: nextSnap,
+          moduleIds: [moduleId],
+          rule: normalizedRule,
+          actor,
+          allocateCertSeq,
+          allowAllModeAutoEnroll: Boolean(p.allowAllModeAutoEnroll),
+        });
+        nextSnap = enrollRes.snap;
+        enrolledCount = enrollRes.createdCount;
+      }
+      nextSnap = {
+        ...nextSnap,
+        auditLogs: audit(
+          nextSnap,
+          "UPDATE_MODULE_AUDIENCE",
+          "modules",
+          { invitedAudience: existing.invitedAudience || null },
+          { invitedAudience: normalizedRule, enrolledCount },
+          String(moduleId)
+        ),
+      };
+      return { ok: true, data: { invitedAudience: normalizedRule, enrolledCount }, nextSnap };
     }
 
     case "UPDATE_MATERIAL_EXAM_GATING": {
@@ -2363,6 +2743,475 @@ export function handleCurriculumAndMasterAction(params: {
         tieredPrograms: (snap.tieredPrograms || []).map((x) => (x.id === programId ? updated : x)),
       };
       nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "REORDER_TIERED_SESSIONS", "tiered_school_programs", {}, { orderedIds }, String(programId)) };
+      return { ok: true, nextSnap };
+    }
+
+    case "UPDATE_TIERED_PROGRAM_AUDIENCE": {
+      if (!hasPermission(actor.role, "manage_module")) return fail("Izin ditolak.");
+      const programId = Number(p.programId);
+      const sessionId = p.sessionId ? String(p.sessionId) : "";
+      const existing = (snap.tieredPrograms || []).find((x) => x.id === programId);
+      if (!existing) return fail("Program tidak ditemukan.");
+      if (actor.role !== "kepala_admin" && existing.ownerTrainerId !== actor.id && existing.createdBy !== actor.id) {
+        return fail("Izin ditolak.");
+      }
+      const normalizedRule: ParticipantInvitationRule = {
+        ...normalizeInvitationRule(p.invitedAudience),
+        updatedAt: formatDateTimeNow(),
+        updatedBy: actor.fullName,
+      };
+      const updated: TieredSchoolProgram = sessionId
+        ? {
+            ...existing,
+            sessions: normalizeTieredProgramSessions(
+              (existing.sessions || []).map((s) =>
+                s.id === sessionId ? { ...s, invitedAudience: normalizedRule } : s
+              )
+            ),
+            updatedAt: formatDateTimeNow().slice(0, 10),
+          }
+        : {
+            ...existing,
+            invitedAudience: normalizedRule,
+            updatedAt: formatDateTimeNow().slice(0, 10),
+          };
+      let nextSnap: LMSStoreSnapshot = {
+        ...snap,
+        tieredPrograms: (snap.tieredPrograms || []).map((x) => (x.id === programId ? updated : x)),
+      };
+
+      const targetModIds = new Set<number>();
+      if (existing.linkedModuleId) targetModIds.add(existing.linkedModuleId);
+      for (const s of existing.sessions || []) {
+        if (!sessionId || s.id === sessionId) {
+          for (const mid of s.moduleIds || []) targetModIds.add(mid);
+        }
+      }
+      let enrolledCount = 0;
+      if (p.autoEnrollMatched !== false && targetModIds.size > 0) {
+        const enrollRes = autoEnrollMatchedUsersForModulesInSnapshot({
+          snap: nextSnap,
+          moduleIds: Array.from(targetModIds),
+          rule: normalizedRule,
+          actor,
+          allocateCertSeq,
+          allowAllModeAutoEnroll: Boolean(p.allowAllModeAutoEnroll),
+        });
+        nextSnap = enrollRes.snap;
+        enrolledCount = enrollRes.createdCount;
+      }
+
+      nextSnap = {
+        ...nextSnap,
+        auditLogs: audit(
+          nextSnap,
+          "UPDATE_TIERED_AUDIENCE",
+          "tiered_school_programs",
+          { programId, sessionId: sessionId || null },
+          { invitedAudience: normalizedRule, enrolledCount },
+          String(programId)
+        ),
+      };
+      return { ok: true, data: { invitedAudience: normalizedRule, enrolledCount }, nextSnap };
+    }
+
+    case "ADD_TIERED_SYLLABUS_COMPONENT": {
+      if (!hasPermission(actor.role, "manage_module")) return fail("Izin ditolak.");
+      const programId = Number(p.programId);
+      const sessionId = String(p.sessionId || "");
+      const existing = (snap.tieredPrograms || []).find((x) => x.id === programId);
+      if (!existing) return fail("Program Megavision Future Leader tidak ditemukan.");
+      if (actor.role !== "kepala_admin" && existing.ownerTrainerId !== actor.id && existing.createdBy !== actor.id) {
+        return fail("Izin ditolak.");
+      }
+      const targetSes = (existing.sessions || []).find((s) => s.id === sessionId);
+      if (!targetSes) return fail("Sesi program tidak ditemukan.");
+
+      const compRaw = (p.component || {}) as Partial<TieredSessionSyllabusComponent>;
+      const title = sanitizePlainText(compRaw.title, 200);
+      if (!title) return fail("Judul komponen silabus wajib diisi.");
+      const kind = (compRaw.kind || "material") as TieredSessionSyllabusComponent["kind"];
+      const contentType = compRaw.contentType || "PDF";
+      const cleanUrl = compRaw.contentUrl ? String(compRaw.contentUrl).trim() : "";
+      if (cleanUrl && !cleanUrl.startsWith("#")) {
+        const urlCheck = validateSafeUrl(cleanUrl);
+        if (!urlCheck.ok) return fail(urlCheck.error || "URL komponen tidak valid.");
+      }
+
+      const durationMinutes = Math.max(1, Number(compRaw.estimatedMinutes || 30));
+      const existingComps = [...(targetSes.syllabusComponents || [])].sort(
+        (a, b) => a.sequenceOrder - b.sequenceOrder
+      );
+      const requestedOrder = Math.max(
+        1,
+        Math.min(
+          existingComps.length + 1,
+          Math.floor(Number(compRaw.sequenceOrder || existingComps.length + 1))
+        )
+      );
+
+      let workingSnap = snap;
+      let resolvedModId = Number(
+        compRaw.moduleId ||
+          existing.linkedModuleId ||
+          targetSes.moduleIds?.[0] ||
+          workingSnap.modules.find((m) => m.ownerTrainerId === actor.id || m.createdBy === actor.id)?.id ||
+          workingSnap.modules[0]?.id ||
+          0
+      );
+
+      const schedulePayload = (p.schedule || null) as SyllabusScheduleInput | null;
+      const wantsSchedule = Boolean(
+        schedulePayload &&
+          schedulePayload.enabled !== false &&
+          schedulePayload.startDate &&
+          schedulePayload.startTime
+      );
+
+      // Ensure a valid Module exists if auto-schedule is enabled (schedules.module_id has NOT NULL FK)
+      if (wantsSchedule && resolvedModId <= 0) {
+        const nextModId = workingSnap.modules.reduce((mx, m) => Math.max(mx, m.id), 0) + 1;
+        const baseCode = sanitizePlainText(`MFL-${existing.programCode}`, 28).toUpperCase();
+        const modCode = workingSnap.modules.some((m) => m.moduleCode.toUpperCase() === baseCode)
+          ? `${baseCode.slice(0, 22)}-${nextModId}`
+          : baseCode;
+        const backingModule: ModuleItem = {
+          id: nextModId,
+          moduleCode: modCode,
+          trainingNameId: workingSnap.trainingNames[0]?.id || 1,
+          moduleTitle: `Modul ${existing.title}`.slice(0, 180),
+          syllabusSummary: existing.description || `Modul pendukung ${existing.title}`,
+          ownerTrainerId: existing.ownerTrainerId || actor.id,
+          prerequisiteModuleIds: [],
+          totalMaterials: 0,
+          standardHours: Math.max(1, targetSes.estimatedHours || 8),
+          passingGrade: 75,
+          createdBy: actor.id,
+          verificationStatus:
+            hasPermission(actor.role, "approve_module") ? "Approved" : "Pending Verification",
+          createdAt: formatDateTimeNow().slice(0, 10),
+        };
+        resolvedModId = nextModId;
+        workingSnap = {
+          ...workingSnap,
+          modules: [...workingSnap.modules, backingModule],
+          moduleEnabledCategories: { ...workingSnap.moduleEnabledCategories, [nextModId]: [] },
+          moduleWeights: { ...workingSnap.moduleWeights, [nextModId]: { ...DEFAULT_ZERO_WEIGHTS } },
+          moduleWeightModes: {
+            ...workingSnap.moduleWeightModes,
+            [nextModId]: { ...DEFAULT_MODULE_WEIGHT_CONFIG },
+          },
+        };
+      }
+
+      let createdSchedule: TrainingSchedule | undefined;
+      if (wantsSchedule && resolvedModId > 0) {
+        const schedRes = appendSyllabusAutoScheduleToSnapshot({
+          snap: workingSnap,
+          actor,
+          moduleId: resolvedModId,
+          componentTitle: title,
+          contentType: String(contentType),
+          durationMinutes,
+          scheduleInput: {
+            ...schedulePayload,
+            batchPrefix: schedulePayload?.batchPrefix || `MFL-S${targetSes.sessionNumber}`,
+            sessionTitleLabel: `${existing.programCode} Sesi #${targetSes.sessionNumber}`,
+          },
+        });
+        if (schedRes.error) return fail(schedRes.error);
+        workingSnap = schedRes.snap;
+        createdSchedule = schedRes.schedule;
+      }
+
+      let linkedMaterialId = compRaw.materialId;
+      if (p.syncToModule && resolvedModId > 0) {
+        const targetMod = workingSnap.modules.find((m) => m.id === resolvedModId);
+        if (targetMod) {
+          const nextMatId = workingSnap.materials.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
+          const existingModMats = workingSnap.materials
+            .filter((mm) => mm.moduleId === resolvedModId)
+            .sort((a, b) => a.sequenceOrder - b.sequenceOrder);
+          const createdMat: ModuleMaterial = {
+            id: nextMatId,
+            moduleId: resolvedModId,
+            materialTitle: title,
+            contentType,
+            contentUrl: cleanUrl || `#mfl-comp-${nextMatId}`,
+            description: compRaw.description ? sanitizePlainText(compRaw.description, 800) : undefined,
+            contentBody: compRaw.contentBody ? sanitizePlainText(compRaw.contentBody, 8000) : undefined,
+            sequenceOrder: existingModMats.length + 1,
+            estimatedMinutes: durationMinutes,
+            isMandatory: compRaw.isMandatory !== false,
+            quizId: compRaw.quizId,
+            isExam: kind === "exam",
+            quizLockType: compRaw.quizLockType,
+            quizIsManuallyUnlocked: compRaw.quizIsManuallyUnlocked,
+            requiredMaterialTitle: compRaw.requiredMaterialTitle,
+            zoomMeetingTitle: compRaw.zoomMeetingTitle,
+            examGatingMode: compRaw.examGatingMode,
+            requiredCheckpointOrder: compRaw.requiredCheckpointOrder,
+            requiredCheckpointTitle: compRaw.requiredCheckpointTitle,
+            passingGrade: compRaw.passingGrade,
+            ...(createdSchedule
+              ? {
+                  scheduleDate: createdSchedule.startDate,
+                  scheduleStartTime: createdSchedule.startTime,
+                  scheduleEndTime: createdSchedule.endTime,
+                  scheduleId: createdSchedule.id,
+                }
+              : {}),
+          };
+          linkedMaterialId = nextMatId;
+          const nextMats = [...workingSnap.materials, createdMat];
+          workingSnap = {
+            ...workingSnap,
+            materials: nextMats,
+            modules: workingSnap.modules.map((x) =>
+              x.id === resolvedModId
+                ? { ...x, totalMaterials: nextMats.filter((mm) => mm.moduleId === resolvedModId).length }
+                : x
+            ),
+          };
+        }
+      }
+
+      const compId = `mflc-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const newComp: TieredSessionSyllabusComponent = {
+        id: compId,
+        kind,
+        title,
+        contentType,
+        contentUrl: cleanUrl || undefined,
+        description: compRaw.description ? sanitizePlainText(compRaw.description, 800) : undefined,
+        contentBody: compRaw.contentBody ? sanitizePlainText(compRaw.contentBody, 8000) : undefined,
+        sequenceOrder: requestedOrder,
+        estimatedMinutes: durationMinutes,
+        isMandatory: compRaw.isMandatory !== false,
+        moduleId: resolvedModId > 0 ? resolvedModId : undefined,
+        materialId: linkedMaterialId,
+        quizId: compRaw.quizId ? String(compRaw.quizId) : undefined,
+        passingGrade: compRaw.passingGrade,
+        examGatingMode: compRaw.examGatingMode,
+        requiredCheckpointOrder: compRaw.requiredCheckpointOrder,
+        requiredCheckpointTitle: compRaw.requiredCheckpointTitle,
+        quizLockType: compRaw.quizLockType,
+        quizIsManuallyUnlocked: compRaw.quizIsManuallyUnlocked,
+        requiredMaterialTitle: compRaw.requiredMaterialTitle,
+        zoomMeetingTitle: compRaw.zoomMeetingTitle,
+        ...(createdSchedule
+          ? {
+              scheduleDate: createdSchedule.startDate,
+              scheduleEndDate: createdSchedule.endDate,
+              scheduleStartTime: createdSchedule.startTime,
+              scheduleEndTime: createdSchedule.endTime,
+              scheduleMethod: createdSchedule.method,
+              scheduleId: createdSchedule.id,
+            }
+          : {}),
+      };
+
+      const reorderedComps = [
+        ...existingComps.slice(0, requestedOrder - 1),
+        newComp,
+        ...existingComps.slice(requestedOrder - 1),
+      ].map((c, idx) => ({ ...c, sequenceOrder: idx + 1 }));
+
+      const nextModIds =
+        resolvedModId > 0 && !targetSes.moduleIds.includes(resolvedModId) && p.syncToModule
+          ? [...targetSes.moduleIds, resolvedModId]
+          : targetSes.moduleIds;
+      const nextQuizIds =
+        kind === "quiz" && newComp.quizId && !targetSes.quizPackageIds.includes(newComp.quizId)
+          ? [...targetSes.quizPackageIds, newComp.quizId]
+          : targetSes.quizPackageIds;
+
+      const updatedProgram: TieredSchoolProgram = {
+        ...existing,
+        linkedModuleId: existing.linkedModuleId || (resolvedModId > 0 && p.syncToModule ? resolvedModId : existing.linkedModuleId),
+        sessions: normalizeTieredProgramSessions(
+          existing.sessions.map((s) =>
+            s.id === sessionId
+              ? {
+                  ...s,
+                  moduleIds: nextModIds,
+                  quizPackageIds: nextQuizIds,
+                  syllabusComponents: reorderedComps,
+                }
+              : s
+          )
+        ),
+        updatedAt: formatDateTimeNow().slice(0, 10),
+      };
+
+      let nextSnap: LMSStoreSnapshot = {
+        ...workingSnap,
+        tieredPrograms: (workingSnap.tieredPrograms || []).map((x) =>
+          x.id === programId ? updatedProgram : x
+        ),
+      };
+      nextSnap = {
+        ...nextSnap,
+        auditLogs: audit(
+          nextSnap,
+          "ADD_TIERED_SYLLABUS_COMPONENT",
+          "tiered_school_programs",
+          {},
+          { programId, sessionId, component: newComp, scheduleId: createdSchedule?.id },
+          String(programId)
+        ),
+      };
+      return { ok: true, data: { component: newComp, schedule: createdSchedule }, nextSnap };
+    }
+
+    case "DELETE_TIERED_SYLLABUS_COMPONENT": {
+      if (!hasPermission(actor.role, "manage_module")) return fail("Izin ditolak.");
+      const programId = Number(p.programId);
+      const sessionId = String(p.sessionId || "");
+      const componentId = String(p.componentId || "");
+      const existing = (snap.tieredPrograms || []).find((x) => x.id === programId);
+      if (!existing) return fail("Program tidak ditemukan.");
+      if (actor.role !== "kepala_admin" && existing.ownerTrainerId !== actor.id && existing.createdBy !== actor.id) {
+        return fail("Izin ditolak.");
+      }
+      const updated: TieredSchoolProgram = {
+        ...existing,
+        sessions: normalizeTieredProgramSessions(
+          existing.sessions.map((s) =>
+            s.id === sessionId
+              ? {
+                  ...s,
+                  syllabusComponents: (s.syllabusComponents || [])
+                    .filter((c) => c.id !== componentId)
+                    .map((c, idx) => ({ ...c, sequenceOrder: idx + 1 })),
+                }
+              : s
+          )
+        ),
+        updatedAt: formatDateTimeNow().slice(0, 10),
+      };
+      let nextSnap: LMSStoreSnapshot = {
+        ...snap,
+        tieredPrograms: (snap.tieredPrograms || []).map((x) => (x.id === programId ? updated : x)),
+      };
+      nextSnap = {
+        ...nextSnap,
+        auditLogs: audit(
+          nextSnap,
+          "DELETE_TIERED_SYLLABUS_COMPONENT",
+          "tiered_school_programs",
+          { programId, sessionId, componentId },
+          {},
+          String(programId)
+        ),
+      };
+      return { ok: true, nextSnap };
+    }
+
+    case "UPDATE_TIERED_SYLLABUS_COMPONENT": {
+      if (!hasPermission(actor.role, "manage_module")) return fail("Izin ditolak.");
+      const programId = Number(p.programId);
+      const sessionId = String(p.sessionId || "");
+      const componentId = String(p.componentId || "");
+      const patch = (p.patch || {}) as Partial<TieredSessionSyllabusComponent>;
+      const existing = (snap.tieredPrograms || []).find((x) => x.id === programId);
+      if (!existing) return fail("Program tidak ditemukan.");
+      if (actor.role !== "kepala_admin" && existing.ownerTrainerId !== actor.id && existing.createdBy !== actor.id) {
+        return fail("Izin ditolak.");
+      }
+      const updated: TieredSchoolProgram = {
+        ...existing,
+        sessions: normalizeTieredProgramSessions(
+          existing.sessions.map((s) =>
+            s.id === sessionId
+              ? {
+                  ...s,
+                  syllabusComponents: (s.syllabusComponents || []).map((c) =>
+                    c.id === componentId
+                      ? {
+                          ...c,
+                          ...patch,
+                          title:
+                            patch.title !== undefined
+                              ? sanitizePlainText(patch.title, 200) || c.title
+                              : c.title,
+                          description:
+                            patch.description !== undefined
+                              ? sanitizePlainText(patch.description, 800)
+                              : c.description,
+                          estimatedMinutes:
+                            patch.estimatedMinutes !== undefined
+                              ? Math.max(1, Number(patch.estimatedMinutes) || 15)
+                              : c.estimatedMinutes,
+                        }
+                      : c
+                  ),
+                }
+              : s
+          )
+        ),
+        updatedAt: formatDateTimeNow().slice(0, 10),
+      };
+      let nextSnap: LMSStoreSnapshot = {
+        ...snap,
+        tieredPrograms: (snap.tieredPrograms || []).map((x) => (x.id === programId ? updated : x)),
+      };
+      nextSnap = {
+        ...nextSnap,
+        auditLogs: audit(
+          nextSnap,
+          "UPDATE_TIERED_SYLLABUS_COMPONENT",
+          "tiered_school_programs",
+          { componentId },
+          { componentId, patch },
+          String(programId)
+        ),
+      };
+      return { ok: true, nextSnap };
+    }
+
+    case "REORDER_TIERED_SYLLABUS_COMPONENTS": {
+      if (!hasPermission(actor.role, "manage_module")) return fail("Izin ditolak.");
+      const programId = Number(p.programId);
+      const sessionId = String(p.sessionId || "");
+      const orderedIds = Array.isArray(p.orderedIds) ? p.orderedIds.map(String) : [];
+      const existing = (snap.tieredPrograms || []).find((x) => x.id === programId);
+      if (!existing) return fail("Program tidak ditemukan.");
+      if (actor.role !== "kepala_admin" && existing.ownerTrainerId !== actor.id && existing.createdBy !== actor.id) {
+        return fail("Izin ditolak.");
+      }
+      const rank = new Map(orderedIds.map((id, idx) => [id, idx + 1]));
+      const updated: TieredSchoolProgram = {
+        ...existing,
+        sessions: normalizeTieredProgramSessions(
+          existing.sessions.map((s) =>
+            s.id === sessionId
+              ? {
+                  ...s,
+                  syllabusComponents: [...(s.syllabusComponents || [])]
+                    .sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999))
+                    .map((c, idx) => ({ ...c, sequenceOrder: idx + 1 })),
+                }
+              : s
+          )
+        ),
+        updatedAt: formatDateTimeNow().slice(0, 10),
+      };
+      let nextSnap: LMSStoreSnapshot = {
+        ...snap,
+        tieredPrograms: (snap.tieredPrograms || []).map((x) => (x.id === programId ? updated : x)),
+      };
+      nextSnap = {
+        ...nextSnap,
+        auditLogs: audit(
+          nextSnap,
+          "REORDER_TIERED_SYLLABUS_COMPONENTS",
+          "tiered_school_programs",
+          {},
+          { sessionId, orderedIds },
+          String(programId)
+        ),
+      };
       return { ok: true, nextSnap };
     }
 

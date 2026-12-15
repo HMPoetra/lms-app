@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
@@ -16,10 +17,12 @@ import {
   Clock,
   Copy,
   Crown,
+  Download,
   Globe,
   Hand,
   KeyRound,
   LayoutGrid,
+  Loader2,
   Lock,
   MessageSquare,
   Mic,
@@ -39,6 +42,7 @@ import {
   SlidersHorizontal,
   Smile,
   Sparkles,
+  Square,
   Trash2,
   Unlock,
   UserCheck,
@@ -73,6 +77,11 @@ import {
   VirtualBackgroundPicker,
 } from "@/components/meetings/local/LocalMediaElements";
 import { LocalAttendanceDrawer } from "@/components/meetings/local/LocalAttendanceDrawer";
+import {
+  formatRecordedFileSize,
+  triggerRecordingDownload,
+  useMeetingRecorder,
+} from "@/lib/use-meeting-recorder";
 import { ModalPortal } from "@/components/ui/ModalPortal";
 
 interface InvitableUser {
@@ -80,10 +89,57 @@ interface InvitableUser {
   fullName: string;
   email: string;
   role: string;
+  jobPositionId?: number | null;
+  jobLevelId?: number | null;
+  department?: string | null;
+  jobLevelName?: string | null;
 }
 
 type LocalWorkspaceMode = "hub" | "prejoin" | "live";
 type LiveSidebarTab = "participants" | "chat" | "attendance";
+
+export interface KelasOnlineLocalWorkspaceProps {
+  initialCode?: string;
+  initialMode?: LocalWorkspaceMode;
+  standaloneLive?: boolean;
+}
+
+interface LocalPrejoinStoragePayload {
+  displayName: string;
+  cameraEnabled: boolean;
+  microphoneEnabled: boolean;
+  cameraDeviceId: string;
+  microphoneDeviceId: string;
+  speakerDeviceId: string;
+  bg: VirtualBackgroundSelection;
+  passcode?: string;
+}
+
+function saveLocalPrejoinPrefs(roomCode: string, payload: LocalPrejoinStoragePayload): void {
+  try {
+    sessionStorage.setItem(`lms_local_prejoin_${roomCode.toUpperCase()}`, JSON.stringify(payload));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadLocalPrejoinPrefs(roomCode: string): LocalPrejoinStoragePayload | null {
+  try {
+    const raw = sessionStorage.getItem(`lms_local_prejoin_${roomCode.toUpperCase()}`);
+    if (!raw) return null;
+    return JSON.parse(raw) as LocalPrejoinStoragePayload;
+  } catch {
+    return null;
+  }
+}
+
+function buildLocalLiveTabUrl(roomCode: string): string {
+  return `/kelas-online-local/${encodeURIComponent(roomCode)}/live?tab=meeting`;
+}
+
+function buildLocalPrejoinTabUrl(roomCode: string): string {
+  return `/kelas-online-local/${encodeURIComponent(roomCode)}?tab=meeting`;
+}
 
 function formatShortDate(iso: string | null): string {
   if (!iso) return "-";
@@ -122,21 +178,55 @@ function formatElapsedTimer(seconds: number): string {
   return hrs > 0 ? `${String(hrs).padStart(2, "0")}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-function buildLocalInviteUrl(roomCode: string): string {
-  if (typeof window === "undefined") {
-    return `/meetings/local?code=${encodeURIComponent(roomCode)}`;
+function compute16x9GridLayout(availW: number, availH: number, count: number, gap = 12) {
+  if (count <= 0 || availW <= 0 || availH <= 0) {
+    return { cols: 1, tileW: 640, tileH: 360 };
   }
-  return `${window.location.origin}/meetings/local?code=${encodeURIComponent(roomCode)}`;
+  let bestCols = 1;
+  let bestW = 0;
+  let bestH = 0;
+  for (let cols = 1; cols <= count; cols++) {
+    const rows = Math.ceil(count / cols);
+    const cellW = Math.max(120, (availW - gap * (cols - 1)) / cols);
+    const cellH = Math.max(68, (availH - gap * (rows - 1)) / rows);
+    const fw = Math.min(cellW, (cellH * 16) / 9);
+    const fh = (fw * 9) / 16;
+    if (fw * fh > bestW * bestH) {
+      bestCols = cols;
+      bestW = fw;
+      bestH = fh;
+    }
+  }
+  return {
+    cols: bestCols,
+    tileW: Math.floor(bestW),
+    tileH: Math.floor(bestH),
+  };
 }
 
-function KelasOnlineLocalWorkspaceInner() {
+function buildLocalInviteUrl(roomCode: string): string {
+  if (typeof window === "undefined") {
+    return `/kelas-online-local/${encodeURIComponent(roomCode)}`;
+  }
+  return `${window.location.origin}/kelas-online-local/${encodeURIComponent(roomCode)}`;
+}
+
+function KelasOnlineLocalWorkspaceInner({
+  initialCode,
+  initialMode,
+  standaloneLive = false,
+}: KelasOnlineLocalWorkspaceProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { currentUser } = useLMS();
   const { notify, confirm } = useFeedback();
 
-  // Workspace mode on this single page
-  const [mode, setMode] = useState<LocalWorkspaceMode>("hub");
+  const isDedicatedMeetingTab = Boolean(standaloneLive || searchParams?.get("tab") === "meeting");
+
+  // Workspace mode
+  const [mode, setMode] = useState<LocalWorkspaceMode>(
+    standaloneLive ? "live" : initialMode || (initialCode ? "prejoin" : "hub")
+  );
   const [rooms, setRooms] = useState<VirtualRoomDTO[]>([]);
   const [invitableUsers, setInvitableUsers] = useState<InvitableUser[]>([]);
   const [canCreate, setCanCreate] = useState(false);
@@ -166,9 +256,6 @@ function KelasOnlineLocalWorkspaceInner() {
   const [formScheduledFor, setFormScheduledFor] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
 
-  // Attendance inspection modal inside hub
-  const [attendanceModalRoom, setAttendanceModalRoom] = useState<VirtualRoomDTO | null>(null);
-
   // Pre-Join state
   const [prejoinRoom, setPrejoinRoom] = useState<VirtualRoomDTO | null>(null);
   const [prejoinLoading, setPrejoinLoading] = useState(false);
@@ -186,9 +273,14 @@ function KelasOnlineLocalWorkspaceInner() {
   const [selectedMicId, setSelectedMicId] = useState("");
   const [selectedSpkId, setSelectedSpkId] = useState("");
   const [previewCamOn, setPreviewCamOn] = useState(false);
+  const [previewCamLoading, setPreviewCamLoading] = useState(false);
   const [previewMicOn, setPreviewMicOn] = useState(false);
+  const [previewMicLoading, setPreviewMicLoading] = useState(false);
+  const [previewBgLoading, setPreviewBgLoading] = useState(false);
   const [micLevelPct, setMicLevelPct] = useState(0);
   const [previewBg, setPreviewBg] = useState<VirtualBackgroundSelection>({ preset: "none" });
+  const stageContainerRef = useRef<HTMLDivElement | null>(null);
+  const [stageBounds, setStageBounds] = useState<{ w: number; h: number }>({ w: 960, h: 540 });
 
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const previewRawCamRef = useRef<MediaStream | null>(null);
@@ -226,6 +318,98 @@ function KelasOnlineLocalWorkspaceInner() {
     currentUserId: currentUser?.id || "",
     currentUserName: currentUser?.fullName || "Peserta",
     onNotice: (type, title, msg) => notify({ type, title, message: msg, category: "Kelas Online Local" }),
+  });
+
+  const activeRecRoomCode = rtc.room?.roomCode || prejoinRoom?.roomCode || "";
+  const recorderVisualSnapRef = useRef<{
+    roomName: string;
+    roomCode: string;
+    elapsedLabel: string;
+    presenter: { displayName: string; stream: MediaStream } | null;
+    participants: Array<{
+      identity: string;
+      displayName: string;
+      isLocal: boolean;
+      isCameraEnabled: boolean;
+      isMicEnabled: boolean;
+      isHandRaised: boolean;
+      isSpeaking: boolean;
+      participantRole: string;
+      cameraStream: MediaStream | null;
+    }>;
+  }>({
+    roomName: "Kelas Online Local",
+    roomCode: activeRecRoomCode,
+    elapsedLabel: "00:00",
+    presenter: null,
+    participants: [],
+  });
+
+  const activePresenterForSnap =
+    rtc.liveParticipants.find((p) => p.isScreenSharing && p.screenStream) || null;
+  recorderVisualSnapRef.current = {
+    roomName: rtc.room?.roomName || prejoinRoom?.roomName || "Kelas Online Local",
+    roomCode: activeRecRoomCode,
+    elapsedLabel: formatElapsedTimer(liveElapsedSec),
+    presenter:
+      activePresenterForSnap && activePresenterForSnap.screenStream
+        ? {
+            displayName: activePresenterForSnap.displayName,
+            stream: activePresenterForSnap.screenStream,
+          }
+        : null,
+    participants: rtc.liveParticipants.map((p) => ({
+      identity: p.identity,
+      displayName: p.displayName,
+      isLocal: p.isLocal,
+      isCameraEnabled: p.isCameraEnabled,
+      isMicEnabled: p.isMicEnabled,
+      isHandRaised: p.isHandRaised,
+      isSpeaking: p.isSpeaking,
+      participantRole: p.participantRole,
+      cameraStream: p.cameraStream,
+    })),
+  };
+
+  const recorder = useMeetingRecorder({
+    roomCode: activeRecRoomCode,
+    canRecord: Boolean(rtc.room?.canModerate),
+    captureMode: "local_canvas",
+    getLocalMicStream: rtc.getLocalMicStream,
+    getRemoteAudioStreams: rtc.getRemoteAudioStreams,
+    getExtraAudioStreams: rtc.getExtraAudioStreams,
+    getLocalRoomVisualSnapshot: () => recorderVisualSnapRef.current,
+    onRecordingStarted: () => {
+      if (activeRecRoomCode) {
+        void fetch(`/api/meetings/${encodeURIComponent(activeRecRoomCode)}/events`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ eventType: "recording_started" }),
+        }).catch(() => undefined);
+      }
+    },
+    onRecordingStopped: (files) => {
+      if (activeRecRoomCode) {
+        void fetch(`/api/meetings/${encodeURIComponent(activeRecRoomCode)}/events`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ eventType: "recording_stopped" }),
+        }).catch(() => undefined);
+      }
+      notify({
+        type: "success",
+        title: "Rekaman Siap Disimpan",
+        message: `${files.length} file rekaman (Video+Audio & Audio Only) diunduh ke perangkat Anda.`,
+        category: "Kelas Online Local",
+      });
+    },
+    onError: (msg) =>
+      notify({
+        type: "error",
+        title: "Rekam Layar Gagal",
+        message: msg,
+        category: "Kelas Online Local",
+      }),
   });
 
   // Sync display name default once user hydrates
@@ -300,6 +484,7 @@ function KelasOnlineLocalWorkspaceInner() {
 
   const startPrejoinCamera = useCallback(
     async (camId?: string, bgOverride?: VirtualBackgroundSelection) => {
+      setPreviewCamLoading(true);
       previewBgEngineRef.current?.stop();
       previewBgEngineRef.current = null;
       previewRawCamRef.current?.getTracks().forEach((t) => t.stop());
@@ -308,8 +493,18 @@ function KelasOnlineLocalWorkspaceInner() {
       try {
         const raw = await navigator.mediaDevices.getUserMedia({
           video: camId
-            ? { deviceId: { exact: camId }, width: { ideal: 960 }, height: { ideal: 540 } }
-            : { width: { ideal: 960 }, height: { ideal: 540 }, facingMode: "user" },
+            ? {
+                deviceId: { exact: camId },
+                width: { ideal: 1920 },
+                height: { ideal: 1080 },
+                aspectRatio: { ideal: 16 / 9 },
+              }
+            : {
+                width: { ideal: 1920 },
+                height: { ideal: 1080 },
+                aspectRatio: { ideal: 16 / 9 },
+                facingMode: "user",
+              },
         });
         previewRawCamRef.current = raw;
         const activeBg = bgOverride || previewBg;
@@ -333,12 +528,15 @@ function KelasOnlineLocalWorkspaceInner() {
           message: "Pastikan izin kamera diaktifkan di browser Anda.",
           category: "Kelas Online Local",
         });
+      } finally {
+        setPreviewCamLoading(false);
       }
     },
     [notify, previewBg, refreshMediaDevices]
   );
 
   const togglePrejoinCamera = async () => {
+    if (previewCamLoading) return;
     if (previewCamOn) {
       previewBgEngineRef.current?.stop();
       previewBgEngineRef.current = null;
@@ -355,79 +553,90 @@ function KelasOnlineLocalWorkspaceInner() {
     setPreviewBg(next);
     if (!previewCamOn || !previewRawCamRef.current) return;
 
-    if (next.preset === "none") {
-      previewBgEngineRef.current?.stop();
-      previewBgEngineRef.current = null;
-      if (previewVideoRef.current) {
-        previewVideoRef.current.srcObject = previewRawCamRef.current;
+    setPreviewBgLoading(true);
+    try {
+      if (next.preset === "none") {
+        previewBgEngineRef.current?.stop();
+        previewBgEngineRef.current = null;
+        if (previewVideoRef.current) {
+          previewVideoRef.current.srcObject = previewRawCamRef.current;
+        }
+        return;
       }
-      return;
-    }
 
-    if (!previewBgEngineRef.current) {
-      const engine = new VirtualCameraBackgroundEngine();
-      previewBgEngineRef.current = engine;
-      const out = await engine.start(previewRawCamRef.current, next);
-      if (previewVideoRef.current) {
-        previewVideoRef.current.srcObject = out;
-        previewVideoRef.current.play().catch(() => undefined);
+      if (!previewBgEngineRef.current) {
+        const engine = new VirtualCameraBackgroundEngine();
+        previewBgEngineRef.current = engine;
+        const out = await engine.start(previewRawCamRef.current, next);
+        if (previewVideoRef.current) {
+          previewVideoRef.current.srcObject = out;
+          previewVideoRef.current.play().catch(() => undefined);
+        }
+      } else {
+        previewBgEngineRef.current.updateSelection(next);
       }
-    } else {
-      previewBgEngineRef.current.updateSelection(next);
+    } finally {
+      setPreviewBgLoading(false);
     }
   };
 
   const togglePrejoinMic = async () => {
-    if (previewMicOn) {
-      if (previewRafRef.current !== null) {
-        cancelAnimationFrame(previewRafRef.current);
-        previewRafRef.current = null;
-      }
-      previewAudioRef.current?.getTracks().forEach((t) => t.stop());
-      previewAudioRef.current = null;
-      if (previewAudioCtxRef.current && previewAudioCtxRef.current.state !== "closed") {
-        previewAudioCtxRef.current.close().catch(() => undefined);
-        previewAudioCtxRef.current = null;
-      }
-      setPreviewMicOn(false);
-      setMicLevelPct(0);
-      return;
-    }
-
+    if (previewMicLoading) return;
+    setPreviewMicLoading(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: selectedMicId
-          ? { deviceId: { exact: selectedMicId }, echoCancellation: true, noiseSuppression: true }
-          : { echoCancellation: true, noiseSuppression: true },
-      });
-      previewAudioRef.current = stream;
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new AudioCtx();
-      previewAudioCtxRef.current = ctx;
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      ctx.createMediaStreamSource(stream).connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-      const loop = () => {
-        analyser.getByteFrequencyData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) sum += data[i];
-        setMicLevelPct(Math.min(100, Math.round((sum / data.length / 110) * 100)));
-        previewRafRef.current = requestAnimationFrame(loop);
-      };
-      loop();
-      setPreviewMicOn(true);
-      void refreshMediaDevices();
-    } catch {
-      setPreviewMicOn(false);
-      notify({
-        type: "warning",
-        title: "Mikrofon Tidak Aktif",
-        message: "Pastikan izin mikrofon diberikan untuk uji suara.",
-        category: "Kelas Online Local",
-      });
+      if (previewMicOn) {
+        if (previewRafRef.current !== null) {
+          cancelAnimationFrame(previewRafRef.current);
+          previewRafRef.current = null;
+        }
+        previewAudioRef.current?.getTracks().forEach((t) => t.stop());
+        previewAudioRef.current = null;
+        if (previewAudioCtxRef.current && previewAudioCtxRef.current.state !== "closed") {
+          previewAudioCtxRef.current.close().catch(() => undefined);
+          previewAudioCtxRef.current = null;
+        }
+        setPreviewMicOn(false);
+        setMicLevelPct(0);
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: selectedMicId
+            ? { deviceId: { exact: selectedMicId }, echoCancellation: true, noiseSuppression: true }
+            : { echoCancellation: true, noiseSuppression: true },
+        });
+        previewAudioRef.current = stream;
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const ctx = new AudioCtx();
+        previewAudioCtxRef.current = ctx;
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        ctx.createMediaStreamSource(stream).connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        const loop = () => {
+          analyser.getByteFrequencyData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i++) sum += data[i];
+          setMicLevelPct(Math.min(100, Math.round((sum / data.length / 110) * 100)));
+          previewRafRef.current = requestAnimationFrame(loop);
+        };
+        loop();
+        setPreviewMicOn(true);
+        void refreshMediaDevices();
+      } catch {
+        setPreviewMicOn(false);
+        notify({
+          type: "warning",
+          title: "Mikrofon Tidak Aktif",
+          message: "Pastikan izin mikrofon diberikan untuk uji suara.",
+          category: "Kelas Online Local",
+        });
+      }
+    } finally {
+      setPreviewMicLoading(false);
     }
   };
 
@@ -436,7 +645,7 @@ function KelasOnlineLocalWorkspaceInner() {
     setLoadingHub(true);
     setHubError(null);
     try {
-      const res = await fetch("/api/meetings", { cache: "no-store" });
+      const res = await fetch("/api/meetings?engine=local", { cache: "no-store" });
       const data = await res.json();
       if (!res.ok || !data.ok) {
         setHubError(data.error || "Gagal memuat daftar Kelas Online Local.");
@@ -456,8 +665,9 @@ function KelasOnlineLocalWorkspaceInner() {
   }, []);
 
   useEffect(() => {
+    if (standaloneLive || initialCode) return;
     void fetchHubData();
-  }, [fetchHubData]);
+  }, [fetchHubData, initialCode, standaloneLive]);
 
   // Open Pre-Join stage for a room code
   const openPrejoinByCode = useCallback(async (rawCode: string) => {
@@ -478,7 +688,15 @@ function KelasOnlineLocalWorkspaceInner() {
         setPrejoinError(data.error || "Ruang Kelas Online Local tidak ditemukan.");
         return;
       }
-      setPrejoinRoom(data.room as VirtualRoomDTO);
+      const fetchedRoom = data.room as VirtualRoomDTO;
+      if (fetchedRoom.roomEngine !== "local" && !fetchedRoom.roomCode.startsWith("LCL-")) {
+        setPrejoinRoom(null);
+        setPrejoinError(
+          `Kode ${fetchedRoom.roomCode} merupakan ruangan Kelas Online utama, bukan Kelas Online Local.`
+        );
+        return;
+      }
+      setPrejoinRoom(fetchedRoom);
     } catch {
       setPrejoinError("Kesalahan jaringan saat memeriksa ruang Kelas Online.");
     } finally {
@@ -486,17 +704,60 @@ function KelasOnlineLocalWorkspaceInner() {
     }
   }, []);
 
-  // Support deep link `/meetings/local?code=LCL-...`
+  // Support direct route `/kelas-online-local/[code]` and deep link `/kelas-online-local?code=LCL-...`
   const codeQueryParam = searchParams?.get("code");
   const lastHandledCodeParamRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!codeQueryParam) return;
-    const norm = extractRoomCodeFromInput(codeQueryParam);
+    if (standaloneLive) return;
+    const rawTarget = initialCode || codeQueryParam;
+    if (!rawTarget) {
+      lastHandledCodeParamRef.current = null;
+      return;
+    }
+    const norm = extractRoomCodeFromInput(rawTarget);
     if (norm && lastHandledCodeParamRef.current !== norm) {
       lastHandledCodeParamRef.current = norm;
       void openPrejoinByCode(norm);
     }
-  }, [codeQueryParam, openPrejoinByCode]);
+  }, [codeQueryParam, initialCode, openPrejoinByCode, standaloneLive]);
+
+  // Auto-join immediately when loaded inside dedicated live tab `/kelas-online-local/[code]/live`
+  const rtcJoinRoomRef = useRef(rtc.joinRoom);
+  rtcJoinRoomRef.current = rtc.joinRoom;
+  const standaloneJoinedCodeRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!standaloneLive || !initialCode) return;
+    const norm = extractRoomCodeFromInput(initialCode);
+    if (!norm || standaloneJoinedCodeRef.current === norm) return;
+    standaloneJoinedCodeRef.current = norm;
+    const prefs = loadLocalPrejoinPrefs(norm);
+    if (prefs) {
+      setPrejoinDisplayName(prefs.displayName);
+      setPreviewCamOn(prefs.cameraEnabled);
+      setPreviewMicOn(prefs.microphoneEnabled);
+      if (prefs.cameraDeviceId) setSelectedCamId(prefs.cameraDeviceId);
+      if (prefs.microphoneDeviceId) setSelectedMicId(prefs.microphoneDeviceId);
+      if (prefs.speakerDeviceId) setSelectedSpkId(prefs.speakerDeviceId);
+      setPreviewBg(prefs.bg);
+    }
+    setMode("live");
+    void (async () => {
+      const res = await rtcJoinRoomRef.current({
+        roomCode: norm,
+        displayName: prefs?.displayName || currentUser?.fullName,
+        passcode: prefs?.passcode,
+        initialCameraEnabled: Boolean(prefs?.cameraEnabled),
+        initialMicEnabled: Boolean(prefs?.microphoneEnabled),
+        cameraDeviceId: prefs?.cameraDeviceId || "",
+        micDeviceId: prefs?.microphoneDeviceId || "",
+        speakerDeviceId: prefs?.speakerDeviceId || "",
+        initialBackground: prefs?.bg || { preset: "none" },
+      });
+      if (!res?.ok && res?.code === "PASSCODE_REQUIRED") {
+        router.replace(buildLocalPrejoinTabUrl(norm));
+      }
+    })();
+  }, [currentUser?.fullName, initialCode, router, standaloneLive]);
 
   // Filter local-engine rooms cleanly (or show legacy LCL rooms)
   const localRooms = useMemo(() => {
@@ -525,18 +786,45 @@ function KelasOnlineLocalWorkspaceInner() {
     };
   }, [rooms]);
 
+  const [formInviteDept, setFormInviteDept] = useState<string>("ALL");
+  const [formInviteLevel, setFormInviteLevel] = useState<string>("ALL");
+
+  const invitableDepartments = useMemo(() => {
+    const set = new Set<string>();
+    for (const u of invitableUsers) {
+      if (u.department) set.add(u.department);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [invitableUsers]);
+
+  const invitableJobLevels = useMemo(() => {
+    const set = new Set<string>();
+    for (const u of invitableUsers) {
+      if (u.jobLevelName) set.add(u.jobLevelName);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [invitableUsers]);
+
   const filteredInvitable = useMemo(() => {
     const q = formInviteSearch.trim().toLowerCase();
-    const list = q
-      ? invitableUsers.filter(
-          (u) =>
-            u.fullName.toLowerCase().includes(q) ||
-            u.email.toLowerCase().includes(q) ||
-            u.role.toLowerCase().includes(q)
-        )
-      : invitableUsers;
-    return list.slice(0, 60);
-  }, [formInviteSearch, invitableUsers]);
+    const list = invitableUsers.filter((u) => {
+      if (formInviteDept !== "ALL" && (u.department || "") !== formInviteDept) {
+        return false;
+      }
+      if (formInviteLevel !== "ALL" && (u.jobLevelName || "") !== formInviteLevel) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        u.fullName.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.role.toLowerCase().includes(q) ||
+        (u.department || "").toLowerCase().includes(q) ||
+        (u.jobLevelName || "").toLowerCase().includes(q)
+      );
+    });
+    return list.slice(0, 80);
+  }, [formInviteDept, formInviteLevel, formInviteSearch, invitableUsers]);
 
   const handleCreateLocalRoom = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -597,8 +885,7 @@ function KelasOnlineLocalWorkspaceInner() {
         category: "Kelas Online Local",
       });
 
-      router.replace(`/meetings/local?code=${encodeURIComponent(created.roomCode)}`);
-      void openPrejoinByCode(created.roomCode);
+      router.push(`/kelas-online-local/${encodeURIComponent(created.roomCode)}`);
     } catch {
       setCreateError("Kesalahan jaringan saat membuat Kelas Online Local.");
     } finally {
@@ -657,28 +944,29 @@ function KelasOnlineLocalWorkspaceInner() {
     const spkId = selectedSpkId;
     const bgToApply = previewBg;
 
-    setJoiningNow(true);
-    setPrejoinJoinError(null);
-    stopPrejoinMedia();
-    setMode("live");
-
-    const res = await rtc.joinRoom({
-      roomCode: prejoinRoom.roomCode,
-      displayName: prejoinDisplayName.trim() || currentUser?.fullName,
-      passcode: prejoinPasscode.trim() || undefined,
-      initialCameraEnabled: wantCam,
-      initialMicEnabled: wantMic,
+    saveLocalPrejoinPrefs(prejoinRoom.roomCode, {
+      displayName: prejoinDisplayName.trim() || currentUser?.fullName || "Peserta",
+      cameraEnabled: wantCam,
+      microphoneEnabled: wantMic,
       cameraDeviceId: camId,
-      micDeviceId: micId,
+      microphoneDeviceId: micId,
       speakerDeviceId: spkId,
-      initialBackground: bgToApply,
+      bg: bgToApply,
+      passcode: prejoinPasscode.trim() || undefined,
     });
 
-    setJoiningNow(false);
-    if (!res?.ok) {
-      setMode("prejoin");
-      setPrejoinJoinError(res?.error || "Gagal masuk ke Kelas Online Local.");
+    const liveUrl = buildLocalLiveTabUrl(prejoinRoom.roomCode);
+
+    // If Pre-Join was opened inside the main LMS tab, open Live Conference in a new browser tab
+    if (!isDedicatedMeetingTab) {
+      const opened = window.open(liveUrl, "_blank", "noopener,noreferrer");
+      if (opened) {
+        return;
+      }
     }
+
+    stopPrejoinMedia();
+    router.push(liveUrl);
   };
 
   // Live call duration timer
@@ -690,6 +978,26 @@ function KelasOnlineLocalWorkspaceInner() {
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
   }, [mode, rtc.phase, rtc.room?.startedAt]);
+
+  // Measure live stage area dynamically so 16:9 (1920x1080 proportion) frames never overflow or crop
+  useEffect(() => {
+    if (mode !== "live") return;
+    const el = stageContainerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setStageBounds({
+          w: Math.max(240, Math.floor(rect.width - 8)),
+          h: Math.max(160, Math.floor(rect.height - 8)),
+        });
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [mode, sidebarOpen, rtc.phase, rtc.room?.roomCode]);
 
   // Track unread chat count & auto-scroll in live chat sidebar
   useEffect(() => {
@@ -743,6 +1051,15 @@ function KelasOnlineLocalWorkspaceInner() {
     });
     if (!ok) return;
     await rtc.leaveRoom();
+    if (standaloneLive) {
+      const code = rtc.room?.roomCode || initialCode || "";
+      router.replace(
+        code
+          ? `/kelas-online-local/${encodeURIComponent(code)}?tab=meeting`
+          : "/kelas-online-local"
+      );
+      return;
+    }
     setMode("hub");
     void fetchHubData();
   };
@@ -806,11 +1123,11 @@ function KelasOnlineLocalWorkspaceInner() {
   if (mode === "live") {
     if (rtc.phase === "joining") {
       return (
-        <div className="fixed inset-0 z-50 bg-slate-950 text-white flex flex-col items-center justify-center p-6 text-center space-y-4">
-          <div className="w-14 h-14 rounded-full border-4 border-blue-500 border-t-transparent animate-spin" />
+        <div className="fixed inset-0 z-50 bg-[#071314] text-white flex flex-col items-center justify-center p-6 text-center space-y-4">
+          <div className="w-14 h-14 rounded-full border-4 border-teal-400 border-t-transparent animate-spin" />
           <div className="space-y-1">
             <h2 className="text-lg font-bold">Menghubungkan Kelas Online Local...</h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-teal-200/75">
               Menyiapkan koneksi WebRTC P2P dan mencatat absensi masuk Anda.
             </p>
           </div>
@@ -820,13 +1137,13 @@ function KelasOnlineLocalWorkspaceInner() {
 
     if (rtc.phase === "waiting") {
       return (
-        <div className="fixed inset-0 z-50 bg-slate-950 text-white flex flex-col items-center justify-center p-6 text-center space-y-5">
-          <div className="w-16 h-16 rounded-2xl bg-blue-500/15 border border-blue-500/35 text-blue-400 flex items-center justify-center">
+        <div className="fixed inset-0 z-50 bg-[#071314] text-white flex flex-col items-center justify-center p-6 text-center space-y-5">
+          <div className="w-16 h-16 rounded-2xl bg-teal-500/15 border border-teal-400/35 text-teal-300 flex items-center justify-center">
             <Clock className="w-8 h-8 animate-pulse" />
           </div>
           <div className="space-y-1 max-w-md">
             <h2 className="text-xl font-bold">Menunggu Persetujuan Host (Waiting Room)</h2>
-            <p className="text-sm text-slate-400 leading-relaxed">
+            <p className="text-sm text-teal-200/75 leading-relaxed">
               {rtc.phaseMessage || "Anda akan otomatis masuk ke kelas setelah Host mengizinkan."}
             </p>
           </div>
@@ -834,9 +1151,18 @@ function KelasOnlineLocalWorkspaceInner() {
             type="button"
             onClick={async () => {
               await rtc.leaveRoom();
+              if (standaloneLive) {
+                const code = rtc.room?.roomCode || initialCode || "";
+                router.replace(
+                  code
+                    ? `/kelas-online-local/${encodeURIComponent(code)}?tab=meeting`
+                    : "/kelas-online-local"
+                );
+                return;
+              }
               setMode("hub");
             }}
-            className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold"
+            className="px-4 py-2.5 rounded-xl bg-[#102b2d] hover:bg-[#173d40] border border-[#225256] text-xs font-semibold"
           >
             Batalkan & Kembali
           </button>
@@ -847,8 +1173,8 @@ function KelasOnlineLocalWorkspaceInner() {
     if (rtc.phase === "kicked" || rtc.phase === "ended" || rtc.phase === "rejected" || rtc.phase === "error") {
       const activeCode = rtc.room?.roomCode || prejoinRoom?.roomCode || "";
       return (
-        <div className="fixed inset-0 z-50 bg-slate-950/95 text-white overflow-y-auto p-4 sm:p-8 flex items-center justify-center">
-          <div className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5 shadow-2xl my-auto">
+        <div className="fixed inset-0 z-50 bg-[#071314]/95 text-white overflow-y-auto p-4 sm:p-8 flex items-center justify-center">
+          <div className="w-full max-w-2xl bg-[#0a1d1e] border border-[#193d40] rounded-2xl p-6 space-y-5 shadow-2xl my-auto">
             <div className="flex items-start gap-3">
               <div
                 className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
@@ -873,7 +1199,7 @@ function KelasOnlineLocalWorkspaceInner() {
                         ? "Permintaan Masuk Ditolak"
                         : "Tidak Dapat Terhubung"}
                 </h2>
-                <p className="text-xs text-slate-400 leading-relaxed">{rtc.phaseMessage}</p>
+                <p className="text-xs text-teal-200/75 leading-relaxed">{rtc.phaseMessage}</p>
               </div>
             </div>
 
@@ -881,14 +1207,48 @@ function KelasOnlineLocalWorkspaceInner() {
               <LocalAttendanceDrawer roomCode={activeCode} compact dark />
             )}
 
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-800">
+            {rtc.room?.canModerate && recorder.savedRecordings.length > 0 && (
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/50 p-3.5 space-y-2 text-xs">
+                <p className="font-bold text-emerald-300">
+                  Hasil Rekaman Sesi Ini (Video+Audio & Audio Only):
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {recorder.savedRecordings.map((rec) => (
+                    <button
+                      key={rec.id}
+                      type="button"
+                      onClick={() => triggerRecordingDownload(rec)}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{rec.label}</span>
+                      <span className="text-[10px] opacity-85">({formatRecordedFileSize(rec.sizeBytes)})</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[#183b3e]">
+              {activeCode && (
+                <Link
+                  href={`/kelas-online-local/${encodeURIComponent(activeCode)}/attendance`}
+                  className="px-4 py-2.5 rounded-xl bg-[#102c2e] hover:bg-[#173f42] border border-[#225357] text-xs font-semibold text-white"
+                >
+                  Buka Halaman Data Absensi
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={() => {
+                  if (standaloneLive) {
+                    router.push("/kelas-online-local");
+                    return;
+                  }
                   setMode("hub");
                   void fetchHubData();
                 }}
-                className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white"
+                className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-xs font-semibold text-white"
               >
                 Kembali ke Kelas Online Local
               </button>
@@ -899,7 +1259,32 @@ function KelasOnlineLocalWorkspaceInner() {
     }
 
     const activeRoom = rtc.room;
-    if (!activeRoom) return null;
+    if (!activeRoom) {
+      return (
+        <div className="fixed inset-0 z-50 bg-[#071314] text-white flex flex-col items-center justify-center p-6 text-center space-y-4">
+          <div className="w-14 h-14 rounded-full border-4 border-teal-400 border-t-transparent animate-spin" />
+          <div className="space-y-1">
+            <h2 className="text-lg font-bold">Menyiapkan Ruang Kelas Online Local...</h2>
+            <p className="text-xs text-teal-200/75">
+              Memuat konfigurasi WebRTC dan data kehadiran peserta.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (standaloneLive && initialCode) {
+                router.replace(buildLocalPrejoinTabUrl(initialCode));
+                return;
+              }
+              setMode("hub");
+            }}
+            className="px-4 py-2 rounded-xl bg-[#102b2d] hover:bg-[#173d40] border border-[#225256] text-xs font-semibold text-teal-100"
+          >
+            Kembali ke Pre-Join
+          </button>
+        </div>
+      );
+    }
 
     const isHost =
       activeRoom.hostUserId === currentUser?.id ||
@@ -910,30 +1295,21 @@ function KelasOnlineLocalWorkspaceInner() {
     const canChat = Boolean(activeRoom.allowParticipantChat || activeRoom.canModerate);
 
     const participantCount = rtc.liveParticipants.length;
-    const gridColsClass =
-      participantCount <= 1
-        ? "grid-cols-1 max-w-4xl mx-auto"
-        : participantCount === 2
-          ? "grid-cols-1 md:grid-cols-2"
-          : participantCount <= 4
-            ? "grid-cols-1 sm:grid-cols-2"
-            : participantCount <= 6
-              ? "grid-cols-2 lg:grid-cols-3"
-              : "grid-cols-2 md:grid-cols-3 xl:grid-cols-4";
+    const gridLayout = compute16x9GridLayout(stageBounds.w, stageBounds.h, participantCount, 12);
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950 text-white flex flex-col overflow-hidden">
+      <div className="fixed inset-0 z-50 bg-[#071314] [background-image:radial-gradient(circle_at_top,rgba(20,184,166,0.12),transparent_55%)] text-white flex flex-col overflow-hidden">
         {/* Live Header */}
-        <header className="shrink-0 h-14 px-3 sm:px-5 bg-slate-950/95 border-b border-slate-800/90 flex items-center justify-between gap-3">
+        <header className="shrink-0 min-h-14 px-3 sm:px-5 py-2 bg-[#0a1a1b]/95 border-b border-[#173a3d] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-blue-600/20 border border-blue-500/40 p-1 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-white/95 border border-teal-400/50 p-1 flex items-center justify-center shrink-0 shadow-xs">
               <img src="/logo.png" alt="MEGAVISION" className="w-full h-full object-contain" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="text-xs sm:text-sm font-bold truncate">{activeRoom.roomName}</h1>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-semibold shrink-0 inline-flex items-center gap-1">
-                  <Radio className="w-2.5 h-2.5 animate-pulse" /> Local WebRTC
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-xs sm:text-sm font-bold truncate max-w-[44vw] sm:max-w-none">{activeRoom.roomName}</h1>
+                <span className="px-2 py-0.5 rounded-full bg-teal-500/15 border border-teal-400/40 text-teal-300 text-[10px] font-semibold shrink-0 inline-flex items-center gap-1">
+                  <Radio className="w-2.5 h-2.5 animate-pulse" /> Studio Lokal WebRTC
                 </span>
                 {activeRoom.isLocked && (
                   <span className="px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/35 text-rose-300 text-[10px] font-semibold inline-flex items-center gap-1 shrink-0">
@@ -941,8 +1317,8 @@ function KelasOnlineLocalWorkspaceInner() {
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                <span className="font-mono text-slate-300">{activeRoom.roomCode}</span>
+              <div className="flex items-center gap-2 text-[11px] text-teal-200/70">
+                <span className="font-mono text-teal-100">{activeRoom.roomCode}</span>
                 <span>•</span>
                 <span className="tabular-nums inline-flex items-center gap-1">
                   <Clock className="w-3 h-3" /> {formatElapsedTimer(liveElapsedSec)}
@@ -980,24 +1356,85 @@ function KelasOnlineLocalWorkspaceInner() {
                   // ignore
                 }
               }}
-              className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold inline-flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded-xl bg-[#0e2628] hover:bg-[#14373a] border border-[#1d4b4f] text-xs font-semibold inline-flex items-center gap-1.5"
             >
-              <Copy className="w-3.5 h-3.5 text-blue-400" />
+              <Copy className="w-3.5 h-3.5 text-teal-400" />
               <span className="hidden sm:inline">Salin Link</span>
             </button>
           </div>
         </header>
 
+        {/* Active Raised Hands quick moderation strip */}
+        {raisedHandQueue.length > 0 && (
+          <div className="shrink-0 bg-amber-500/12 border-b border-amber-400/30 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 font-bold text-amber-300">
+                <Hand className="w-3.5 h-3.5" /> Angkat Tangan ({raisedHandQueue.length}):
+              </span>
+              {raisedHandQueue.map((hp) => (
+                <span
+                  key={hp.identity}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#0b1f21] border border-amber-400/40 text-amber-100 text-[11px] font-medium"
+                >
+                  <span>{hp.displayName}</span>
+                  {(activeRoom.canModerate || hp.isLocal) && (
+                    <button
+                      type="button"
+                      onClick={() => void rtc.moderateParticipant(hp.identity, "lower_hand")}
+                      className="text-amber-300 hover:text-white font-bold underline ml-0.5"
+                      title="Turunkan Tangan"
+                    >
+                      Turunkan
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {activeRoom.canModerate && recorder.savedRecordings.length > 0 && (
+          <div className="shrink-0 bg-emerald-950/85 border-b border-emerald-600/40 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-emerald-200">
+              Hasil Rekaman Sesi ({recorder.savedRecordings.length} file siap disimpan ke perangkat):
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {recorder.savedRecordings.slice(0, 4).map((rec) => (
+                <button
+                  key={rec.id}
+                  type="button"
+                  onClick={() => triggerRecordingDownload(rec)}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{rec.kind === "audio_only" ? "Audio Only" : "Video + Audio"}</span>
+                  <span className="text-[10px] opacity-80">({formatRecordedFileSize(rec.sizeBytes)})</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={recorder.clearSavedRecordings}
+                className="px-2 py-1 rounded-lg bg-[#102c2e] hover:bg-[#173f42] text-teal-200 text-[11px]"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Main Video Stage + Side Panel */}
         <div className="flex-1 min-h-0 flex overflow-hidden relative">
-          <main className="flex-1 min-w-0 p-2.5 sm:p-4 flex flex-col overflow-hidden relative">
+          <main
+            ref={stageContainerRef}
+            className="flex-1 min-w-0 min-h-0 p-2.5 sm:p-4 flex flex-col items-center justify-center overflow-hidden relative"
+          >
             {/* Floating Emoji Reactions Banner */}
             {rtc.reactions.length > 0 && (
               <div className="pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex flex-wrap justify-center gap-2 max-w-[90%]">
                 {rtc.reactions.slice(-6).map((r) => (
                   <div
                     key={r.id}
-                    className="px-3 py-1.5 rounded-full bg-slate-900/90 border border-slate-700 shadow-2xl flex items-center gap-1.5 text-xs animate-bounce"
+                    className="px-3 py-1.5 rounded-full bg-[#0a1d1f]/95 border border-[#1d4b4f] shadow-2xl flex items-center gap-1.5 text-xs animate-bounce"
                   >
                     <span className="text-base">{r.emoji}</span>
                     <span className="font-semibold text-white">{r.senderName}</span>
@@ -1008,18 +1445,20 @@ function KelasOnlineLocalWorkspaceInner() {
 
             {/* Layout 1: Active Screen Share Presentation */}
             {activeScreenSharer && activeScreenSharer.screenStream ? (
-              <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3">
-                <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-                  <LocalScreenShareStage
-                    presenterName={activeScreenSharer.displayName}
-                    isLocalPresenter={activeScreenSharer.isLocal}
-                    stream={activeScreenSharer.screenStream}
-                    speakerDeviceId={rtc.selectedSpeakerId}
-                  />
+              <div className="w-full h-full min-h-0 flex flex-col lg:flex-row gap-3">
+                <div className="flex-1 min-w-0 min-h-0 flex items-center justify-center">
+                  <div className="w-full h-full max-h-full aspect-video mx-auto flex items-center justify-center">
+                    <LocalScreenShareStage
+                      presenterName={activeScreenSharer.displayName}
+                      isLocalPresenter={activeScreenSharer.isLocal}
+                      stream={activeScreenSharer.screenStream}
+                      speakerDeviceId={rtc.selectedSpeakerId}
+                    />
+                  </div>
                 </div>
-                <div className="h-32 lg:h-full lg:w-64 xl:w-72 shrink-0 flex lg:flex-col gap-2 overflow-x-auto lg:overflow-y-auto pr-1">
+                <div className="h-28 lg:h-full lg:w-64 xl:w-72 shrink-0 flex lg:flex-col gap-2 overflow-x-auto lg:overflow-y-auto pr-1">
                   {rtc.liveParticipants.map((p) => (
-                    <div key={p.identity} className="w-44 lg:w-full h-full lg:h-36 shrink-0">
+                    <div key={p.identity} className="w-48 lg:w-full aspect-video shrink-0">
                       <LocalParticipantTile
                         participant={p}
                         isPinned={pinnedIdentity === p.identity}
@@ -1035,7 +1474,7 @@ function KelasOnlineLocalWorkspaceInner() {
                 </div>
               </div>
             ) : (pinnedParticipant || (layoutMode === "spotlight" && rtc.liveParticipants.length > 1)) ? (
-              /* Layout 2: Spotlight / Pinned Stage */
+              /* Layout 2: Spotlight / Pinned Stage (16:9 1920x1080 ratio maintained) */
               (() => {
                 const mainTarget =
                   pinnedParticipant ||
@@ -1045,22 +1484,24 @@ function KelasOnlineLocalWorkspaceInner() {
                   (p) => p.identity !== mainTarget.identity
                 );
                 return (
-                  <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3">
-                    <div className="flex-1 min-w-0 min-h-0">
-                      <LocalParticipantTile
-                        participant={mainTarget}
-                        isPinned={pinnedIdentity === mainTarget.identity}
-                        speakerDeviceId={rtc.selectedSpeakerId}
-                        reactions={rtc.reactions}
-                        onTogglePin={(id) =>
-                          setPinnedIdentity((prev) => (prev === id ? null : id))
-                        }
-                      />
+                  <div className="w-full h-full min-h-0 flex flex-col lg:flex-row gap-3">
+                    <div className="flex-1 min-w-0 min-h-0 flex items-center justify-center">
+                      <div className="w-full max-h-full aspect-video">
+                        <LocalParticipantTile
+                          participant={mainTarget}
+                          isPinned={pinnedIdentity === mainTarget.identity}
+                          speakerDeviceId={rtc.selectedSpeakerId}
+                          reactions={rtc.reactions}
+                          onTogglePin={(id) =>
+                            setPinnedIdentity((prev) => (prev === id ? null : id))
+                          }
+                        />
+                      </div>
                     </div>
                     {others.length > 0 && (
-                      <div className="h-32 lg:h-full lg:w-64 shrink-0 flex lg:flex-col gap-2 overflow-x-auto lg:overflow-y-auto">
+                      <div className="h-28 lg:h-full lg:w-64 shrink-0 flex lg:flex-col gap-2 overflow-x-auto lg:overflow-y-auto">
                         {others.map((p) => (
-                          <div key={p.identity} className="w-44 lg:w-full h-full lg:h-36 shrink-0">
+                          <div key={p.identity} className="w-48 lg:w-full aspect-video shrink-0">
                             <LocalParticipantTile
                               participant={p}
                               isPinned={pinnedIdentity === p.identity}
@@ -1079,19 +1520,30 @@ function KelasOnlineLocalWorkspaceInner() {
                 );
               })()
             ) : (
-              /* Layout 3: Multi-participant Grid */
-              <div className={`flex-1 min-h-0 w-full grid gap-3 auto-rows-fr ${gridColsClass}`}>
+              /* Layout 3: Dynamic 16:9 (1920x1080 proportion) Multi-participant Stage */
+              <div className="w-full h-full min-h-0 flex flex-wrap items-center justify-center content-center gap-3">
                 {rtc.liveParticipants.map((p) => (
-                  <LocalParticipantTile
+                  <div
                     key={p.identity}
-                    participant={p}
-                    isPinned={pinnedIdentity === p.identity}
-                    speakerDeviceId={rtc.selectedSpeakerId}
-                    reactions={rtc.reactions}
-                    onTogglePin={(id) =>
-                      setPinnedIdentity((prev) => (prev === id ? null : id))
-                    }
-                  />
+                    style={{
+                      width: `${gridLayout.tileW}px`,
+                      height: `${gridLayout.tileH}px`,
+                      maxWidth: "100%",
+                      maxHeight: "100%",
+                    }}
+                    className="shrink-0"
+                  >
+                    <LocalParticipantTile
+                      participant={p}
+                      isPinned={pinnedIdentity === p.identity}
+                      compact={gridLayout.tileW < 260}
+                      speakerDeviceId={rtc.selectedSpeakerId}
+                      reactions={rtc.reactions}
+                      onTogglePin={(id) =>
+                        setPinnedIdentity((prev) => (prev === id ? null : id))
+                      }
+                    />
+                  </div>
                 ))}
               </div>
             )}
@@ -1099,16 +1551,16 @@ function KelasOnlineLocalWorkspaceInner() {
 
           {/* Right Collapsible Sidebar: Peserta / Chat / Absensi & Log */}
           {sidebarOpen && (
-            <aside className="fixed inset-x-0 bottom-[72px] top-14 z-40 lg:static lg:inset-auto lg:w-80 xl:w-96 shrink-0 bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col">
-              <div className="shrink-0 px-3 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-950/60">
-                <div className="grid grid-cols-3 gap-1 flex-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+            <aside className="fixed inset-x-0 bottom-[72px] top-14 z-40 lg:static lg:inset-auto lg:w-80 xl:w-96 shrink-0 bg-[#0b1e1f] border-t lg:border-t-0 lg:border-l border-[#173a3d] flex flex-col">
+              <div className="shrink-0 px-3 py-2.5 border-b border-[#173a3d] flex items-center justify-between gap-2 bg-[#071415]/80">
+                <div className="grid grid-cols-3 gap-1 flex-1 bg-[#071314] p-1 rounded-xl border border-[#173a3d]">
                   <button
                     type="button"
                     onClick={() => handleOpenLiveTab("participants")}
                     className={`py-1.5 px-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition ${
                       sidebarTab === "participants"
-                        ? "bg-blue-600 text-white"
-                        : "text-slate-400 hover:text-white"
+                        ? "bg-teal-600 text-white"
+                        : "text-teal-200/70 hover:text-white"
                     }`}
                   >
                     <Users className="w-3.5 h-3.5" />
@@ -1119,8 +1571,8 @@ function KelasOnlineLocalWorkspaceInner() {
                     onClick={() => handleOpenLiveTab("chat")}
                     className={`py-1.5 px-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition relative ${
                       sidebarTab === "chat"
-                        ? "bg-blue-600 text-white"
-                        : "text-slate-400 hover:text-white"
+                        ? "bg-teal-600 text-white"
+                        : "text-teal-200/70 hover:text-white"
                     }`}
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
@@ -1136,8 +1588,8 @@ function KelasOnlineLocalWorkspaceInner() {
                     onClick={() => handleOpenLiveTab("attendance")}
                     className={`py-1.5 px-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition ${
                       sidebarTab === "attendance"
-                        ? "bg-blue-600 text-white"
-                        : "text-slate-400 hover:text-white"
+                        ? "bg-teal-600 text-white"
+                        : "text-teal-200/70 hover:text-white"
                     }`}
                   >
                     <ClipboardCheck className="w-3.5 h-3.5" />
@@ -1148,7 +1600,7 @@ function KelasOnlineLocalWorkspaceInner() {
                 <button
                   type="button"
                   onClick={() => setSidebarOpen(false)}
-                  className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800"
+                  className="p-2 rounded-xl text-teal-200/70 hover:text-white hover:bg-[#133336]"
                   title="Tutup Panel"
                 >
                   <X className="w-4 h-4" />
@@ -1159,13 +1611,13 @@ function KelasOnlineLocalWorkspaceInner() {
               {sidebarTab === "participants" && (
                 <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
                   <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Search className="w-3.5 h-3.5 text-teal-300/60 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={participantSearch}
                       onChange={(e) => setParticipantSearch(e.target.value)}
                       placeholder="Cari peserta..."
-                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#071314] border border-[#193c3e] text-xs text-white placeholder:text-teal-200/45 focus:outline-none focus:border-teal-400"
                     />
                   </div>
 
@@ -1179,11 +1631,11 @@ function KelasOnlineLocalWorkspaceInner() {
                       {rtc.waitingParticipants.map((wp) => (
                         <div
                           key={wp.userId}
-                          className="rounded-lg bg-slate-950/75 border border-slate-800 p-2 flex items-center justify-between gap-2"
+                          className="rounded-lg bg-[#071314]/80 border border-[#193c3e] p-2 flex items-center justify-between gap-2"
                         >
                           <div className="min-w-0">
                             <p className="text-xs font-semibold truncate">{wp.displayName}</p>
-                            <p className="text-[10px] text-slate-400 truncate">@{wp.username}</p>
+                            <p className="text-[10px] text-teal-200/60 truncate">@{wp.username}</p>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
                             <button
@@ -1208,15 +1660,15 @@ function KelasOnlineLocalWorkspaceInner() {
 
                   {/* Raised Hand Queue */}
                   {raisedHandQueue.length > 0 && (
-                    <div className="rounded-xl border border-blue-500/35 bg-blue-500/10 p-3 space-y-1.5">
-                      <div className="text-xs font-bold text-blue-300 flex items-center gap-1.5">
+                    <div className="rounded-xl border border-teal-400/35 bg-teal-500/10 p-3 space-y-1.5">
+                      <div className="text-xs font-bold text-teal-300 flex items-center gap-1.5">
                         <Hand className="w-3.5 h-3.5 text-amber-400" />
                         <span>Antrean Angkat Tangan ({raisedHandQueue.length})</span>
                       </div>
                       {raisedHandQueue.map((hp, i) => (
                         <div
                           key={hp.identity}
-                          className="flex items-center justify-between gap-2 bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs"
+                          className="flex items-center justify-between gap-2 bg-[#071314]/80 border border-[#193c3e] rounded-lg px-2.5 py-1.5 text-xs"
                         >
                           <span className="truncate font-medium">
                             #{i + 1} {hp.displayName}
@@ -1227,7 +1679,7 @@ function KelasOnlineLocalWorkspaceInner() {
                               onClick={() =>
                                 void rtc.moderateParticipant(hp.identity, "lower_hand")
                               }
-                              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold text-slate-200 shrink-0"
+                              className="px-2 py-0.5 rounded bg-[#102d30] hover:bg-[#163f43] text-[10px] font-semibold text-teal-100 shrink-0"
                             >
                               Turunkan
                             </button>
@@ -1247,7 +1699,7 @@ function KelasOnlineLocalWorkspaceInner() {
                       return (
                         <div
                           key={p.identity}
-                          className="rounded-xl bg-slate-950/75 border border-slate-800 p-2.5 space-y-2"
+                          className="rounded-xl bg-[#071314]/80 border border-[#193c3e] p-2.5 space-y-2"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
@@ -1268,10 +1720,10 @@ function KelasOnlineLocalWorkspaceInner() {
                                     <Crown className="w-3 h-3 text-amber-400 shrink-0" />
                                   )}
                                   {p.participantRole === "moderator" && (
-                                    <Shield className="w-3 h-3 text-sky-400 shrink-0" />
+                                    <Shield className="w-3 h-3 text-teal-400 shrink-0" />
                                   )}
                                 </div>
-                                <p className="text-[10px] text-slate-400">
+                                <p className="text-[10px] text-teal-200/60">
                                   {p.participantRole === "host"
                                     ? "Host"
                                     : p.participantRole === "moderator"
@@ -1289,20 +1741,20 @@ function KelasOnlineLocalWorkspaceInner() {
                                 <MicOff className="w-3.5 h-3.5 text-rose-400" />
                               )}
                               {p.isCameraEnabled ? (
-                                <Camera className="w-3.5 h-3.5 text-blue-400" />
+                                <Camera className="w-3.5 h-3.5 text-teal-400" />
                               ) : (
-                                <CameraOff className="w-3.5 h-3.5 text-slate-500" />
+                                <CameraOff className="w-3.5 h-3.5 text-teal-200/40" />
                               )}
                             </div>
                           </div>
 
                           {canManageTarget && (
-                            <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-800/80">
+                            <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#173a3d]">
                               {p.isMicEnabled && (
                                 <button
                                   type="button"
                                   onClick={() => void rtc.moderateParticipant(p.identity, "mute")}
-                                  className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-amber-600 text-[10px] font-semibold inline-flex items-center gap-1 transition"
+                                  className="px-2 py-1 rounded-lg bg-[#102c2e] hover:bg-amber-600 text-[10px] font-semibold inline-flex items-center gap-1 transition"
                                 >
                                   <VolumeX className="w-3 h-3" /> Bisukan
                                 </button>
@@ -1313,9 +1765,9 @@ function KelasOnlineLocalWorkspaceInner() {
                                   onClick={() =>
                                     void rtc.moderateParticipant(p.identity, "lower_hand")
                                   }
-                                  className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold"
+                                  className="px-2 py-1 rounded-lg bg-[#102c2e] hover:bg-amber-600 text-[10px] font-semibold inline-flex items-center gap-1 transition"
                                 >
-                                  Turunkan Tangan
+                                  <Hand className="w-3 h-3" /> Turunkan Tangan
                                 </button>
                               )}
                               <button
@@ -1327,7 +1779,7 @@ function KelasOnlineLocalWorkspaceInner() {
                                     !p.canShareScreen
                                   )
                                 }
-                                className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold inline-flex items-center gap-1"
+                                className="px-2 py-1 rounded-lg bg-[#102c2e] hover:bg-[#174144] text-[10px] font-semibold inline-flex items-center gap-1"
                               >
                                 <MonitorUp className="w-3 h-3" />
                                 {p.canShareScreen ? "Cabut Share" : "Izinkan Share"}
@@ -1338,7 +1790,7 @@ function KelasOnlineLocalWorkspaceInner() {
                                   onClick={() =>
                                     void rtc.moderateParticipant(p.identity, "promote_moderator")
                                   }
-                                  className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-sky-700 text-[10px] font-semibold inline-flex items-center gap-1"
+                                  className="px-2 py-1 rounded-lg bg-[#102c2e] hover:bg-teal-600 text-[10px] font-semibold inline-flex items-center gap-1"
                                 >
                                   <Shield className="w-3 h-3" /> Jadikan Mod
                                 </button>
@@ -1349,7 +1801,7 @@ function KelasOnlineLocalWorkspaceInner() {
                                   onClick={() =>
                                     void rtc.moderateParticipant(p.identity, "demote_moderator")
                                   }
-                                  className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold"
+                                  className="px-2 py-1 rounded-lg bg-[#102c2e] hover:bg-[#174144] text-[10px] font-semibold"
                                 >
                                   Cabut Mod
                                 </button>
@@ -1360,7 +1812,7 @@ function KelasOnlineLocalWorkspaceInner() {
                                   onClick={() =>
                                     void rtc.moderateParticipant(p.identity, "transfer_host")
                                   }
-                                  className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-amber-600 text-[10px] font-semibold inline-flex items-center gap-1"
+                                  className="px-2 py-1 rounded-lg bg-[#102c2e] hover:bg-amber-600 text-[10px] font-semibold inline-flex items-center gap-1"
                                 >
                                   <Crown className="w-3 h-3" /> Alih Host
                                 </button>
@@ -1443,8 +1895,8 @@ function KelasOnlineLocalWorkspaceInner() {
                             <div
                               className={`px-3 py-2 rounded-2xl text-xs break-words whitespace-pre-wrap max-w-[85%] ${
                                 isOwn
-                                  ? "bg-blue-600 text-white rounded-tr-sm"
-                                  : "bg-slate-800 text-slate-100 border border-slate-700 rounded-tl-sm"
+                                  ? "bg-teal-600 text-white rounded-tr-sm"
+                                  : "bg-[#102c2e] text-teal-50 border border-[#1a4346] rounded-tl-sm"
                               }`}
                             >
                               {msg.messageContent}
@@ -1463,20 +1915,20 @@ function KelasOnlineLocalWorkspaceInner() {
                         if (el) el.scrollTop = el.scrollHeight;
                         setShowScrollBottom(false);
                       }}
-                      className="absolute bottom-16 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-blue-600 text-white text-[11px] font-semibold inline-flex items-center gap-1 shadow-lg"
+                      className="absolute bottom-16 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-teal-600 text-white text-[11px] font-semibold inline-flex items-center gap-1 shadow-lg"
                     >
                       <ArrowDown className="w-3 h-3" /> Pesan baru
                     </button>
                   )}
 
                   {emojiStripOpen && canChat && (
-                    <div className="shrink-0 px-3 py-2 border-t border-slate-800 bg-slate-950 flex flex-wrap gap-1">
+                    <div className="shrink-0 px-3 py-2 border-t border-[#173a3d] bg-[#071314] flex flex-wrap gap-1">
                       {CHAT_QUICK_EMOJIS.map((em) => (
                         <button
                           key={em}
                           type="button"
                           onClick={() => setChatInput((p) => `${p}${em}`)}
-                          className="w-7 h-7 rounded-lg hover:bg-slate-800 text-sm flex items-center justify-center"
+                          className="w-7 h-7 rounded-lg hover:bg-[#123336] text-sm flex items-center justify-center"
                         >
                           {em}
                         </button>
@@ -1486,10 +1938,10 @@ function KelasOnlineLocalWorkspaceInner() {
 
                   <form
                     onSubmit={handleSendChat}
-                    className="shrink-0 p-2.5 border-t border-slate-800 bg-slate-950/90 flex items-center gap-2"
+                    className="shrink-0 p-2.5 border-t border-[#173a3d] bg-[#071415]/95 flex items-center gap-2"
                   >
                     {!canChat ? (
-                      <div className="w-full text-center text-[11px] text-slate-400 py-1.5">
+                      <div className="w-full text-center text-[11px] text-teal-200/70 py-1.5">
                         Chat peserta sedang dinonaktifkan oleh Host.
                       </div>
                     ) : (
@@ -1497,7 +1949,7 @@ function KelasOnlineLocalWorkspaceInner() {
                         <button
                           type="button"
                           onClick={() => setEmojiStripOpen((v) => !v)}
-                          className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800"
+                          className="p-2 rounded-xl text-teal-200/70 hover:text-white hover:bg-[#123336]"
                         >
                           <Smile className="w-4 h-4" />
                         </button>
@@ -1507,12 +1959,12 @@ function KelasOnlineLocalWorkspaceInner() {
                           onChange={(e) => setChatInput(e.target.value)}
                           maxLength={1500}
                           placeholder="Tulis pesan..."
-                          className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                          className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#0b1f21] border border-[#193c3e] text-xs text-white placeholder:text-teal-200/45 focus:outline-none focus:border-teal-400"
                         />
                         <button
                           type="submit"
-                          disabled={rtc.sendingMessage || !chatInput.trim()}
-                          className="p-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white"
+                          disabled={!chatInput.trim()}
+                          className="p-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-white"
                         >
                           <Send className="w-4 h-4" />
                         </button>
@@ -1524,7 +1976,16 @@ function KelasOnlineLocalWorkspaceInner() {
 
               {/* Tab 3: Auto Attendance & Join/Leave Log */}
               {sidebarTab === "attendance" && (
-                <div className="flex-1 min-h-0 overflow-y-auto p-3">
+                <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+                  <a
+                    href={`/kelas-online-local/${encodeURIComponent(activeRoom.roomCode)}/attendance`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2 px-3 rounded-xl bg-teal-600/20 hover:bg-teal-600/35 border border-teal-500/40 text-teal-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
+                  >
+                    <ClipboardCheck className="w-3.5 h-3.5" />
+                    <span>Buka Halaman Tabel Data Absensi</span>
+                  </a>
                   <LocalAttendanceDrawer roomCode={activeRoom.roomCode} dark />
                 </div>
               )}
@@ -1532,16 +1993,27 @@ function KelasOnlineLocalWorkspaceInner() {
           )}
         </div>
 
-        {/* Bottom Google Meet / Zoom-Style Control Bar */}
-        <footer className="shrink-0 px-3 sm:px-5 py-2.5 bg-slate-950/95 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 relative z-40">
+        {/* Bottom Studio Emerald Control Bar */}
+        {(bgPopoverOpen || reactionsOpen || devicesOpen || hostMenuOpen) && (
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => {
+              setBgPopoverOpen(false);
+              setReactionsOpen(false);
+              setDevicesOpen(false);
+              setHostMenuOpen(false);
+            }}
+          />
+        )}
+        <footer className="shrink-0 px-3 sm:px-5 py-2.5 bg-[#0a1a1b]/95 border-t border-[#173a3d] flex flex-wrap items-center justify-between gap-2 relative z-50">
           {/* Left: Layout & Devices */}
           <div className="hidden md:flex items-center gap-2">
             <button
               type="button"
               onClick={() => setLayoutMode((m) => (m === "grid" ? "spotlight" : "grid"))}
-              className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold inline-flex items-center gap-1.5"
+              className="px-3 py-2 rounded-xl bg-[#0e2628] hover:bg-[#14373a] border border-[#1d4b4f] text-xs font-semibold inline-flex items-center gap-1.5"
             >
-              <LayoutGrid className="w-3.5 h-3.5 text-blue-400" />
+              <LayoutGrid className="w-3.5 h-3.5 text-teal-400" />
               <span>{layoutMode === "grid" ? "Grid" : "Spotlight"}</span>
             </button>
 
@@ -1554,22 +2026,22 @@ function KelasOnlineLocalWorkspaceInner() {
                   setReactionsOpen(false);
                   setHostMenuOpen(false);
                 }}
-                className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300"
+                className="p-2 rounded-xl bg-[#0e2628] hover:bg-[#14373a] border border-[#1d4b4f] text-teal-100"
                 title="Pengaturan Kamera, Mic & Speaker"
               >
                 <SlidersHorizontal className="w-4 h-4" />
               </button>
 
               {devicesOpen && (
-                <div className="absolute bottom-12 left-0 w-72 rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl p-3 space-y-2.5 text-xs">
+                <div className="absolute bottom-14 left-0 z-[60] w-[min(19rem,calc(100vw-1.5rem))] max-h-[min(68dvh,380px)] overflow-y-auto rounded-2xl bg-[#0c2325] border border-[#1e4d52] shadow-2xl p-3 space-y-2.5 text-xs">
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                    <label className="text-[11px] font-semibold text-teal-200/75 block mb-1">
                       Kamera
                     </label>
                     <select
                       value={rtc.selectedCameraId}
                       onChange={(e) => void rtc.selectCameraDevice(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#071314] border border-[#1d4b4f] text-white"
                     >
                       {cameras.map((c) => (
                         <option key={c.deviceId} value={c.deviceId}>
@@ -1579,13 +2051,13 @@ function KelasOnlineLocalWorkspaceInner() {
                     </select>
                   </div>
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                    <label className="text-[11px] font-semibold text-teal-200/75 block mb-1">
                       Mikrofon
                     </label>
                     <select
                       value={rtc.selectedMicId}
                       onChange={(e) => void rtc.selectMicDevice(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#071314] border border-[#1d4b4f] text-white"
                     >
                       {mics.map((m) => (
                         <option key={m.deviceId} value={m.deviceId}>
@@ -1596,13 +2068,13 @@ function KelasOnlineLocalWorkspaceInner() {
                   </div>
                   {speakers.length > 0 && (
                     <div>
-                      <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                      <label className="text-[11px] font-semibold text-teal-200/75 block mb-1">
                         Speaker
                       </label>
                       <select
                         value={rtc.selectedSpeakerId}
                         onChange={(e) => rtc.setSelectedSpeakerId(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#071314] border border-[#1d4b4f] text-white"
                       >
                         {speakers.map((s) => (
                           <option key={s.deviceId} value={s.deviceId}>
@@ -1619,39 +2091,61 @@ function KelasOnlineLocalWorkspaceInner() {
 
           {/* Center Primary Controls */}
           <div className="flex items-center justify-center gap-2 flex-1 flex-wrap">
-            {/* Mic On / Off */}
+            {/* Mic On / Off synced with hardware load */}
             <button
               type="button"
+              disabled={rtc.micLoading}
               onClick={() => void rtc.toggleMic()}
               title={rtc.micEnabled ? "Matikan Mikrofon" : "Nyalakan Mikrofon"}
-              className={`h-11 px-4 rounded-2xl font-semibold text-xs inline-flex items-center gap-2 transition ${
-                rtc.micEnabled
-                  ? "bg-slate-800 hover:bg-slate-700 text-white border border-slate-700"
-                  : "bg-rose-600 hover:bg-rose-500 text-white"
+              className={`h-11 px-4 rounded-2xl font-semibold text-xs inline-flex items-center gap-2 transition disabled:opacity-75 ${
+                rtc.micLoading
+                  ? "bg-amber-600/80 text-white border border-amber-400"
+                  : rtc.micEnabled
+                    ? "bg-[#113134] hover:bg-[#174145] text-white border border-teal-500/45"
+                    : "bg-rose-600 hover:bg-rose-500 text-white"
               }`}
             >
-              {rtc.micEnabled ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
-              <span className="hidden sm:inline">{rtc.micEnabled ? "Mic On" : "Mic Off"}</span>
+              {rtc.micLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : rtc.micEnabled ? (
+                <Mic className="w-4 h-4" />
+              ) : (
+                <MicOff className="w-4 h-4" />
+              )}
+              <span className="hidden sm:inline">
+                {rtc.micLoading ? "Memuat Mic..." : rtc.micEnabled ? "Mic On" : "Mic Off"}
+              </span>
             </button>
 
-            {/* Camera On / Off */}
+            {/* Camera On / Off synced with hardware & BG load */}
             <button
               type="button"
+              disabled={rtc.cameraLoading || rtc.bgLoading}
               onClick={() => void rtc.toggleCamera()}
               title={rtc.cameraEnabled ? "Matikan Kamera" : "Nyalakan Kamera"}
-              className={`h-11 px-4 rounded-2xl font-semibold text-xs inline-flex items-center gap-2 transition ${
-                rtc.cameraEnabled
-                  ? "bg-slate-800 hover:bg-slate-700 text-white border border-slate-700"
-                  : "bg-rose-600 hover:bg-rose-500 text-white"
+              className={`h-11 px-4 rounded-2xl font-semibold text-xs inline-flex items-center gap-2 transition disabled:opacity-75 ${
+                rtc.cameraLoading || rtc.bgLoading
+                  ? "bg-amber-600/80 text-white border border-amber-400"
+                  : rtc.cameraEnabled
+                    ? "bg-[#113134] hover:bg-[#174145] text-white border border-teal-500/45"
+                    : "bg-rose-600 hover:bg-rose-500 text-white"
               }`}
             >
-              {rtc.cameraEnabled ? (
+              {rtc.cameraLoading || rtc.bgLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : rtc.cameraEnabled ? (
                 <Camera className="w-4 h-4" />
               ) : (
                 <CameraOff className="w-4 h-4" />
               )}
               <span className="hidden sm:inline">
-                {rtc.cameraEnabled ? "Cam On" : "Cam Off"}
+                {rtc.cameraLoading
+                  ? "Memuat Cam..."
+                  : rtc.bgLoading
+                    ? "Memuat BG..."
+                    : rtc.cameraEnabled
+                      ? "Cam On"
+                      : "Cam Off"}
               </span>
             </button>
 
@@ -1659,6 +2153,7 @@ function KelasOnlineLocalWorkspaceInner() {
             <div className="relative">
               <button
                 type="button"
+                disabled={rtc.bgLoading || rtc.cameraLoading}
                 onClick={() => {
                   setBgPopoverOpen((v) => !v);
                   setReactionsOpen(false);
@@ -1666,21 +2161,28 @@ function KelasOnlineLocalWorkspaceInner() {
                   setDevicesOpen(false);
                 }}
                 title="Atur Background Kamera Virtual"
-                className={`h-11 px-3.5 rounded-2xl font-semibold text-xs inline-flex items-center gap-1.5 border transition ${
+                className={`h-11 px-3.5 rounded-2xl font-semibold text-xs inline-flex items-center gap-1.5 border transition disabled:opacity-70 ${
                   rtc.bgSelection.preset !== "none" || bgPopoverOpen
-                    ? "bg-blue-600 border-blue-400 text-white"
-                    : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-100"
+                    ? "bg-teal-600 border-teal-400 text-white"
+                    : "bg-[#102c2e] hover:bg-[#153a3d] border-[#1e4d52] text-teal-50"
                 }`}
               >
-                <Sparkles className="w-4 h-4" />
-                <span className="hidden md:inline">Background</span>
+                {rtc.bgLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Sparkles className="w-4 h-4" />
+                )}
+                <span className="hidden md:inline">
+                  {rtc.bgLoading ? "Memuat BG..." : "Background"}
+                </span>
               </button>
 
               {bgPopoverOpen && (
-                <div className="absolute bottom-13 left-1/2 -translate-x-1/2 w-80 max-w-[92vw] rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl p-3.5">
+                <div className="fixed bottom-24 sm:bottom-20 left-1/2 -translate-x-1/2 z-[60] w-[min(22rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-160px)] overflow-y-auto rounded-2xl bg-[#0c2325] border border-[#1e4d52] shadow-2xl p-3.5">
                   <VirtualBackgroundPicker
                     selection={rtc.bgSelection}
                     dark
+                    loading={rtc.bgLoading}
                     onChange={(next) => {
                       void rtc.applyCameraBackground(next);
                       setBgPopoverOpen(false);
@@ -1699,7 +2201,7 @@ function KelasOnlineLocalWorkspaceInner() {
               className={`h-11 px-3.5 rounded-2xl font-semibold text-xs inline-flex items-center gap-1.5 border transition disabled:opacity-40 ${
                 rtc.screenSharing
                   ? "bg-emerald-600 border-emerald-400 text-white"
-                  : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-100"
+                  : "bg-[#102c2e] hover:bg-[#153a3d] border-[#1e4d52] text-teal-50"
               }`}
             >
               {rtc.screenSharing ? (
@@ -1712,6 +2214,42 @@ function KelasOnlineLocalWorkspaceInner() {
               </span>
             </button>
 
+            {/* Rekam Otomatis Halaman Kelas Online Local Saja (Video+Audio 1920x1080 & Audio Only) */}
+            {activeRoom.canModerate && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (recorder.isRecording) {
+                    void recorder.stopRecording();
+                  } else {
+                    void recorder.startRecording();
+                  }
+                }}
+                title={
+                  recorder.isRecording
+                    ? "Hentikan & Simpan Video+Audio + Audio Only ke Perangkat"
+                    : "Rekam Otomatis Kelas Online Local Saja (Audio & Visual Kelas 1920x1080)"
+                }
+                className={`h-11 px-3.5 rounded-2xl font-semibold text-xs inline-flex items-center gap-1.5 border transition ${
+                  recorder.isRecording
+                    ? "bg-rose-600 hover:bg-rose-500 border-rose-400 text-white animate-pulse"
+                    : "bg-[#102c2e] hover:bg-[#153a3d] border-[#1e4d52] text-teal-50"
+                }`}
+              >
+                {recorder.isRecording ? (
+                  <>
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    <span className="tabular-nums">{formatElapsedTimer(recorder.elapsedSeconds)}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0" />
+                    <span className="hidden lg:inline">Rekam Kelas</span>
+                  </>
+                )}
+              </button>
+            )}
+
             {/* Raise Hand */}
             <button
               type="button"
@@ -1720,7 +2258,7 @@ function KelasOnlineLocalWorkspaceInner() {
               className={`h-11 px-3.5 rounded-2xl font-semibold text-xs inline-flex items-center gap-1.5 border transition ${
                 rtc.handRaised
                   ? "bg-amber-500 border-amber-300 text-slate-950"
-                  : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-100"
+                  : "bg-[#102c2e] hover:bg-[#153a3d] border-[#1e4d52] text-teal-50"
               }`}
             >
               <Hand className="w-4 h-4" />
@@ -1740,14 +2278,14 @@ function KelasOnlineLocalWorkspaceInner() {
                   setDevicesOpen(false);
                 }}
                 title="Kirim Reaksi"
-                className="h-11 px-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 font-semibold text-xs inline-flex items-center gap-1.5"
+                className="h-11 px-3.5 rounded-2xl bg-[#102c2e] hover:bg-[#153a3d] border border-[#1e4d52] text-teal-50 font-semibold text-xs inline-flex items-center gap-1.5"
               >
                 <Smile className="w-4 h-4" />
                 <span className="hidden lg:inline">Reaksi</span>
               </button>
 
               {reactionsOpen && (
-                <div className="absolute bottom-13 left-1/2 -translate-x-1/2 rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl p-2 flex items-center gap-1">
+                <div className="fixed bottom-24 sm:bottom-20 left-1/2 -translate-x-1/2 z-[60] max-w-[calc(100vw-1.5rem)] overflow-x-auto rounded-2xl bg-[#0c2325] border border-[#1e4d52] shadow-2xl p-2 flex items-center gap-1">
                   {MEETING_REACTIONS.map((item) => (
                     <button
                       key={item.key}
@@ -1757,7 +2295,7 @@ function KelasOnlineLocalWorkspaceInner() {
                         setReactionsOpen(false);
                       }}
                       title={item.label}
-                      className="w-10 h-10 rounded-xl hover:bg-slate-800 text-xl flex items-center justify-center transition hover:scale-110"
+                      className="w-10 h-10 shrink-0 rounded-xl hover:bg-[#153a3d] text-xl flex items-center justify-center transition hover:scale-110"
                     >
                       {item.emoji}
                     </button>
@@ -1778,21 +2316,21 @@ function KelasOnlineLocalWorkspaceInner() {
                     setDevicesOpen(false);
                   }}
                   title="Kontrol Host & Moderator"
-                  className="h-11 px-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-blue-500/40 text-blue-300 font-semibold text-xs inline-flex items-center gap-1.5"
+                  className="h-11 px-3.5 rounded-2xl bg-[#102c2e] hover:bg-[#153a3d] border border-teal-500/45 text-teal-300 font-semibold text-xs inline-flex items-center gap-1.5"
                 >
                   <ShieldCheck className="w-4 h-4" />
                   <span className="hidden xl:inline">Kontrol Host</span>
                 </button>
 
                 {hostMenuOpen && (
-                  <div className="absolute bottom-13 right-0 w-64 rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl p-2 space-y-1 text-xs">
+                  <div className="fixed bottom-24 sm:bottom-20 right-3 sm:right-6 z-[60] w-[min(17rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-160px)] overflow-y-auto rounded-2xl bg-[#0c2325] border border-[#1e4d52] shadow-2xl p-2 space-y-1 text-xs">
                     <button
                       type="button"
                       onClick={() => {
                         void rtc.muteAll();
                         setHostMenuOpen(false);
                       }}
-                      className="w-full px-3 py-2 rounded-xl hover:bg-slate-800 flex items-center gap-2 text-left"
+                      className="w-full px-3 py-2 rounded-xl hover:bg-[#153a3d] flex items-center gap-2 text-left"
                     >
                       <VolumeX className="w-4 h-4 text-amber-400" />
                       <span>Bisukan Semua Peserta</span>
@@ -1803,7 +2341,7 @@ function KelasOnlineLocalWorkspaceInner() {
                         void rtc.updateRoomSetting({ isLocked: !activeRoom.isLocked });
                         setHostMenuOpen(false);
                       }}
-                      className="w-full px-3 py-2 rounded-xl hover:bg-slate-800 flex items-center gap-2 text-left"
+                      className="w-full px-3 py-2 rounded-xl hover:bg-[#153a3d] flex items-center gap-2 text-left"
                     >
                       {activeRoom.isLocked ? (
                         <Unlock className="w-4 h-4 text-emerald-400" />
@@ -1820,9 +2358,9 @@ function KelasOnlineLocalWorkspaceInner() {
                         });
                         setHostMenuOpen(false);
                       }}
-                      className="w-full px-3 py-2 rounded-xl hover:bg-slate-800 flex items-center gap-2 text-left"
+                      className="w-full px-3 py-2 rounded-xl hover:bg-[#153a3d] flex items-center gap-2 text-left"
                     >
-                      <ShieldCheck className="w-4 h-4 text-sky-400" />
+                      <ShieldCheck className="w-4 h-4 text-teal-400" />
                       <span>
                         Waiting Room: {activeRoom.waitingRoomEnabled ? "Aktif" : "Nonaktif"}
                       </span>
@@ -1835,9 +2373,9 @@ function KelasOnlineLocalWorkspaceInner() {
                         });
                         setHostMenuOpen(false);
                       }}
-                      className="w-full px-3 py-2 rounded-xl hover:bg-slate-800 flex items-center gap-2 text-left"
+                      className="w-full px-3 py-2 rounded-xl hover:bg-[#153a3d] flex items-center gap-2 text-left"
                     >
-                      <MonitorUp className="w-4 h-4 text-blue-400" />
+                      <MonitorUp className="w-4 h-4 text-teal-400" />
                       <span>
                         Share Peserta:{" "}
                         {activeRoom.allowParticipantScreenShare ? "Diizinkan" : "Dibatasi"}
@@ -1851,9 +2389,9 @@ function KelasOnlineLocalWorkspaceInner() {
                         });
                         setHostMenuOpen(false);
                       }}
-                      className="w-full px-3 py-2 rounded-xl hover:bg-slate-800 flex items-center gap-2 text-left"
+                      className="w-full px-3 py-2 rounded-xl hover:bg-[#153a3d] flex items-center gap-2 text-left"
                     >
-                      <MessageSquare className="w-4 h-4 text-violet-400" />
+                      <MessageSquare className="w-4 h-4 text-emerald-400" />
                       <span>
                         Chat Peserta: {activeRoom.allowParticipantChat ? "Aktif" : "Nonaktif"}
                       </span>
@@ -1893,8 +2431,8 @@ function KelasOnlineLocalWorkspaceInner() {
               onClick={() => handleOpenLiveTab("participants")}
               className={`p-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 ${
                 sidebarOpen && sidebarTab === "participants"
-                  ? "bg-blue-600 border-blue-500 text-white"
-                  : "bg-slate-900 border-slate-700 text-slate-300"
+                  ? "bg-teal-600 border-teal-400 text-white"
+                  : "bg-[#0e2628] border-[#1d4b4f] text-teal-100"
               }`}
               title="Peserta"
             >
@@ -1905,8 +2443,8 @@ function KelasOnlineLocalWorkspaceInner() {
               onClick={() => handleOpenLiveTab("chat")}
               className={`p-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 relative ${
                 sidebarOpen && sidebarTab === "chat"
-                  ? "bg-blue-600 border-blue-500 text-white"
-                  : "bg-slate-900 border-slate-700 text-slate-300"
+                  ? "bg-teal-600 border-teal-400 text-white"
+                  : "bg-[#0e2628] border-[#1d4b4f] text-teal-100"
               }`}
               title="Chat Box"
             >
@@ -1920,8 +2458,8 @@ function KelasOnlineLocalWorkspaceInner() {
               onClick={() => handleOpenLiveTab("attendance")}
               className={`p-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 ${
                 sidebarOpen && sidebarTab === "attendance"
-                  ? "bg-blue-600 border-blue-500 text-white"
-                  : "bg-slate-900 border-slate-700 text-slate-300"
+                  ? "bg-teal-600 border-teal-400 text-white"
+                  : "bg-[#0e2628] border-[#1d4b4f] text-teal-100"
               }`}
               title="Absensi & Log Keluar-Masuk"
             >
@@ -1943,7 +2481,7 @@ function KelasOnlineLocalWorkspaceInner() {
             onClick={() => {
               stopPrejoinMedia();
               setMode("hub");
-              router.replace("/meetings/local");
+              router.replace("/kelas-online-local");
             }}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-blue-600 transition"
           >
@@ -1953,14 +2491,13 @@ function KelasOnlineLocalWorkspaceInner() {
 
           {prejoinRoom && (
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setAttendanceModalRoom(prejoinRoom)}
+              <Link
+                href={`/kelas-online-local/${encodeURIComponent(prejoinRoom.roomCode)}/attendance`}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700"
               >
                 <ClipboardCheck className="w-3.5 h-3.5 text-blue-600" />
-                <span>Data Absensi & Log</span>
-              </button>
+                <span>Data Absensi Otomatis</span>
+              </Link>
               <button
                 type="button"
                 onClick={async () => {
@@ -2003,7 +2540,7 @@ function KelasOnlineLocalWorkspaceInner() {
               type="button"
               onClick={() => {
                 setMode("hub");
-                router.replace("/meetings/local");
+                router.replace("/kelas-online-local");
               }}
               className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold"
             >
@@ -2028,18 +2565,18 @@ function KelasOnlineLocalWorkspaceInner() {
                 </span>
               </div>
 
-              <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 flex items-center justify-center">
+              <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-[#071314] border border-[#193c3e] flex items-center justify-center">
                 <video
                   ref={previewVideoRef}
                   autoPlay
                   playsInline
                   muted
-                  className={`w-full h-full object-cover -scale-x-100 transition-opacity ${
+                  className={`w-full h-full object-contain bg-[#061011] -scale-x-100 transition-opacity ${
                     previewCamOn ? "opacity-100" : "opacity-0 pointer-events-none"
                   }`}
                 />
                 {!previewCamOn && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-400">
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-teal-200/70">
                     <div
                       className={`w-16 h-16 rounded-full bg-gradient-to-br ${getAvatarGradient(
                         currentUser?.id || "local"
@@ -2047,42 +2584,62 @@ function KelasOnlineLocalWorkspaceInner() {
                     >
                       {getInitials(prejoinDisplayName || currentUser?.fullName || "U")}
                     </div>
-                    <p className="text-xs text-slate-300 font-medium">Kamera dimatikan</p>
+                    <p className="text-xs text-teal-100/75 font-medium">Kamera dimatikan</p>
                   </div>
                 )}
 
                 <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2">
                   <button
                     type="button"
+                    disabled={previewMicLoading}
                     onClick={() => void togglePrejoinMic()}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 backdrop-blur-md border transition ${
-                      previewMicOn
-                        ? "bg-slate-900/85 border-slate-600 text-white"
-                        : "bg-rose-600 border-rose-400 text-white"
+                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 backdrop-blur-md border transition disabled:opacity-75 ${
+                      previewMicLoading
+                        ? "bg-amber-600/90 border-amber-400 text-white"
+                        : previewMicOn
+                          ? "bg-[#0e282a]/90 border-teal-500/50 text-white"
+                          : "bg-rose-600 border-rose-400 text-white"
                     }`}
                   >
-                    {previewMicOn ? (
+                    {previewMicLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : previewMicOn ? (
                       <Mic className="w-3.5 h-3.5" />
                     ) : (
                       <MicOff className="w-3.5 h-3.5" />
                     )}
-                    <span>{previewMicOn ? "Mic Aktif" : "Mic Mati"}</span>
+                    <span>
+                      {previewMicLoading ? "Memuat..." : previewMicOn ? "Mic Aktif" : "Mic Mati"}
+                    </span>
                   </button>
                   <button
                     type="button"
+                    disabled={previewCamLoading || previewBgLoading}
                     onClick={() => void togglePrejoinCamera()}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 backdrop-blur-md border transition ${
-                      previewCamOn
-                        ? "bg-slate-900/85 border-slate-600 text-white"
-                        : "bg-rose-600 border-rose-400 text-white"
+                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 backdrop-blur-md border transition disabled:opacity-75 ${
+                      previewCamLoading || previewBgLoading
+                        ? "bg-amber-600/90 border-amber-400 text-white"
+                        : previewCamOn
+                          ? "bg-[#0e282a]/90 border-teal-500/50 text-white"
+                          : "bg-rose-600 border-rose-400 text-white"
                     }`}
                   >
-                    {previewCamOn ? (
+                    {previewCamLoading || previewBgLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : previewCamOn ? (
                       <Camera className="w-3.5 h-3.5" />
                     ) : (
                       <CameraOff className="w-3.5 h-3.5" />
                     )}
-                    <span>{previewCamOn ? "Cam Aktif" : "Cam Mati"}</span>
+                    <span>
+                      {previewCamLoading
+                        ? "Memuat Cam..."
+                        : previewBgLoading
+                          ? "Memuat BG..."
+                          : previewCamOn
+                            ? "Cam Aktif"
+                            : "Cam Mati"}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -2160,6 +2717,7 @@ function KelasOnlineLocalWorkspaceInner() {
               <div className="pt-3 border-t border-slate-100">
                 <VirtualBackgroundPicker
                   selection={previewBg}
+                  loading={previewBgLoading}
                   onChange={(next) => void handleChangePrejoinBackground(next)}
                 />
               </div>
@@ -2218,13 +2776,13 @@ function KelasOnlineLocalWorkspaceInner() {
                     Sesi kelas ini sudah ditutup. Anda dapat meninjau data absensi dan durasi
                     kehadiran.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => setAttendanceModalRoom(prejoinRoom)}
-                    className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                  <Link
+                    href={`/kelas-online-local/${encodeURIComponent(prejoinRoom.roomCode)}/attendance`}
+                    className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
                   >
-                    Lihat Data Absensi & Log Sesi
-                  </button>
+                    <ClipboardCheck className="w-3.5 h-3.5" />
+                    <span>Lihat Data Absensi & Log Sesi</span>
+                  </Link>
                 </div>
               ) : (
                 <div className="space-y-3.5">
@@ -2289,33 +2847,6 @@ function KelasOnlineLocalWorkspaceInner() {
             </div>
           </div>
         )}
-
-        {/* Attendance modal inside prejoin if requested */}
-        {attendanceModalRoom && (
-          <ModalPortal onClose={() => setAttendanceModalRoom(null)}>
-            <div
-              className="w-full max-w-3xl bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-4 max-h-[88dvh] overflow-y-auto"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    Data Absensi Otomatis • {attendanceModalRoom.roomName}
-                  </h3>
-                  <p className="text-xs text-slate-500 font-mono">{attendanceModalRoom.roomCode}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setAttendanceModalRoom(null)}
-                  className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <LocalAttendanceDrawer roomCode={attendanceModalRoom.roomCode} />
-            </div>
-          </ModalPortal>
-        )}
       </div>
     );
   }
@@ -2343,6 +2874,13 @@ function KelasOnlineLocalWorkspaceInner() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/kelas-online-local/attendance"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold shadow-xs transition"
+            >
+              <ClipboardCheck className="w-4 h-4 text-blue-600" />
+              <span>Data Absensi Otomatis</span>
+            </Link>
             {canCreate && (
               <button
                 type="button"
@@ -2373,8 +2911,21 @@ function KelasOnlineLocalWorkspaceInner() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!quickJoinCode.trim()) return;
-              void openPrejoinByCode(quickJoinCode);
+              const clean = extractRoomCodeFromInput(quickJoinCode);
+              if (!clean) {
+                notify({
+                  type: "warning",
+                  title: "Kode Tidak Valid",
+                  message: "Masukkan kode Kelas Online Local (contoh: LCL-XXXX-XXXX).",
+                  category: "Kelas Online Local",
+                });
+                return;
+              }
+              const targetUrl = buildLocalPrejoinTabUrl(clean);
+              const opened = window.open(targetUrl, "_blank", "noopener,noreferrer");
+              if (!opened) {
+                router.push(targetUrl);
+              }
             }}
             className="lg:col-span-7 flex flex-col sm:flex-row gap-2.5"
           >
@@ -2550,33 +3101,32 @@ function KelasOnlineLocalWorkspaceInner() {
 
               <div className="flex items-center gap-2 pt-1">
                 {r.roomStatus !== "ended" ? (
-                  <button
-                    type="button"
-                    onClick={() => void openPrejoinByCode(r.roomCode)}
+                  <a
+                    href={buildLocalPrejoinTabUrl(r.roomCode)}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition"
                   >
                     <Video className="w-3.5 h-3.5" />
                     <span>{r.roomStatus === "active" ? "Gabung" : "Masuk"}</span>
-                  </button>
+                  </a>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => setAttendanceModalRoom(r)}
+                  <Link
+                    href={`/kelas-online-local/${encodeURIComponent(r.roomCode)}/attendance`}
                     className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold transition"
                   >
                     <ClipboardCheck className="w-3.5 h-3.5 text-blue-600" />
                     <span>Lihat Absensi & Log</span>
-                  </button>
+                  </Link>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => setAttendanceModalRoom(r)}
-                  title="Data Absensi & Log Keluar-Masuk"
+                <Link
+                  href={`/kelas-online-local/${encodeURIComponent(r.roomCode)}/attendance`}
+                  title="Data Absensi Otomatis & Log Keluar-Masuk"
                   className="w-9 h-9 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 flex items-center justify-center shrink-0"
                 >
                   <ClipboardCheck className="w-4 h-4 text-blue-600" />
-                </button>
+                </Link>
 
                 <button
                   type="button"
@@ -2718,65 +3268,109 @@ function KelasOnlineLocalWorkspaceInner() {
               {/* Multi-select Invited Users */}
               {formVisibility === "private" && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-slate-800">
-                      Pilih Peserta Tertentu yang Diundang ({formAllowedUserIds.length} dipilih)
-                    </span>
-                    {formAllowedUserIds.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setFormAllowedUserIds([])}
-                        className="text-[11px] font-semibold text-rose-600 hover:underline"
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-slate-800">
+                        Pilih Peserta ({formAllowedUserIds.length} dipilih)
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {filteredInvitable.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormAllowedUserIds((prev) =>
+                                Array.from(new Set([...prev, ...filteredInvitable.map((u) => u.id)]))
+                              )
+                            }
+                            className="text-[11px] font-semibold text-blue-700 hover:underline"
+                          >
+                            Pilih Semua Tampil ({filteredInvitable.length})
+                          </button>
+                        )}
+                        {formAllowedUserIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setFormAllowedUserIds([])}
+                            className="text-[11px] font-semibold text-rose-600 hover:underline"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <select
+                        value={formInviteDept}
+                        onChange={(e) => setFormInviteDept(e.target.value)}
+                        aria-label="Filter Department Peserta"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700"
                       >
-                        Reset
-                      </button>
-                    )}
-                  </div>
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={formInviteSearch}
-                      onChange={(e) => setFormInviteSearch(e.target.value)}
-                      placeholder="Cari nama, email, atau peran peserta..."
-                      className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
-                    />
-                  </div>
-                  <div className="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {filteredInvitable.map((u) => {
-                      const checked = formAllowedUserIds.includes(u.id);
-                      return (
-                        <button
-                          key={u.id}
-                          type="button"
-                          onClick={() =>
-                            setFormAllowedUserIds((prev) =>
-                              prev.includes(u.id) ? prev.filter((x) => x !== u.id) : [...prev, u.id]
-                            )
-                          }
-                          className={`p-2 rounded-lg border text-left flex items-center gap-2 transition ${
-                            checked
-                              ? "border-blue-500 bg-blue-50 text-blue-900"
-                              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                          }`}
-                        >
-                          <span
-                            className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
-                              checked ? "bg-blue-600 border-blue-600 text-white" : "border-slate-300"
+                        <option value="ALL">Semua Department</option>
+                        {invitableDepartments.map((dept) => (
+                          <option key={dept} value={dept}>
+                            Dept: {dept}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={formInviteLevel}
+                        onChange={(e) => setFormInviteLevel(e.target.value)}
+                        aria-label="Filter Job Level Peserta"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700"
+                      >
+                        <option value="ALL">Semua Job Level</option>
+                        {invitableJobLevels.map((lvl) => (
+                          <option key={lvl} value={lvl}>
+                            Level: {lvl}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={formInviteSearch}
+                        onChange={(e) => setFormInviteSearch(e.target.value)}
+                        placeholder="Cari nama, email, department, job level..."
+                        className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                      />
+                    </div>
+                    <div className="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {filteredInvitable.map((u) => {
+                        const checked = formAllowedUserIds.includes(u.id);
+                        return (
+                          <button
+                            key={u.id}
+                            type="button"
+                            onClick={() =>
+                              setFormAllowedUserIds((prev) =>
+                                prev.includes(u.id) ? prev.filter((x) => x !== u.id) : [...prev, u.id]
+                              )
+                            }
+                            className={`p-2 rounded-lg border text-left flex items-center gap-2 transition ${
+                              checked
+                                ? "border-blue-500 bg-blue-50 text-blue-900"
+                                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                             }`}
                           >
-                            {checked && <Check className="w-3 h-3" />}
-                          </span>
-                          <div className="min-w-0">
-                            <p className="font-semibold truncate">{u.fullName}</p>
-                            <p className="text-[10px] text-slate-500 truncate">
-                              {u.email} • {u.role}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
+                            <span
+                              className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
+                                checked ? "bg-blue-600 border-blue-600 text-white" : "border-slate-300"
+                              }`}
+                            >
+                              {checked && <Check className="w-3 h-3" />}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="font-semibold truncate">{u.fullName}</p>
+                              <p className="text-[10px] text-slate-500 truncate">
+                                {u.email} • {u.department || u.role}
+                                {u.jobLevelName ? ` • ${u.jobLevelName}` : ""}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                 </div>
               )}
 
@@ -2868,38 +3462,11 @@ function KelasOnlineLocalWorkspaceInner() {
           </form>
         </ModalPortal>
       )}
-
-      {/* Modal: Data Absensi Otomatis & Log Keluar-Masuk */}
-      {attendanceModalRoom && (
-        <ModalPortal onClose={() => setAttendanceModalRoom(null)}>
-          <div
-            className="w-full max-w-3xl bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-4 max-h-[88dvh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  Data Absensi Otomatis • {attendanceModalRoom.roomName}
-                </h3>
-                <p className="text-xs text-slate-500 font-mono">{attendanceModalRoom.roomCode}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setAttendanceModalRoom(null)}
-                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <LocalAttendanceDrawer roomCode={attendanceModalRoom.roomCode} />
-          </div>
-        </ModalPortal>
-      )}
     </div>
   );
 }
 
-export default function KelasOnlineLocalPage() {
+export function KelasOnlineLocalWorkspace(props: KelasOnlineLocalWorkspaceProps) {
   return (
     <Suspense
       fallback={
@@ -2909,7 +3476,7 @@ export default function KelasOnlineLocalPage() {
         </div>
       }
     >
-      <KelasOnlineLocalWorkspaceInner />
+      <KelasOnlineLocalWorkspaceInner {...props} />
     </Suspense>
   );
 }

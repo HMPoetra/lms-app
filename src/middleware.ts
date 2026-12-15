@@ -22,6 +22,7 @@ const PROTECTED_WORKSPACE_PREFIXES = [
   "/quiz",
   "/schedule",
   "/meetings",
+  "/kelas-online-local",
   "/library",
   "/users-data",
   "/settings",
@@ -29,6 +30,32 @@ const PROTECTED_WORKSPACE_PREFIXES = [
   "/profile",
   "/print",
 ];
+
+const MALICIOUS_URL_INJECTION_RE =
+  /(?:<script|javascript\s*:|vbscript\s*:|data\s*:\s*text\/html|on(?:error|load|click|mouseover)\s*=|document\.cookie|eval\s*\(|__proto__|constructor\s*\.\s*prototype|%00|\u0000)/i;
+
+function hasMaliciousRequestSignature(request: NextRequest): boolean {
+  if (request.headers.get("x-middleware-subrequest")) {
+    return true;
+  }
+  const { pathname, search } = request.nextUrl;
+  let decodedPath = pathname;
+  let decodedSearch = search;
+  try {
+    decodedPath = decodeURIComponent(pathname);
+  } catch {
+    return true;
+  }
+  try {
+    decodedSearch = decodeURIComponent(search);
+  } catch {
+    return true;
+  }
+  return (
+    MALICIOUS_URL_INJECTION_RE.test(decodedPath) ||
+    MALICIOUS_URL_INJECTION_RE.test(decodedSearch)
+  );
+}
 
 type Bucket = { count: number; resetAt: number };
 const g = globalThis as typeof globalThis & { __mwRate?: Map<string, Bucket> };
@@ -107,27 +134,27 @@ async function verifySessionEdge(
   if (!encodedBody || !providedSig || providedSig.length < 32) return null;
 
   const secret = getEdgeSigningSecret();
+  // Fail closed: never accept an unsigned/unguarded session payload.
+  if (!secret) return null;
 
   try {
-    if (secret) {
-      const keyData = new TextEncoder().encode(secret);
-      const cryptoKey = await crypto.subtle.importKey(
-        "raw",
-        keyData,
-        { name: "HMAC", hash: "SHA-256" },
-        false,
-        ["verify"]
-      );
-      const sigBytes = new Uint8Array(base64UrlToUint8Array(providedSig));
-      const bodyBytes = new TextEncoder().encode(encodedBody);
-      const valid = await crypto.subtle.verify(
-        "HMAC",
-        cryptoKey,
-        sigBytes,
-        bodyBytes
-      );
-      if (!valid) return null;
-    }
+    const keyData = new TextEncoder().encode(secret);
+    const cryptoKey = await crypto.subtle.importKey(
+      "raw",
+      keyData,
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"]
+    );
+    const sigBytes = new Uint8Array(base64UrlToUint8Array(providedSig));
+    const bodyBytes = new TextEncoder().encode(encodedBody);
+    const valid = await crypto.subtle.verify(
+      "HMAC",
+      cryptoKey,
+      sigBytes,
+      bodyBytes
+    );
+    if (!valid) return null;
 
     const jsonStr = new TextDecoder().decode(base64UrlToUint8Array(encodedBody));
     const parsed = JSON.parse(jsonStr) as {
@@ -168,6 +195,13 @@ function resolveSafeRequestOrigin(request: NextRequest): string {
 }
 
 export async function middleware(request: NextRequest) {
+  if (hasMaliciousRequestSignature(request)) {
+    return NextResponse.json(
+      { ok: false, error: "Permintaan ditolak oleh pelindung injeksi aplikasi." },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const { pathname } = request.nextUrl;
 
   const ip = getIp(request);
@@ -205,11 +239,14 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith("/api/lms/") ||
     pathname.startsWith("/api/meetings") ||
     pathname.startsWith("/api/quiz/public") ||
-    pathname.startsWith("/api/quiz/live")
+    pathname.startsWith("/api/quiz/live") ||
+    pathname.startsWith("/api/materials") ||
+    pathname.startsWith("/api/library") ||
+    pathname.startsWith("/api/module-history")
   ) {
     if (!session) {
       return NextResponse.json(
-        { ok: false, error: "Sesi autentikasi wajib untuk mengakses API LMS." },
+        { ok: false, error: "Sesi autentikasi wajib untuk mengakses API ini." },
         { status: 401 }
       );
     }
@@ -251,7 +288,11 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL(defaultTarget, originBase));
   }
 
-  return NextResponse.next();
+  const res = NextResponse.next();
+  res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  res.headers.set("X-Frame-Options", "SAMEORIGIN");
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  return res;
 }
 
 export const config = {

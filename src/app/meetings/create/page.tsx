@@ -242,14 +242,16 @@ export default function CreateVirtualMeetingPage() {
           </div>
 
           <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
-            <Link
-              href={`/meetings/${encodeURIComponent(createdRoom.roomCode)}`}
+            <a
+              href={`/meetings/${encodeURIComponent(createdRoom.roomCode)}?tab=meeting`}
+              target="_blank"
+              rel="noopener noreferrer"
               className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition"
             >
               <Video className="w-4 h-4" />
               <span>Masuk Pre-Join Lobby</span>
               <ArrowRight className="w-4 h-4" />
-            </Link>
+            </a>
             <Link
               href="/meetings"
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-semibold transition"

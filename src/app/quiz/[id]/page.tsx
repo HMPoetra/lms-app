@@ -1033,7 +1033,7 @@ export default function QuizDetailPage() {
     "Pengukuran redaman dimulai dari port splitter ODP menggunakan OPM (-17.5 dBm), dilanjutkan pengecekan makro-bending kabel dropcore dengan VFL serta pembersihan ferule fast connector menggunakan one-click cleaner hingga redaman <= -22 dBm."
   );
   const [essayScoreInput, setEssayScoreInput] = useState<number>(
-    activeEnrollment?.quizScores["Esay"] || 85
+    activeEnrollment?.quizScores?.["Esay"] || 85
   );
   const [essayBanner, setEssayBanner] = useState<string | null>(null);
   const [lastEssaySubmission, setLastEssaySubmission] =
@@ -1138,10 +1138,10 @@ export default function QuizDetailPage() {
 
   const [taskUrl, setTaskUrl] = useState(
     activeEnrollment?.taskSubmissionUrl ||
-    "https://lms-ops.id/submissions/praktik-lapangan-opm-fab.pdf"
+    "https://lms.id/submissions/praktik-lapangan-opm-fab.pdf"
   );
   const [taskScoreInput, setTaskScoreInput] = useState<number>(
-    activeEnrollment?.quizScores["Tugas"] || 88
+    activeEnrollment?.quizScores?.["Tugas"] || 88
   );
   const [taskFeedbackInput, setTaskFeedbackInput] = useState(
     activeEnrollment?.trainerFeedback ||
@@ -1248,9 +1248,9 @@ export default function QuizDetailPage() {
 
     if (firstEnrObj) {
       if (firstEnrObj.essayAnswerText) setEssayAnswer(firstEnrObj.essayAnswerText);
-      setEssayScoreInput(firstEnrObj.quizScores["Esay"] ?? 85);
+      setEssayScoreInput(firstEnrObj.quizScores?.["Esay"] ?? 85);
       if (firstEnrObj.taskSubmissionUrl) setTaskUrl(firstEnrObj.taskSubmissionUrl);
-      setTaskScoreInput(firstEnrObj.quizScores["Tugas"] ?? 88);
+      setTaskScoreInput(firstEnrObj.quizScores?.["Tugas"] ?? 88);
       if (firstEnrObj.trainerFeedback) setTaskFeedbackInput(firstEnrObj.trainerFeedback);
     }
   }, [selectedModuleId]);
@@ -1296,7 +1296,7 @@ export default function QuizDetailPage() {
     );
     if (target) {
       if (target.essayAnswerText) setEssayAnswer(target.essayAnswerText);
-      setEssayScoreInput(target.quizScores["Esay"] ?? 85);
+      setEssayScoreInput(target.quizScores?.["Esay"] ?? 85);
       setEssayBanner(null);
     }
   }, [essayRespondent.mode, essayRespondent.enrollmentId]);
@@ -1311,7 +1311,7 @@ export default function QuizDetailPage() {
     );
     if (target) {
       if (target.taskSubmissionUrl) setTaskUrl(target.taskSubmissionUrl);
-      setTaskScoreInput(target.quizScores["Tugas"] ?? 88);
+      setTaskScoreInput(target.quizScores?.["Tugas"] ?? 88);
       if (target.trainerFeedback) setTaskFeedbackInput(target.trainerFeedback);
       setTaskBanner(null);
     }
@@ -1369,7 +1369,8 @@ export default function QuizDetailPage() {
     );
   }
 
-  const meta = QUIZ_CATEGORY_META[activeQuizPackage.category];
+  const meta =
+    QUIZ_CATEGORY_META[activeQuizPackage.category] || QUIZ_CATEGORY_META["Pilihan Ganda"];
 
   const detailSoalHref = activeQuizPackage
     ? `/quiz/${encodeURIComponent(activeQuizPackage.id)}/detail-soal?moduleId=${selectedModuleId}`
@@ -3334,7 +3335,7 @@ export default function QuizDetailPage() {
           onClick={(e) => {
             if (e.target === e.currentTarget) setEditingModulesPkg(null);
           }}
-         zIndex={55} role="dialog" aria-modal="true">
+          zIndex={55} role="dialog" aria-modal="true">
           <form
             onSubmit={handleSaveEditedModules}
             className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 text-xs"

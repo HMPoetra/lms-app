@@ -85,6 +85,7 @@ export interface UserAccount {
 export type MaterialContentType =
   | "PDF"
   | "Video"
+  | "Audio"
   | "Slide"
   | "Text"
   | "Praktik"
@@ -116,6 +117,19 @@ export interface ModuleMaterial {
   requiredCheckpointOrder?: number;
   requiredCheckpointTitle?: string;
   passingGrade?: number;
+  scheduleDate?: string;
+  scheduleStartTime?: string;
+  scheduleEndTime?: string;
+  scheduleId?: number;
+}
+
+export interface ParticipantInvitationRule {
+  mode: "all" | "targeted";
+  departments: string[];
+  jobLevelIds: number[];
+  userIds: string[];
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface ModuleItem {
@@ -141,6 +155,7 @@ export interface ModuleItem {
   createdAt: string;
   lockTaskUntilMaterialsCompleted?: boolean;
   transcriptCategoryLabels?: Partial<Record<QuizCategory, string>>;
+  invitedAudience?: ParticipantInvitationRule;
 }
 
 export type GradingWeightsMap = Record<QuizCategory, number>;
@@ -470,6 +485,36 @@ export interface TieredSessionTrainerProvisions {
   trainerNotes?: string;
 }
 
+export interface TieredSessionSyllabusComponent {
+  id: string;
+  kind: "material" | "meeting" | "quiz" | "exam";
+  title: string;
+  contentType: MaterialContentType;
+  contentUrl?: string;
+  description?: string;
+  contentBody?: string;
+  sequenceOrder: number;
+  estimatedMinutes: number;
+  isMandatory?: boolean;
+  moduleId?: number;
+  materialId?: number;
+  quizId?: string;
+  passingGrade?: number;
+  examGatingMode?: "all" | "checkpoint" | "none";
+  requiredCheckpointOrder?: number;
+  requiredCheckpointTitle?: string;
+  quizLockType?: "none" | "material" | "virtual_session" | "manual";
+  quizIsManuallyUnlocked?: boolean;
+  requiredMaterialTitle?: string;
+  zoomMeetingTitle?: string;
+  scheduleDate?: string;
+  scheduleEndDate?: string;
+  scheduleStartTime?: string;
+  scheduleEndTime?: string;
+  scheduleMethod?: TrainingMethod;
+  scheduleId?: number;
+}
+
 export interface TieredProgramSession {
   id: string;
   sessionNumber: number;
@@ -482,6 +527,8 @@ export interface TieredProgramSession {
   quizPackageIds: string[];
   caseStudies: TieredSessionCaseStudy[];
   provisions: TieredSessionTrainerProvisions;
+  syllabusComponents?: TieredSessionSyllabusComponent[];
+  invitedAudience?: ParticipantInvitationRule;
 }
 
 export interface TieredSchoolProgram {
@@ -498,6 +545,8 @@ export interface TieredSchoolProgram {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+  invitedAudience?: ParticipantInvitationRule;
+  linkedModuleId?: number;
 }
 
 export interface LMSStoreSnapshot {

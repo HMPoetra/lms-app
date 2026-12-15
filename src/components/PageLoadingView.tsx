@@ -1,7 +1,12 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Layers, Loader2 } from "lucide-react";
+import {
+  getNavSyncSnapshot,
+  registerActivePageLoader,
+  subscribeNavSync,
+} from "@/lib/nav-progress-sync";
 
 export type LoadingSkeletonVariant = "workspace" | "module" | "quiz" | "print";
 
@@ -68,6 +73,27 @@ export function PageLoadingView({
   variant?: LoadingSkeletonVariant;
   fullScreen?: boolean;
 }) {
+  const [syncedProgress, setSyncedProgress] = useState<number>(() => {
+    const snap = getNavSyncSnapshot();
+    return snap.progress > 0 ? snap.progress : 16;
+  });
+
+  useEffect(() => {
+    const unregister = registerActivePageLoader();
+    setSyncedProgress(Math.max(12, getNavSyncSnapshot().progress));
+    const unsubscribe = subscribeNavSync((snap) => {
+      if (snap.active || snap.progress > 0) {
+        setSyncedProgress(Math.max(12, snap.progress));
+      }
+    });
+    return () => {
+      unsubscribe();
+      unregister();
+    };
+  }, []);
+
+  const displayPercent = Math.min(100, Math.max(12, Math.round(syncedProgress)));
+
   return (
     <div
       className={`${fullScreen ? "min-h-screen" : "min-h-[60vh]"} bg-slate-50 px-4 py-8 sm:px-6 lg:px-8`}
@@ -91,8 +117,17 @@ export function PageLoadingView({
               <p className="text-xs text-slate-500">{subtitle}</p>
             </div>
           </div>
-          <div className="w-full sm:w-52 h-1.5 rounded-full bg-slate-100 overflow-hidden">
-            <div className="h-full w-1/2 rounded-full bg-blue-600 animate-[lmsIndeterminateBar_1.2s_ease-in-out_infinite]" />
+          <div className="w-full sm:w-56 space-y-1.5 shrink-0">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 tabular-nums">
+              <span>Sinkronisasi halaman</span>
+              <span className="text-blue-600">{displayPercent}%</span>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-blue-600 transition-[width] duration-200 ease-out"
+                style={{ width: `${displayPercent}%` }}
+              />
+            </div>
           </div>
         </div>
 

@@ -1,15 +1,18 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
   FileImage,
   FileSpreadsheet,
   FileText,
+  Mic,
   Presentation,
+  Square,
   UploadCloud,
   Video,
+  Volume2,
 } from "lucide-react";
 import type { ModuleMaterial } from "@/lib/lms-types";
 
@@ -18,8 +21,8 @@ export interface UploadedMaterialFileInfo {
   originalName: string;
   size: number;
   mimeType: string;
-  kind: "image" | "pdf" | "word" | "pptx";
-  inferredContentType: "PDF" | "Slide" | "Text" | "Praktik";
+  kind: "image" | "pdf" | "word" | "pptx" | "audio";
+  inferredContentType: "PDF" | "Slide" | "Text" | "Praktik" | "Audio";
 }
 
 export interface MaterialFileDropzoneProps {
@@ -34,7 +37,8 @@ export interface MaterialFileDropzoneProps {
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_DOC_BYTES = 20 * 1024 * 1024;
-const VIDEO_EXTS = new Set([".mp4", ".webm", ".mov", ".avi", ".mkv", ".m4v", ".wmv", ".flv"]);
+const VIDEO_EXTS = new Set([".mp4", ".mov", ".avi", ".mkv", ".m4v", ".wmv", ".flv"]);
+const AUDIO_EXTS = new Set([".mp3", ".wav", ".m4a", ".ogg", ".opus", ".aac", ".weba"]);
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif"]);
 const DOC_EXTS = new Set([".pdf", ".doc", ".docx", ".pptx"]);
 
@@ -46,13 +50,19 @@ function formatBytes(bytes: number): string {
 
 function inferContentType(
   ext: string,
+  mime: string,
   fallback?: ModuleMaterial["contentType"]
-): "PDF" | "Slide" | "Text" | "Praktik" {
+): "PDF" | "Slide" | "Text" | "Praktik" | "Audio" {
+  if (AUDIO_EXTS.has(ext) || (ext === ".webm" && mime.startsWith("audio/")) || mime.startsWith("audio/")) {
+    return "Audio";
+  }
   if (ext === ".pdf") return "PDF";
   if (ext === ".pptx") return "Slide";
   if (ext === ".doc" || ext === ".docx") return "Text";
   if (IMAGE_EXTS.has(ext)) return fallback === "Praktik" ? "Praktik" : "PDF";
-  return fallback === "Slide" || fallback === "Text" || fallback === "Praktik" ? fallback : "PDF";
+  return fallback === "Slide" || fallback === "Text" || fallback === "Praktik" || fallback === "Audio"
+    ? fallback
+    : "PDF";
 }
 
 export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
@@ -67,6 +77,27 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
   const [uploading, setUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastUploaded, setLastUploaded] = useState<UploadedMaterialFileInfo | null>(null);
+
+  // Voice Note (VN) direct microphone recorder state
+  const [vnRecording, setVnRecording] = useState(false);
+  const [vnSeconds, setVnSeconds] = useState(0);
+  const vnMediaRecRef = useRef<MediaRecorder | null>(null);
+  const vnStreamRef = useRef<MediaStream | null>(null);
+  const vnTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (vnTimerRef.current !== null) window.clearInterval(vnTimerRef.current);
+      if (vnMediaRecRef.current && vnMediaRecRef.current.state !== "inactive") {
+        try {
+          vnMediaRecRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      vnStreamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
 
   const isVideoMode = mode === "material" && contentType === "Video";
   const isMeetingMode = mode === "material" && (contentType === "Kelas Online" || contentType === "Virtual Meeting");
@@ -99,13 +130,18 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
     );
   }
 
-  const handleFile = async (file: File) => {
+  const handleFile = async (file: File, forcePurpose?: string) => {
     setErrorMsg(null);
     const dotIdx = file.name.lastIndexOf(".");
     const ext = dotIdx >= 0 ? file.name.slice(dotIdx).toLowerCase() : "";
     const mime = (file.type || "").toLowerCase();
 
-    if (VIDEO_EXTS.has(ext) || mime.startsWith("video/")) {
+    const isAudio =
+      AUDIO_EXTS.has(ext) ||
+      (ext === ".webm" && (mime.startsWith("audio/") || contentType === "Audio" || forcePurpose === "material_audio")) ||
+      mime.startsWith("audio/");
+
+    if (!isAudio && (VIDEO_EXTS.has(ext) || mime.startsWith("video/") || ext === ".webm")) {
       setErrorMsg(
         "File video tidak dapat di-drag & drop. Pilih tipe 'Video' lalu tempelkan URL video pada kolom tautan."
       );
@@ -114,9 +150,9 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
 
     const isImg = IMAGE_EXTS.has(ext) || mime.startsWith("image/");
     const isDoc = DOC_EXTS.has(ext);
-    if (!isImg && !isDoc) {
+    if (!isImg && !isDoc && !isAudio) {
       setErrorMsg(
-        "Format file tidak didukung. Gunakan PDF, Word (DOC / DOCX), PPTX, atau Gambar (JPG, PNG, WEBP, GIF)."
+        "Format file tidak didukung. Gunakan PDF, Word (DOC/DOCX), PPTX, Audio/VN (MP3, WAV, M4A, OGG, WEBA), atau Gambar (JPG, PNG, WEBP, GIF)."
       );
       return;
     }
@@ -130,7 +166,7 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
 
     if (!isImg && file.size > MAX_DOC_BYTES) {
       setErrorMsg(
-        `Ukuran dokumen (${formatBytes(file.size)}) melebihi batas maksimum 20 MB.`
+        `Ukuran berkas (${formatBytes(file.size)}) melebihi batas maksimum 20 MB.`
       );
       return;
     }
@@ -139,7 +175,7 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
     try {
       const formData = new FormData();
       formData.append("file", file);
-      formData.append("purpose", mode);
+      formData.append("purpose", forcePurpose || (isAudio ? "material_audio" : mode));
 
       const res = await fetch("/api/materials/upload", {
         method: "POST",
@@ -167,8 +203,18 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
         originalName: json.originalName || file.name,
         size: json.size || file.size,
         mimeType: json.mimeType || file.type,
-        kind: json.kind || (isImg ? "image" : ext === ".pptx" ? "pptx" : ext === ".pdf" ? "pdf" : "word"),
-        inferredContentType: inferContentType(ext, contentType),
+        kind:
+          json.kind ||
+          (isAudio
+            ? "audio"
+            : isImg
+              ? "image"
+              : ext === ".pptx"
+                ? "pptx"
+                : ext === ".pdf"
+                  ? "pdf"
+                  : "word"),
+        inferredContentType: inferContentType(ext, mime, contentType),
       };
       setLastUploaded(info);
       onUploaded(info);
@@ -176,6 +222,72 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
       setErrorMsg("Koneksi gagal saat mengunggah berkas.");
     } finally {
       setUploading(false);
+    }
+  };
+
+  const stopAndUploadVoiceNote = () => {
+    if (vnTimerRef.current !== null) {
+      window.clearInterval(vnTimerRef.current);
+      vnTimerRef.current = null;
+    }
+    if (vnMediaRecRef.current && vnMediaRecRef.current.state !== "inactive") {
+      vnMediaRecRef.current.stop();
+    }
+  };
+
+  const startVoiceNoteRecording = async () => {
+    if (vnRecording) {
+      stopAndUploadVoiceNote();
+      return;
+    }
+    setErrorMsg(null);
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setErrorMsg("Browser Anda tidak mendukung perekaman Voice Note (VN) langsung.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      vnStreamRef.current = stream;
+
+      const mimeCandidate = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/webm")
+          ? "audio/webm"
+          : MediaRecorder.isTypeSupported("audio/ogg;codecs=opus")
+            ? "audio/ogg;codecs=opus"
+            : "";
+
+      const rec = mimeCandidate ? new MediaRecorder(stream, { mimeType: mimeCandidate }) : new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        vnStreamRef.current = null;
+        setVnRecording(false);
+        const actualMime = rec.mimeType || mimeCandidate || "audio/webm";
+        const ext = actualMime.includes("ogg") ? ".ogg" : ".weba";
+        const blob = new Blob(chunks, { type: actualMime });
+        if (blob.size <= 0) {
+          setErrorMsg("Rekaman VN kosong, silakan coba lagi.");
+          return;
+        }
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        const file = new File([blob], `voice-note-${stamp}${ext}`, { type: actualMime });
+        void handleFile(file, "material_audio");
+      };
+
+      vnMediaRecRef.current = rec;
+      setVnSeconds(0);
+      setVnRecording(true);
+      rec.start(500);
+      const startedAt = Date.now();
+      vnTimerRef.current = window.setInterval(() => {
+        setVnSeconds(Math.floor((Date.now() - startedAt) / 1000));
+      }, 1000);
+    } catch {
+      setErrorMsg("Izin mikrofon ditolak atau perangkat audio tidak tersedia.");
     }
   };
 
@@ -191,6 +303,7 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
   };
 
   const renderKindIcon = (kind?: UploadedMaterialFileInfo["kind"]) => {
+    if (kind === "audio") return <Volume2 className="w-4 h-4 text-indigo-600" />;
     if (kind === "image") return <FileImage className="w-4 h-4 text-emerald-600" />;
     if (kind === "pptx") return <Presentation className="w-4 h-4 text-amber-600" />;
     if (kind === "word") return <FileSpreadsheet className="w-4 h-4 text-blue-600" />;
@@ -245,7 +358,7 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
           ref={inputRef}
           type="file"
           className="hidden"
-          accept=".pdf,.doc,.docx,.pptx,image/jpeg,image/png,image/webp,image/gif"
+          accept=".pdf,.doc,.docx,.pptx,.mp3,.wav,.m4a,.ogg,.opus,.aac,.weba,audio/*,image/jpeg,image/png,image/webp,image/gif"
           onChange={(e) => {
             const picked = e.target.files?.[0];
             if (picked) void handleFile(picked);
@@ -268,11 +381,48 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
                 : "Drag & Drop File atau Klik untuk Memilih"}
           </div>
           <div className="text-[10.5px] text-slate-500 leading-snug">
-            Mendukung <strong>PDF, Word (DOC/DOCX), PPTX</strong> (maks. 20 MB) &amp;{" "}
+            Mendukung <strong>PDF, Word, PPTX, Audio/VN (MP3/WAV/M4A/OGG/WEBA)</strong> (maks. 20 MB) &amp;{" "}
             <strong>Gambar JPG/PNG/WEBP/GIF</strong> (<span className="text-rose-600 font-semibold">maks. 5 MB</span>) — kecuali Video.
           </div>
         </div>
       </div>
+
+      {mode === "material" && (
+        <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex items-center gap-2 text-indigo-900">
+            <Volume2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+            <span className="font-semibold">
+              {vnRecording
+                ? `Merekam Voice Note... ${String(Math.floor(vnSeconds / 60)).padStart(2, "0")}:${String(
+                    vnSeconds % 60
+                  ).padStart(2, "0")}`
+                : "Atau rekam Voice Note (VN) langsung dari mikrofon:"}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => void startVoiceNoteRecording()}
+            className={`px-3 py-1 rounded-lg font-semibold inline-flex items-center gap-1.5 transition ${
+              vnRecording
+                ? "bg-rose-600 hover:bg-rose-700 text-white animate-pulse"
+                : "bg-indigo-600 hover:bg-indigo-700 text-white"
+            }`}
+          >
+            {vnRecording ? (
+              <>
+                <Square className="w-3 h-3 fill-current" />
+                <span>Stop &amp; Upload VN</span>
+              </>
+            ) : (
+              <>
+                <Mic className="w-3 h-3" />
+                <span>Rekam VN</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
 
       {errorMsg && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700 font-medium flex items-start gap-2">

@@ -143,9 +143,9 @@ const HEADER_ALIAS_MAP: Record<string, keyof BulkUserImportRowInput> = {
 
 const BULK_SAMPLE_CSV = [
   "Nama Lengkap,Email,No HP,Role,Gender,Perusahaan,System Operasi,Jabatan,Level,Status,Password",
-  "Andi Wijaya,andi.wijaya@lms-ops.id,081234567890,trainee,Male,Megavision,Bandung Pusat,Teknisi FTTH,Junior,Aktif,Password123!",
-  "Dewi Lestari,dewi.lestari@lms-ops.id,081298765432,trainer,Female,Megavision,Bandung Timur,Senior Trainer FTTH,Senior,Aktif,",
-  "Bambang Prasetyo,bambang.nonaktif@lms-ops.id,081311223344,trainee,Male,Megavision,Cimahi,Teknisi OSP,Junior,Nonaktif,Rahasia123",
+  "Andi Wijaya,andi.wijaya@lms.id,081234567890,trainee,Male,Megavision,Bandung Pusat,Teknisi FTTH,Junior,Aktif,Password123!",
+  "Dewi Lestari,dewi.lestari@lms.id,081298765432,trainer,Female,Megavision,Bandung Timur,Senior Trainer FTTH,Senior,Aktif,",
+  "Bambang Prasetyo,bambang.nonaktif@lms.id,081311223344,trainee,Male,Megavision,Cimahi,Teknisi OSP,Junior,Nonaktif,Rahasia123",
 ].join("\n");
 
 export default function RepositoryUsersPage() {
@@ -1333,7 +1333,7 @@ export default function RepositoryUsersPage() {
                     }}
                     className="text-[10px] font-semibold text-blue-600 hover:underline"
                   >
-                    Auto @lms-ops.id
+                    Auto @lms.id
                   </button>
                 )}
               </div>
@@ -1355,12 +1355,12 @@ export default function RepositoryUsersPage() {
                     setEmail(appendDefaultEmailDomain(trimmed));
                   }
                 }}
-                placeholder="otomatis: nama@lms-ops.id"
+                placeholder="otomatis: nama@lms.id"
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-blue-500"
               />
               {!editingUserId && (
                 <p className="mt-1 text-[10px] text-slate-500">
-                  Otomatis mendapat akhiran <span className="font-mono font-semibold text-slate-700">@lms-ops.id</span> setelah mengisi nama (dapat diubah manual).
+                  Otomatis mendapat akhiran <span className="font-mono font-semibold text-slate-700">@lms.id</span> setelah mengisi nama (dapat diubah manual).
                 </p>
               )}
             </div>
@@ -1543,7 +1543,7 @@ export default function RepositoryUsersPage() {
                     Nama Lengkap, Email, No HP, Role, Gender, Perusahaan, System Operasi, Jabatan, Level, Status, Password
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    Nilai opsional (Email/Perusahaan/System Operasi/Jabatan/Level/Status/Password) otomatis diisi default sistem jika dikosongkan (Email otomatis <span className="font-mono font-semibold">@lms-ops.id</span> dari Nama; Password default: <span className="font-mono font-semibold">Password123!</span>).
+                    Nilai opsional (Email/Perusahaan/System Operasi/Jabatan/Level/Status/Password) otomatis diisi default sistem jika dikosongkan (Email otomatis <span className="font-mono font-semibold">@lms.id</span> dari Nama; Password default: <span className="font-mono font-semibold">Password123!</span>).
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2 shrink-0">
@@ -1590,7 +1590,7 @@ export default function RepositoryUsersPage() {
                   rows={6}
                   value={bulkRawText}
                   onChange={(e) => setBulkRawText(e.target.value)}
-                  placeholder={`Nama Lengkap,Email,No HP,Role,Gender,Perusahaan,System Operasi,Jabatan,Level,Status,Password\nAndi Wijaya,andi.wijaya@lms-ops.id,08123456789,trainee,Male,Megavision,Bandung Pusat,Teknisi FTTH,Junior,Aktif,Password123!`}
+                  placeholder={`Nama Lengkap,Email,No HP,Role,Gender,Perusahaan,System Operasi,Jabatan,Level,Status,Password\nAndi Wijaya,andi.wijaya@lms.id,08123456789,trainee,Male,Megavision,Bandung Pusat,Teknisi FTTH,Junior,Aktif,Password123!`}
                   className="w-full rounded-xl border border-slate-200 p-3 font-mono text-[11px] outline-none focus:border-indigo-500"
                 />
               </div>

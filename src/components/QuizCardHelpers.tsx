@@ -3524,8 +3524,8 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
   };
 
   return (
-    <ModalPortal onClose={onClose} zIndex={60} role="dialog" aria-modal="true">
-      <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-y-auto my-auto p-5 sm:p-6 shadow-2xl overflow-hidden my-auto border border-slate-200 space-y-4">
+    <ModalPortal scrollInContent onClose={onClose} zIndex={60} role="dialog" aria-modal="true">
+      <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">

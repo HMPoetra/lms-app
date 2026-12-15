@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -41,9 +41,11 @@ interface MediaDeviceOption {
   label: string;
 }
 
-export default function PreJoinLobbyPage() {
+function PreJoinLobbyPageInner() {
   const params = useParams<{ code: string }>();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const isDedicatedMeetingTab = searchParams?.get("tab") === "meeting";
   const { currentUser, isAuthenticated, isStoreHydrated } = useLMS();
   const { notify } = useFeedback();
 
@@ -430,7 +432,15 @@ export default function PreJoinLobbyPage() {
             speakerDeviceId: selectedSpeakerId,
             passcode: passcode.trim() || undefined,
           });
-          router.push(`/meetings/${encodeURIComponent(room.roomCode)}/live`);
+          const liveTarget = isDedicatedMeetingTab
+            ? `/meetings/${encodeURIComponent(room.roomCode)}/live`
+            : `/meetings/${encodeURIComponent(room.roomCode)}/live?tab=meeting`;
+          if (isDedicatedMeetingTab) {
+            router.push(liveTarget);
+          } else {
+            const opened = window.open(liveTarget, "_blank", "noopener,noreferrer");
+            if (!opened) router.push(liveTarget);
+          }
         } else if (nextStatus === "rejected") {
           setWaitingState("rejected");
         }
@@ -453,6 +463,7 @@ export default function PreJoinLobbyPage() {
     passcode,
     stopCameraStream,
     stopAudioStream,
+    isDedicatedMeetingTab,
   ]);
 
   const handleJoinMeeting = async () => {
@@ -506,7 +517,17 @@ export default function PreJoinLobbyPage() {
       // Release preview streams cleanly before LiveKit Room takes over media tracks
       stopCameraStream();
       stopAudioStream();
-      router.push(`/meetings/${encodeURIComponent(room.roomCode)}/live`);
+      const liveTarget = isDedicatedMeetingTab
+        ? `/meetings/${encodeURIComponent(room.roomCode)}/live`
+        : `/meetings/${encodeURIComponent(room.roomCode)}/live?tab=meeting`;
+      if (isDedicatedMeetingTab) {
+        router.push(liveTarget);
+      } else {
+        const opened = window.open(liveTarget, "_blank", "noopener,noreferrer");
+        if (!opened) {
+          router.push(liveTarget);
+        }
+      }
     } catch {
       setJoinError("Gagal terhubung ke server meeting. Periksa jaringan internet Anda.");
     } finally {
@@ -987,5 +1008,19 @@ export default function PreJoinLobbyPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function PreJoinLobbyPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-[60vh] flex items-center justify-center p-4">
+          <div className="w-8 h-8 rounded-full border-4 border-blue-600 border-t-transparent animate-spin" />
+        </div>
+      }
+    >
+      <PreJoinLobbyPageInner />
+    </Suspense>
   );
 }
