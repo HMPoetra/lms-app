@@ -44,12 +44,12 @@ export default function JoinVirtualMeetingPage() {
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setError(data.error || "Ruang meeting tidak ditemukan.");
+        setError(data.error || "Ruang Kelas Online tidak ditemukan.");
         return;
       }
       setPreviewRoom(data.room);
     } catch {
-      setError("Gagal memeriksa ruang meeting. Periksa koneksi jaringan Anda.");
+      setError("Gagal memeriksa ruang Kelas Online. Periksa koneksi jaringan Anda.");
     } finally {
       setChecking(false);
     }
@@ -62,7 +62,7 @@ export default function JoinVirtualMeetingPage() {
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-blue-600 transition"
       >
         <ArrowLeft className="w-4 h-4" />
-        <span>Kembali ke Virtual Meeting</span>
+        <span>Kembali ke Kelas Online</span>
       </Link>
 
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 sm:p-8 space-y-6">
@@ -71,10 +71,10 @@ export default function JoinVirtualMeetingPage() {
             <Link2 className="w-5 h-5" />
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
-            Gabung ke Virtual Meeting
+            Gabung ke Kelas Online
           </h1>
           <p className="text-xs text-slate-500 leading-relaxed">
-            Masukkan Room ID unik atau tempel tautan undangan meeting untuk memeriksa status ruang
+            Masukkan Room ID unik atau tempel tautan undangan Kelas Online untuk memeriksa status ruang
             sebelum masuk ke Pre-Join Lobby.
           </p>
         </div>

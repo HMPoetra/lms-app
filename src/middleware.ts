@@ -6,11 +6,7 @@ import {
 } from "@/lib/lms-rbac";
 import { ALLOWED_USER_ROLES } from "@/lib/lms-validation";
 import { UserRole } from "@/lib/lms-types";
-import {
-  isPublicGuestMeetingApi,
-  isPublicGuestMeetingPage,
-  isPublicGuestQuizPage,
-} from "@/lib/public-routes";
+import { isPublicQuizCodeEntryPage } from "@/lib/public-routes";
 
 const PUBLIC_PATHS = new Set(["/", "/login"]);
 const PUBLIC_API_PREFIXES = [
@@ -18,7 +14,6 @@ const PUBLIC_API_PREFIXES = [
   "/api/auth/",
   "/api/certificates/verify",
   "/api/lms/analytics",
-  "/api/quiz/public",
 ];
 const PROTECTED_WORKSPACE_PREFIXES = [
   "/dashboard",
@@ -178,7 +173,7 @@ export async function middleware(request: NextRequest) {
   const ip = getIp(request);
   if (pathname.startsWith("/api/")) {
     const isAuth = pathname.startsWith("/api/auth/verify");
-    const isPublic = pathname.startsWith("/api/health") || pathname.startsWith("/api/certificates/verify") || pathname.startsWith("/api/quiz/public");
+    const isPublic = pathname.startsWith("/api/health") || pathname.startsWith("/api/certificates/verify");
     const max = isAuth ? 60 : isPublic ? 300 : 600;
     const rl = limit(`api:${isAuth ? "auth" : isPublic ? "pub" : "priv"}:${ip}`, max, 60_000);
     if (!rl.ok) {
@@ -194,10 +189,8 @@ export async function middleware(request: NextRequest) {
     pathname === "/favicon.ico" ||
     pathname === "/logo.png" ||
     PUBLIC_PATHS.has(pathname) ||
-    isPublicGuestQuizPage(pathname) ||
-    isPublicGuestMeetingPage(pathname) ||
-    PUBLIC_API_PREFIXES.some((prefix) => pathname.startsWith(prefix)) ||
-    isPublicGuestMeetingApi(pathname, request.method)
+    isPublicQuizCodeEntryPage(pathname) ||
+    PUBLIC_API_PREFIXES.some((prefix) => pathname.startsWith(prefix))
   ) {
     return NextResponse.next();
   }
@@ -211,6 +204,7 @@ export async function middleware(request: NextRequest) {
   if (
     pathname.startsWith("/api/lms/") ||
     pathname.startsWith("/api/meetings") ||
+    pathname.startsWith("/api/quiz/public") ||
     pathname.startsWith("/api/quiz/live")
   ) {
     if (!session) {

@@ -1449,7 +1449,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addMasterJobPosition = (name: string, department: string): ActionResult => {
     const denied = requirePermission("manage_master_data", "Izin ditolak.");
     if (denied) return denied;
-    if (!name.trim() || !department.trim()) return { ok: false, error: "Nama jabatan & departemen wajib diisi." };
+    if (!name.trim() || !department.trim()) return { ok: false, error: "Nama jabatan & department wajib diisi." };
     commitStore((prev) => ({
       ...prev,
       jobPositions: [...prev.jobPositions, { id: nextNumericId(prev.jobPositions), positionName: name.trim(), department: department.trim(), isActive: true }],

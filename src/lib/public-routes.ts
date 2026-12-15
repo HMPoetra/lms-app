@@ -1,58 +1,35 @@
-const RESERVED_MEETING_SEGMENTS = new Set(["create", "manage", "join"]);
-
 /**
- * Matches `/meetings/[code]` and `/meetings/[code]/live` while keeping
- * `/meetings`, `/meetings/create`, `/meetings/manage`, `/meetings/join` protected.
+ * All Kelas Online routes (`/meetings/[code]`, `/meetings/[code]/live`, etc.)
+ * now require authenticated login. Kept returning false for compatibility.
  */
-export function isPublicGuestMeetingPage(pathname: string | null | undefined): boolean {
-  if (!pathname) return false;
-  const match = pathname.match(/^\/meetings\/([^/]+)(\/live)?\/?$/);
-  if (!match) return false;
-  const segment = decodeURIComponent(match[1] || "").trim().toLowerCase();
-  if (!segment || RESERVED_MEETING_SEGMENTS.has(segment)) return false;
-  return true;
+export function isPublicGuestMeetingPage(_pathname: string | null | undefined): boolean {
+  return false;
 }
 
 /**
- * Matches `/quiz/play` and `/quiz/play/[code]` for no-login Quiz / Games / TTS access.
+ * Matches ONLY the `/quiz/play` code-entry / QR-scan landing page so users can
+ * input a code first before being redirected to `/login?next=/quiz/play/[code]`.
+ * `/quiz/play/[code]` itself always requires authentication.
+ */
+export function isPublicQuizCodeEntryPage(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  return pathname === "/quiz/play" || pathname === "/quiz/play/";
+}
+
+/**
+ * Alias retained for callers checking whether a quiz route allows unauthenticated
+ * shell access (strictly `/quiz/play` code input only; never `/quiz/play/[code]`).
  */
 export function isPublicGuestQuizPage(pathname: string | null | undefined): boolean {
-  if (!pathname) return false;
-  return pathname === "/quiz/play" || pathname.startsWith("/quiz/play/");
+  return isPublicQuizCodeEntryPage(pathname);
 }
 
 /**
- * Allows unauthenticated access ONLY to specific room-scoped meeting endpoints
- * (where room handlers still enforce `roomVisibility === "public"` and block
- * private rooms & host moderation actions for non-authenticated guests).
+ * All Kelas Online API endpoints now require an authenticated user session.
  */
 export function isPublicGuestMeetingApi(
-  pathname: string,
-  method: string
+  _pathname: string,
+  _method: string
 ): boolean {
-  const upperMethod = method.toUpperCase();
-  const baseMatch = pathname.match(/^\/api\/meetings\/([^/]+)$/);
-  if (baseMatch) {
-    const codeSeg = decodeURIComponent(baseMatch[1] || "").toLowerCase();
-    if (!codeSeg || codeSeg === "bulk-delete") return false;
-    return upperMethod === "GET";
-  }
-
-  const subMatch = pathname.match(
-    /^\/api\/meetings\/([^/]+)\/(token|participants|messages|leave|events)(?:\/([^/]+))?$/
-  );
-  if (!subMatch) return false;
-  const subResource = subMatch[2];
-  const subId = subMatch[3];
-
-  if (subId) {
-    return subResource === "participants" && upperMethod === "POST";
-  }
-
-  if (subResource === "participants") return upperMethod === "GET";
-  if (subResource === "messages") return upperMethod === "GET" || upperMethod === "POST";
-  if (subResource === "token" || subResource === "leave" || subResource === "events") {
-    return upperMethod === "POST";
-  }
   return false;
 }

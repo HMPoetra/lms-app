@@ -2,6 +2,7 @@ import { UserRole } from "./lms-types";
 
 export type VirtualRoomStatus = "scheduled" | "active" | "ended";
 export type VirtualRoomVisibility = "public" | "private";
+export type VirtualRoomEngine = "livekit" | "local";
 export type VirtualParticipantRole = "host" | "moderator" | "participant";
 export type VirtualParticipantStatus =
   | "waiting"
@@ -59,6 +60,7 @@ export interface VirtualRoomDTO {
   roomDescription: string;
   roomCode: string;
   providerRoomName: string;
+  roomEngine?: VirtualRoomEngine;
   createdBy: string;
   createdByName: string;
   hostUserId: string;
@@ -216,19 +218,136 @@ export function extractRoomCodeFromInput(raw: string): string {
   try {
     if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
       const parsed = new URL(trimmed);
-      const match = parsed.pathname.match(/\/meetings\/([A-Za-z0-9-]+)(?:\/live)?/i);
-      if (match?.[1] && !["create", "join", "manage"].includes(match[1].toLowerCase())) {
-        return match[1].toUpperCase();
-      }
       const queryCode = parsed.searchParams.get("code");
       if (queryCode) return queryCode.trim().toUpperCase();
+      const match = parsed.pathname.match(/\/meetings\/(?:local\/)?([A-Za-z0-9-]+)(?:\/live|\/detail)?/i);
+      if (
+        match?.[1] &&
+        !["create", "join", "manage", "local", "detail"].includes(match[1].toLowerCase())
+      ) {
+        return match[1].toUpperCase();
+      }
     }
   } catch {
     // fallback to plain room code parsing
   }
-  const pathMatch = trimmed.match(/\/meetings\/([A-Za-z0-9-]+)(?:\/live)?/i);
-  if (pathMatch?.[1] && !["create", "join", "manage"].includes(pathMatch[1].toLowerCase())) {
+  const queryFallback = trimmed.match(/[?&]code=([A-Za-z0-9-]+)/i);
+  if (queryFallback?.[1]) {
+    return queryFallback[1].trim().toUpperCase();
+  }
+  const pathMatch = trimmed.match(/\/meetings\/(?:local\/)?([A-Za-z0-9-]+)(?:\/live|\/detail)?/i);
+  if (
+    pathMatch?.[1] &&
+    !["create", "join", "manage", "local", "detail"].includes(pathMatch[1].toLowerCase())
+  ) {
     return pathMatch[1].toUpperCase();
   }
   return trimmed.replace(/[^A-Za-z0-9-]/g, "").toUpperCase();
+}
+
+export interface MeetingAttendanceIntervalDTO {
+  joinedAt: string;
+  leftAt: string | null;
+  durationSeconds: number;
+  endedByRoomClose?: boolean;
+  wasRemoved?: boolean;
+  isOngoing: boolean;
+}
+
+export interface MeetingParticipantAttendanceDTO {
+  userId: string;
+  fullName: string;
+  displayName: string;
+  email: string;
+  lmsRole: UserRole;
+  participantRole: VirtualParticipantRole;
+  currentStatus: VirtualParticipantStatus;
+  firstJoinedAt: string | null;
+  lastLeftAt: string | null;
+  lateSecondsFromStart: number | null;
+  totalDurationSeconds: number;
+  attendancePercent: number;
+  joinCount: number;
+  isCurrentlyInside: boolean;
+  sessions: MeetingAttendanceIntervalDTO[];
+}
+
+export interface MeetingSessionTimelineEventDTO {
+  id: string;
+  eventType: string;
+  label: string;
+  detail: string;
+  actorId: string | null;
+  actorName: string;
+  targetUserId: string | null;
+  targetName: string | null;
+  createdAt: string;
+}
+
+export interface MeetingSessionDetailDTO {
+  room: VirtualRoomDTO;
+  timing: {
+    scheduledFor: string | null;
+    classStartAt: string | null;
+    classEndAt: string | null;
+    classDurationSeconds: number;
+    isOngoing: boolean;
+    startedRelativeToScheduleSeconds: number | null;
+  };
+  summary: {
+    totalParticipantsEntered: number;
+    currentlyInsideCount: number;
+    totalJoinEvents: number;
+    totalLeaveEvents: number;
+    totalDurationSecondsAll: number;
+    averageDurationSeconds: number;
+    longestDurationSeconds: number;
+    totalChatMessages: number;
+  };
+  canViewFullRoster: boolean;
+  attendance: MeetingParticipantAttendanceDTO[];
+  timeline: MeetingSessionTimelineEventDTO[];
+  generatedAt: string;
+}
+
+export function formatDurationHuman(totalSeconds: number, lang: "id" | "en" = "id"): string {
+  const safe = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
+
+  if (lang === "en") {
+    if (hours > 0) {
+      return `${hours}h ${minutes}m ${seconds}s`;
+    }
+    if (minutes > 0) {
+      return `${minutes}m ${seconds}s`;
+    }
+    return `${seconds}s`;
+  }
+
+  if (hours > 0) {
+    return `${hours} jam ${minutes} mnt ${seconds} dtk`;
+  }
+  if (minutes > 0) {
+    return `${minutes} mnt ${seconds} dtk`;
+  }
+  return `${seconds} dtk`;
+}
+
+export function formatDurationCompact(totalSeconds: number, lang: "id" | "en" = "id"): string {
+  const safe = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
+
+  if (lang === "en") {
+    if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+    if (minutes > 0) return `${minutes}m ${seconds}s`;
+    return `${seconds}s`;
+  }
+
+  if (hours > 0) return minutes > 0 ? `${hours} j ${minutes} m` : `${hours} jam`;
+  if (minutes > 0) return `${minutes} mnt ${seconds} dtk`;
+  return `${seconds} dtk`;
 }

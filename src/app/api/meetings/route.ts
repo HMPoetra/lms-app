@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   const actor = await resolveAuthenticatedUserFromRequest(request);
   if (!actor) {
     return NextResponse.json(
-      { ok: false, error: "Sesi autentikasi wajib untuk mengakses Virtual Meeting." },
+      { ok: false, error: "Sesi autentikasi wajib untuk mengakses Kelas Online." },
       { status: 401, headers: { "Cache-Control": "no-store" } }
     );
   }
@@ -43,7 +43,7 @@ export async function GET(request: Request) {
   } catch (err) {
     console.error("[API_MEETINGS_GET_ERROR]", err);
     return NextResponse.json(
-      { ok: false, error: "Gagal memuat daftar Virtual Meeting Room." },
+      { ok: false, error: "Gagal memuat daftar Kelas Online." },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
   const actor = await resolveAuthenticatedUserFromRequest(request);
   if (!actor) {
     return NextResponse.json(
-      { ok: false, error: "Sesi login diperlukan untuk membuat ruang meeting." },
+      { ok: false, error: "Sesi login diperlukan untuk membuat ruang Kelas Online." },
       { status: 401 }
     );
   }
@@ -84,6 +84,7 @@ export async function POST(request: Request) {
       roomName: String(b.roomName || ""),
       roomDescription: typeof b.roomDescription === "string" ? b.roomDescription : "",
       roomVisibility: b.roomVisibility === "private" ? "private" : "public",
+      roomEngine: b.roomEngine === "local" ? "local" : "livekit",
       passcode: typeof b.passcode === "string" ? b.passcode : undefined,
       allowedUserIds: Array.isArray(b.allowedUserIds)
         ? b.allowedUserIds.map((id) => String(id))
@@ -118,7 +119,7 @@ export async function POST(request: Request) {
   } catch (err) {
     console.error("[API_MEETINGS_POST_ERROR]", err);
     return NextResponse.json(
-      { ok: false, error: "Terjadi kesalahan saat membuat ruang meeting." },
+      { ok: false, error: "Terjadi kesalahan saat membuat ruang Kelas Online." },
       { status: 500 }
     );
   }

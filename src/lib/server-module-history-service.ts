@@ -276,22 +276,22 @@ function normalizeMeetingSnapshots(raw: unknown): {
 } | { ok: false; error: string } {
   if (raw === undefined || raw === null) return { ok: true, items: [] };
   if (!Array.isArray(raw)) {
-    return { ok: false, error: "Format daftar Virtual Meeting tidak valid." };
+    return { ok: false, error: "Format daftar Kelas Online tidak valid." };
   }
   if (raw.length > 20) {
-    return { ok: false, error: "Maksimal 20 Virtual Meeting dalam 1 catatan history." };
+    return { ok: false, error: "Maksimal 20 Kelas Online dalam 1 catatan history." };
   }
   const seen = new Set<string>();
   const clean: HistoryMeetingSnapshot[] = [];
   for (let i = 0; i < raw.length; i++) {
     const item = raw[i] as Record<string, unknown> | null;
     if (!item || typeof item !== "object") {
-      return { ok: false, error: `Data Virtual Meeting ke-${i + 1} tidak valid.` };
+      return { ok: false, error: `Data Kelas Online ke-${i + 1} tidak valid.` };
     }
     const roomCode = sanitizePlainText(item.roomCode, 32).toUpperCase();
     const roomName = sanitizePlainText(item.roomName, 200);
     if (!roomCode || !roomName) {
-      return { ok: false, error: `Kode & nama Virtual Meeting ke-${i + 1} wajib diisi.` };
+      return { ok: false, error: `Kode & nama Kelas Online ke-${i + 1} wajib diisi.` };
     }
     if (seen.has(roomCode)) continue;
     seen.add(roomCode);
@@ -620,7 +620,7 @@ async function buildModuleHistorySources(
     }
   }
   const materials: HistoryMaterialSourceItem[] = snapshot.materials
-    .filter((m) => m.contentType !== "Quiz" && m.contentType !== "Exam" && m.contentType !== "Virtual Meeting")
+    .filter((m) => m.contentType !== "Quiz" && m.contentType !== "Exam" && m.contentType !== "Virtual Meeting" && m.contentType !== "Kelas Online")
     .map((m) => {
       const mod = modMap.get(m.moduleId);
       const count = completedCountByMaterial.get(m.id) || 0;
@@ -805,7 +805,7 @@ export async function createModuleTrainingHistory(
       ok: false,
       status: 400,
       error:
-        "Pilih minimal 1 Virtual Meeting selesai, Quiz, atau Video/PDF/Tutorial (atau isi ringkasan minimal 5 karakter).",
+        "Pilih minimal 1 Kelas Online selesai, Quiz, atau Video/PDF/Tutorial (atau isi ringkasan minimal 5 karakter).",
     };
   }
 

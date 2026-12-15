@@ -11,7 +11,7 @@ export async function GET(
   const resolved = await resolveMeetingActorFromRequest(request);
   if (!resolved) {
     return NextResponse.json(
-      { ok: false, error: "Sesi autentikasi atau akses peserta meeting wajib." },
+      { ok: false, error: "Sesi login diperlukan untuk mengakses Kelas Online." },
       { status: 401, headers: { "Cache-Control": "no-store" } }
     );
   }

@@ -3,6 +3,18 @@ export type LibraryCategory = "video" | "pdf" | "modul_kerja" | "tutorial";
 export type LibraryTabFilter = "all" | LibraryCategory;
 
 export const LIBRARY_ALL_DIVISIONS_LABEL = "Semua Divisi";
+export const LIBRARY_ALL_DEPARTMENTS_DISPLAY = "Semua Department";
+
+export function isAllLibraryDepartments(raw: string | null | undefined): boolean {
+  const clean = (raw || "").trim().toLowerCase();
+  return !clean || clean === "semua divisi" || clean === "semua department";
+}
+
+export function formatLibraryDepartmentLabel(raw: string | null | undefined): string {
+  const clean = (raw || "").trim();
+  if (isAllLibraryDepartments(clean)) return LIBRARY_ALL_DEPARTMENTS_DISPLAY;
+  return clean;
+}
 
 export const ALLOWED_LIBRARY_CATEGORIES: readonly LibraryCategory[] = [
   "video",
@@ -68,8 +80,8 @@ export const LIBRARY_CATEGORY_META: Record<LibraryCategory, LibraryCategoryMeta>
     id: "video",
     labelId: "Video Tutorial",
     labelEn: "Video Tutorials",
-    shortDescId: "Video panduan praktik per divisi",
-    shortDescEn: "Practical tutorial videos by division",
+    shortDescId: "Video panduan praktik per department",
+    shortDescEn: "Practical tutorial videos by department",
     badgeClass: "bg-blue-50 text-blue-700 border-blue-200",
     iconBgClass: "bg-blue-50 text-blue-600 border-blue-100",
     viewerContentType: "Video",
@@ -156,4 +168,36 @@ export function resolveLibraryViewerContentType(
     return "Video";
   }
   return LIBRARY_CATEGORY_META[category].viewerContentType;
+}
+
+const RAW_LIBRARY_FILENAME_EXT_RE =
+  /\.(?:jpe?g|png|webp|gif|bmp|svg|heic|pdf|docx?|pptx?|xlsx?|csv|txt|zip|rar|mp4|webm|mov|m4v|avi|mkv|mp3|wav)$/i;
+const RAW_LIBRARY_AUTO_MEDIA_PREFIX_RE =
+  /^(?:whatsapp\s+(?:image|video|audio|document)\b|screenshot[-_ ]?\d+|(?:img|vid|dsc|pxl)[-_ ]?\d+)/i;
+
+export function isRawLibraryFilenameSource(
+  title: string | null | undefined,
+  fileName?: string | null
+): boolean {
+  const cleanTitle = (title || "").trim();
+  if (!cleanTitle) return true;
+  const cleanFile = (fileName || "").trim();
+  if (cleanFile && cleanTitle.toLowerCase() === cleanFile.toLowerCase()) {
+    return true;
+  }
+  return (
+    RAW_LIBRARY_FILENAME_EXT_RE.test(cleanTitle) ||
+    RAW_LIBRARY_AUTO_MEDIA_PREFIX_RE.test(cleanTitle)
+  );
+}
+
+export function resolveLibraryResourceDisplayTitle(
+  res: Pick<LibraryResourceItem, "title" | "fileName">,
+  fallbackLabel: string
+): string {
+  const cleanTitle = (res.title || "").trim();
+  if (!cleanTitle || isRawLibraryFilenameSource(cleanTitle, res.fileName)) {
+    return fallbackLabel;
+  }
+  return cleanTitle;
 }

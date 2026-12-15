@@ -566,7 +566,7 @@ export default function UsersDataMatrixPage() {
       "Nomor Hp",
       "Job Position",
       "Job Level",
-      "Placement",
+      "System Operasi",
       "Gender",
       "Company",
       "Training Name",
@@ -729,7 +729,7 @@ export default function UsersDataMatrixPage() {
             onChange={(e) => setFilterPlacement(e.target.value)}
             className="rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white"
           >
-            <option value="ALL">Semua Placement</option>
+            <option value="ALL">Semua System Operasi</option>
             {placements.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.placementName}
@@ -839,7 +839,7 @@ export default function UsersDataMatrixPage() {
                 <th className="py-3.5 px-3">Nomor Hp</th>
                 <th className="py-3.5 px-3">Job Position</th>
                 <th className="py-3.5 px-3">Job Level</th>
-                <th className="py-3.5 px-3">Placement</th>
+                <th className="py-3.5 px-3">System Operasi</th>
                 <th className="py-3.5 px-3">Gender</th>
                 <th className="py-3.5 px-3">Company</th>
                 <th className="py-3.5 px-3">Training Name</th>

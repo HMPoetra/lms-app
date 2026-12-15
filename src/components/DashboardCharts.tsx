@@ -107,13 +107,13 @@ export default function DashboardCharts({
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 {tr(
-                  "Completed, On Progress, Pending, dan Cancelled per lokasi penempatan",
-                  "Completed, In Progress, Pending, and Cancelled per placement location"
+                  "Completed, On Progress, Pending, dan Cancelled per System Operasi",
+                  "Completed, In Progress, Pending, and Cancelled per Operations System"
                 )}
               </p>
             </div>
             <span className="text-xs font-medium px-3 py-1 rounded-full bg-slate-100 text-slate-700 self-start sm:self-auto whitespace-nowrap shrink-0">
-              {tr(`${placementStatusData.length} Kota TC`, `${placementStatusData.length} TC Cities`)}
+              {tr(`${placementStatusData.length} System Operasi`, `${placementStatusData.length} Operations Systems`)}
             </span>
           </div>
 
@@ -373,7 +373,7 @@ export default function DashboardCharts({
                 {onlineCount}
               </div>
               <div className="text-[11px] text-slate-500">
-                {tr("Virtual Meet", "Virtual Meet")}
+                {tr("Kelas Online", "Online Class")}
               </div>
             </div>
           </div>

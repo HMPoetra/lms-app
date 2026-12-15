@@ -223,8 +223,8 @@ export const LibraryItemFormModal: React.FC<LibraryItemFormModalProps> = ({
             <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
               {mode === "edit"
                 ? tr(
-                    "Perbarui judul, ringkasan, divisi tujuan, atau kata kunci topik pustaka ini.",
-                    "Update title, summary, target division, or tags for this library entry."
+                    "Perbarui judul, ringkasan, department tujuan, atau kata kunci topik pustaka ini.",
+                    "Update title, summary, target department, or tags for this library entry."
                   )
                 : tr(
                     "Isi informasi topik pustaka terlebih dahulu, lalu kelola bahan ajar di halaman berikutnya.",
@@ -306,7 +306,7 @@ export const LibraryItemFormModal: React.FC<LibraryItemFormModalProps> = ({
               htmlFor="lib-division"
               className="block text-sm font-semibold text-slate-800"
             >
-              {tr("Divisi Tujuan", "Target Division")} *
+              {tr("Department Tujuan", "Target Department")} *
             </label>
             <select
               id="lib-division"
@@ -317,12 +317,12 @@ export const LibraryItemFormModal: React.FC<LibraryItemFormModalProps> = ({
               {normalizedDivisions.map((div) => (
                 <option key={div} value={div}>
                   {div === LIBRARY_ALL_DIVISIONS_LABEL
-                    ? tr("Semua Divisi (Umum)", "All Divisions (General)")
+                    ? tr("Semua Department (Umum)", "All Departments (General)")
                     : div}
                 </option>
               ))}
               <option value={CUSTOM_DIVISION_SENTINEL}>
-                {tr("+ Tulis nama divisi lain...", "+ Enter another division...")}
+                {tr("+ Tulis nama department lain...", "+ Enter another department...")}
               </option>
             </select>
 
@@ -333,7 +333,7 @@ export const LibraryItemFormModal: React.FC<LibraryItemFormModalProps> = ({
                 autoComplete="off"
                 value={customDivision}
                 onChange={(e) => setCustomDivision(e.target.value)}
-                placeholder={tr("Ketik nama divisi...", "Type division name...")}
+                placeholder={tr("Ketik nama department...", "Type department name...")}
                 className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-blue-300 bg-blue-50/40 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none mt-2"
               />
             )}
@@ -360,17 +360,17 @@ export const LibraryItemFormModal: React.FC<LibraryItemFormModalProps> = ({
               <div className="min-w-0">
                 <div className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
                   <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                  <span>{tr("Khusus divisi terpilih", "Restrict to division")}</span>
+                  <span>{tr("Khusus department terpilih", "Restrict to department")}</span>
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5 leading-snug">
                   {isAllDivisionsSelected
                     ? tr(
-                        "Pilih divisi tertentu dulu untuk mengaktifkan batasan.",
-                        "Select a specific division first to enable restriction."
+                        "Pilih department tertentu dulu untuk mengaktifkan batasan.",
+                        "Select a specific department first to enable restriction."
                       )
                     : tr(
-                        "Peserta dari divisi lain tidak akan melihat materi ini.",
-                        "Learners from other divisions will not see this item."
+                        "Peserta dari department lain tidak akan melihat materi ini.",
+                        "Learners from other departments will not see this item."
                       )}
                 </p>
               </div>

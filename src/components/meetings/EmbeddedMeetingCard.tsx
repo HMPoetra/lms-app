@@ -42,7 +42,7 @@ export function detectInternalMeetingCode(url: string): string | null {
 
 export const EmbeddedMeetingCard: React.FC<EmbeddedMeetingCardProps> = ({
   url,
-  title = "Sesi Virtual Meeting",
+  title = "Sesi Kelas Online",
 }) => {
   const { notify } = useFeedback();
   const roomCode = detectInternalMeetingCode(url);
@@ -62,12 +62,12 @@ export const EmbeddedMeetingCard: React.FC<EmbeddedMeetingCardProps> = ({
       const data = await res.json();
       if (!res.ok || !data.ok) {
         setRoom(null);
-        setError(data.error || "Ruang Virtual Meeting tidak ditemukan atau tidak tersedia.");
+        setError(data.error || "Ruang Kelas Online tidak ditemukan atau tidak tersedia.");
         return;
       }
       setRoom(data.room);
     } catch {
-      setError("Gagal memuat status ruang Virtual Meeting.");
+      setError("Gagal memuat status ruang Kelas Online.");
     } finally {
       setLoading(false);
     }
@@ -109,7 +109,7 @@ export const EmbeddedMeetingCard: React.FC<EmbeddedMeetingCardProps> = ({
           </div>
           <div className="min-w-0 flex-1 space-y-1">
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
-              Sesi Virtual Meeting
+              Sesi Kelas Online
             </span>
             <h3 className="text-sm sm:text-base font-bold text-slate-900">{title}</h3>
             {cleanExternal && (
@@ -129,7 +129,7 @@ export const EmbeddedMeetingCard: React.FC<EmbeddedMeetingCardProps> = ({
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              <span>Buka Tautan Sesi Meeting</span>
+              <span>Buka Tautan Kelas Online</span>
             </a>
           ) : (
             <Link
@@ -137,7 +137,7 @@ export const EmbeddedMeetingCard: React.FC<EmbeddedMeetingCardProps> = ({
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition"
             >
               <Video className="w-3.5 h-3.5" />
-              <span>Buka Daftar Virtual Meeting</span>
+              <span>Buka Daftar Kelas Online</span>
             </Link>
           )}
         </div>
@@ -238,7 +238,7 @@ export const EmbeddedMeetingCard: React.FC<EmbeddedMeetingCardProps> = ({
       <div className="flex flex-wrap items-center gap-2.5 pt-1">
         {room?.roomStatus === "ended" ? (
           <span className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 text-xs font-semibold">
-            Sesi Virtual Meeting telah berakhir
+            Sesi Kelas Online telah berakhir
           </span>
         ) : (
           <Link

@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   CalendarClock,
   Check,
+  ClipboardList,
   Copy,
   Edit3,
   Globe,
@@ -27,7 +28,8 @@ import {
   X,
 } from "lucide-react";
 import { useFeedback } from "@/context/FeedbackContext";
-import type {
+import {
+  formatDurationCompact,
   VirtualRoomDTO,
   VirtualRoomStatus,
   VirtualRoomVisibility,
@@ -98,7 +100,7 @@ export default function ManageVirtualMeetingsPage() {
       const res = await fetch("/api/meetings", { cache: "no-store" });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setError(data.error || "Gagal memuat daftar ruang meeting.");
+        setError(data.error || "Gagal memuat daftar Kelas Online.");
         return;
       }
       const list: VirtualRoomDTO[] = Array.isArray(data.rooms) ? data.rooms : [];
@@ -207,7 +209,7 @@ export default function ManageVirtualMeetingsPage() {
       notify({
         type: "warning",
         title: "Nama Terlalu Pendek",
-        message: "Nama ruang meeting minimal 3 karakter.",
+        message: "Nama ruang Kelas Online minimal 3 karakter.",
         category: "Meeting",
       });
       return;
@@ -306,10 +308,10 @@ export default function ManageVirtualMeetingsPage() {
 
   const handleEndRoom = async (room: VirtualRoomDTO) => {
     const ok = await confirm({
-      title: `Akhiri Meeting "${room.roomName}"?`,
+      title: `Akhiri Kelas Online "${room.roomName}"?`,
       message:
         "Seluruh peserta yang sedang terhubung akan langsung diputus dan status ruang berubah menjadi Berakhir.",
-      confirmLabel: "Ya, Akhiri Meeting",
+      confirmLabel: "Ya, Akhiri Kelas Online",
       variant: "warning",
     });
     if (!ok) return;
@@ -323,7 +325,7 @@ export default function ManageVirtualMeetingsPage() {
       if (!res.ok || !data.ok) {
         notify({
           type: "error",
-          title: "Gagal Mengakhiri Meeting",
+          title: "Gagal Mengakhiri Kelas Online",
           message: data.error || "Tidak dapat mengakhiri sesi.",
           category: "Meeting",
         });
@@ -331,7 +333,7 @@ export default function ManageVirtualMeetingsPage() {
       }
       notify({
         type: "success",
-        title: "Meeting Diakhiri",
+        title: "Kelas Online Diakhiri",
         message: `Sesi ${room.roomCode} telah dihentikan untuk semua peserta.`,
         category: "Meeting",
       });
@@ -383,7 +385,7 @@ export default function ManageVirtualMeetingsPage() {
   const handleBulkDelete = async (codes: string[], label: string) => {
     if (codes.length === 0 || bulkDeleting) return;
     const ok = await confirm({
-      title: `Hapus ${codes.length} Meeting Room?`,
+      title: `Hapus ${codes.length} Ruang Kelas Online?`,
       message: `Anda akan menghapus permanen ${label} (${codes.length} ruang) beserta seluruh riwayat chat dan pesertanya. Tindakan ini tidak dapat dibatalkan.`,
       confirmLabel: `Hapus ${codes.length} Room`,
       variant: "danger",
@@ -415,7 +417,7 @@ export default function ManageVirtualMeetingsPage() {
         message:
           failedCount > 0
             ? `${deletedCount} room dihapus, ${failedCount} gagal dihapus.`
-            : `${deletedCount} meeting room berhasil dihapus permanen.`,
+            : `${deletedCount} ruang Kelas Online berhasil dihapus permanen.`,
         category: "Meeting",
       });
       setSelectedCodes([]);
@@ -468,7 +470,7 @@ export default function ManageVirtualMeetingsPage() {
         <div className="space-y-1">
           <h1 className="text-lg font-bold text-slate-900">Akses Pengelolaan Dibatasi</h1>
           <p className="text-xs text-slate-500">
-            Halaman pengelolaan daftar Meeting Room hanya tersedia untuk Host, Trainer, Admin
+            Halaman pengelolaan daftar Kelas Online hanya tersedia untuk Host, Trainer, Admin
             Operasional, dan Kepala Admin.
           </p>
         </div>
@@ -477,7 +479,7 @@ export default function ManageVirtualMeetingsPage() {
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          Kembali ke Virtual Meeting
+          Kembali ke Kelas Online
         </Link>
       </div>
     );
@@ -494,7 +496,7 @@ export default function ManageVirtualMeetingsPage() {
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 transition"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Kembali ke Virtual Meeting</span>
+              <span>Kembali ke Kelas Online</span>
             </Link>
             <div className="flex items-center gap-2.5">
               <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0">
@@ -502,7 +504,7 @@ export default function ManageVirtualMeetingsPage() {
               </div>
               <div>
                 <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-                  Kelola Daftar Meeting Room
+                  Kelola Daftar Kelas Online
                 </h1>
                 <p className="text-xs text-slate-500">
                   Pantau, ubah pengaturan, kunci/buka akses, akhiri sesi aktif, atau hapus ruang
@@ -668,12 +670,12 @@ export default function ManageVirtualMeetingsPage() {
         {loading ? (
           <div className="py-12 text-center text-xs text-slate-500">
             <RefreshCw className="w-5 h-5 text-blue-600 animate-spin mx-auto mb-2" />
-            Memuat daftar meeting room...
+            Memuat daftar Kelas Online...
           </div>
         ) : filteredRooms.length === 0 ? (
           <div className="py-12 text-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 space-y-2">
             <div className="text-sm font-bold text-slate-800">
-              Tidak ada meeting room yang cocok dengan filter
+              Tidak ada Kelas Online yang cocok dengan filter
             </div>
             <p className="text-xs text-slate-500">
               Ubah kata kunci pencarian atau buat ruang virtual baru.
@@ -696,7 +698,7 @@ export default function ManageVirtualMeetingsPage() {
                       className="w-4 h-4 accent-blue-600 rounded"
                     />
                   </th>
-                  <th className="p-3">Ruang Meeting &amp; Kode</th>
+                  <th className="p-3">Kelas Online &amp; Kode</th>
                   <th className="p-3">Status</th>
                   <th className="p-3">Keamanan &amp; Kebijakan</th>
                   <th className="p-3">Host &amp; Aktivitas</th>
@@ -825,10 +827,30 @@ export default function ManageVirtualMeetingsPage() {
                             Selesai: {formatDateTimeShort(room.endedAt)}
                           </div>
                         )}
+                        {room.startedAt && room.endedAt && (
+                          <div className="text-[10px] text-blue-600 font-semibold mt-0.5 tabular-nums">
+                            Durasi:{" "}
+                            {formatDurationCompact(
+                              Math.max(
+                                0,
+                                Math.round(
+                                  (Date.parse(room.endedAt) - Date.parse(room.startedAt)) / 1000
+                                )
+                              )
+                            )}
+                          </div>
+                        )}
                       </td>
 
                       <td className="p-3 align-top text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1">
+                          <Link
+                            href={`/meetings/${encodeURIComponent(room.roomCode)}/detail`}
+                            title="Detail Sesi & History Absensi"
+                            className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-200 text-slate-700 hover:text-blue-700 transition"
+                          >
+                            <ClipboardList className="w-3.5 h-3.5" />
+                          </Link>
                           {room.roomStatus !== "ended" && (
                             <Link
                               href={`/meetings/${encodeURIComponent(room.roomCode)}`}
@@ -869,7 +891,7 @@ export default function ManageVirtualMeetingsPage() {
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => handleEndRoom(room)}
-                                title="Akhiri Meeting untuk Semua"
+                                title="Akhiri Kelas Online untuk Semua"
                                 className="p-2 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 transition disabled:opacity-40"
                               >
                                 <Power className="w-3.5 h-3.5" />
@@ -913,7 +935,7 @@ export default function ManageVirtualMeetingsPage() {
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
-                  Edit Meeting Room ({editingRoom.roomCode})
+                  Edit Kelas Online ({editingRoom.roomCode})
                 </h2>
                 <p className="text-[11px] text-slate-500">
                   Perubahan langsung diterapkan ke peserta aktif melalui server LiveKit.
@@ -931,7 +953,7 @@ export default function ManageVirtualMeetingsPage() {
             <div className="p-6 overflow-y-auto space-y-4 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  Nama Ruang Meeting <span className="text-rose-500">*</span>
+                  Nama Ruang Kelas Online <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"

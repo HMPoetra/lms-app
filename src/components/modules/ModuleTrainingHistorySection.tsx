@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
@@ -222,8 +222,8 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
           </div>
           <p className="text-xs text-slate-500">
             {tr(
-              "Arsip sesi Virtual Meeting yang telah selesai bersama Quiz, Tutorial, Video, dan PDF yang digunakan dalam pelaksanaan pelatihan.",
-              "Archive of completed Virtual Meetings along with Quizzes, Tutorials, Videos, and PDFs used during training."
+              "Arsip sesi Kelas Online yang telah selesai bersama Quiz, Tutorial, Video, dan PDF yang digunakan dalam pelaksanaan pelatihan.",
+              "Archive of completed Online Classes along with Quizzes, Tutorials, Videos, and PDFs used during training."
             )}
           </p>
         </div>
@@ -260,7 +260,7 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
             <div className="text-lg font-extrabold text-slate-900 mt-0.5">{stats.sessions}</div>
           </div>
           <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200">
-            <div className="text-[10px] font-bold uppercase text-emerald-700">Virtual Meeting</div>
+            <div className="text-[10px] font-bold uppercase text-emerald-700">Kelas Online</div>
             <div className="text-lg font-extrabold text-emerald-900 mt-0.5">{stats.meetings}</div>
           </div>
           <div className="p-3 rounded-xl bg-purple-50/60 border border-purple-200">
@@ -281,7 +281,7 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
             <input
               type="text"
               placeholder={tr(
-                "Cari judul sesi, kode room meeting, nama quiz, atau video/PDF...",
+                "Cari judul sesi, kode room Kelas Online, nama quiz, atau video/PDF...",
                 "Search session, room code, quiz, or video/PDF..."
               )}
               value={search}
@@ -322,8 +322,8 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
             </p>
             <p className="text-xs text-slate-500 max-w-lg mx-auto leading-relaxed">
               {tr(
-                "Setelah Virtual Meeting selesai digunakan dan Quiz, Tutorial, Video, atau PDF sudah dijalankan, klik tombol di bawah untuk mengarsipkannya ke modul ini.",
-                "Once a Virtual Meeting has ended and Quizzes, Tutorials, Videos, or PDFs have been used, click below to archive them into this module."
+                "Setelah Kelas Online selesai digunakan dan Quiz, Tutorial, Video, atau PDF sudah dijalankan, klik tombol di bawah untuk mengarsipkannya ke modul ini.",
+                "Once an Online Class has ended and Quizzes, Tutorials, Videos, or PDFs have been used, click below to archive them into this module."
               )}
             </p>
             {canManage && modules.length > 0 && (
@@ -418,7 +418,7 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
                   <div className="space-y-2">
                     <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
                       <Video className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Virtual Meeting ({record.meetings.length})</span>
+                      <span>Kelas Online ({record.meetings.length})</span>
                     </div>
                     {record.meetings.length === 0 ? (
                       <div className="text-[11px] text-slate-400 italic">

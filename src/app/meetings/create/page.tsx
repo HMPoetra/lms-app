@@ -93,7 +93,7 @@ export default function CreateVirtualMeetingPage() {
     setError(null);
 
     if (roomName.trim().length < 3) {
-      setError("Judul ruang meeting minimal 3 karakter.");
+      setError("Judul ruang Kelas Online minimal 3 karakter.");
       return;
     }
     if (passcode.trim() && passcode.trim().length < 4) {
@@ -122,7 +122,7 @@ export default function CreateVirtualMeetingPage() {
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setError(data.error || "Gagal membuat ruang meeting.");
+        setError(data.error || "Gagal membuat ruang Kelas Online.");
         return;
       }
       setCreatedRoom(data.room);
@@ -270,7 +270,7 @@ export default function CreateVirtualMeetingPage() {
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-blue-600 transition"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Kembali ke Virtual Meeting</span>
+          <span>Kembali ke Kelas Online</span>
         </Link>
       </div>
 
@@ -280,7 +280,7 @@ export default function CreateVirtualMeetingPage() {
       >
         <div className="space-y-1 border-b border-slate-100 pb-4">
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
-            Buat Virtual Meeting Room
+            Buat Ruang Kelas Online
           </h1>
           <p className="text-xs text-slate-500">
             Atur identitas ruang, privasi, kapasitas peserta, dan kebijakan moderasi sebelum sesi
@@ -298,7 +298,7 @@ export default function CreateVirtualMeetingPage() {
         <div className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Nama Ruang Meeting <span className="text-rose-500">*</span>
+              Nama Ruang Kelas Online <span className="text-rose-500">*</span>
             </label>
             <input
               type="text"

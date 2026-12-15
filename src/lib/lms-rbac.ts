@@ -196,6 +196,9 @@ export function isRouteAllowedForRole(
   pathname: string | null
 ): boolean {
   if (!role || !pathname) return false;
+  if (pathname === "/quiz/play" || pathname.startsWith("/quiz/play/")) {
+    return role in ROLE_ROUTE_PERMISSIONS;
+  }
   const routes = ROLE_ROUTE_PERMISSIONS[role] || [];
   return routes.some(
     (route) => pathname === route || pathname.startsWith(`${route}/`)

@@ -5,12 +5,9 @@ import { sanitizePlainText } from "@/lib/lms-validation";
 import { readFullSnapshotFromDb } from "@/lib/server-db";
 import { resolveAuthenticatedUserFromRequest } from "@/lib/server-lms-service";
 import {
-  attachQuizGuestCookie,
-  createNewQuizGuestKey,
   getPublicQuizAttemptStatus,
   joinPublicLiveQuizParticipant,
   readLiveQuizSession,
-  readQuizGuestCookieFromRequest,
   recordLiveQuizCheatEvent,
   recordLiveQuizHeartbeat,
 } from "@/lib/server-live-quiz-service";
@@ -64,6 +61,14 @@ export async function GET(
     );
   }
 
+  const authUser = await resolveAuthenticatedUserFromRequest(request);
+  if (!authUser) {
+    return NextResponse.json(
+      { ok: false, requiresLogin: true, error: "Sesi login diperlukan untuk mengakses Live Quiz." },
+      { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const { code } = await context.params;
   const snap = await readFullSnapshotFromDb();
   const pkg = resolvePackageByCode(snap.quizPackages, code);
@@ -74,10 +79,8 @@ export async function GET(
     );
   }
 
-  const guest = readQuizGuestCookieFromRequest(request);
-  const authUser = guest ? null : await resolveAuthenticatedUserFromRequest(request);
   const session = await readLiveQuizSession(pkg.id);
-  const myKey = guest?.guestKey || (authUser ? `usr_${authUser.id}` : "");
+  const myKey = `usr_${authUser.id}`;
   const myParticipant =
     myKey && session
       ? session.participants.find((p) => p.participantKey === myKey) || null
@@ -143,33 +146,42 @@ export async function POST(
     );
   }
 
+  const authUser = await resolveAuthenticatedUserFromRequest(request);
+  if (!authUser) {
+    return NextResponse.json(
+      { ok: false, requiresLogin: true, error: "Sesi login diperlukan untuk mengakses Live Quiz." },
+      { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const body = parsed.data;
   const action = String(body.action || "");
-  const existingGuest = readQuizGuestCookieFromRequest(request);
-  const authUser = !existingGuest
-    ? await resolveAuthenticatedUserFromRequest(request)
-    : null;
   const enrollmentIdNum =
     body.enrollmentId !== undefined && Number.isFinite(Number(body.enrollmentId))
       ? Math.floor(Number(body.enrollmentId))
       : 0;
-  const guestKey =
-    authUser && enrollmentIdNum > 0
-      ? `enr_${enrollmentIdNum}`
-      : existingGuest?.guestKey ||
-        (authUser ? `usr_${authUser.id}` : createNewQuizGuestKey());
-  const needCookieAttach = !existingGuest && !authUser;
+  const ownsEnrollment =
+    enrollmentIdNum > 0 &&
+    snap.enrollments.some(
+      (e) => e.id === enrollmentIdNum && e.traineeId === authUser.id
+    );
+  const participantKey = ownsEnrollment
+    ? `enr_${enrollmentIdNum}`
+    : `usr_${authUser.id}`;
 
   const participantName = sanitizePlainText(
     typeof body.participantName === "string" && body.participantName.trim()
       ? body.participantName
-      : authUser?.fullName || existingGuest?.displayName || "",
+      : authUser.fullName || "",
     100
   );
+  const userPlacement = snap.placements.find((p) => p.id === authUser.placementId)?.placementName || "";
+  const userDept = snap.jobPositions.find((jp) => jp.id === authUser.jobPositionId)?.department || authUser.division || "";
+  const defaultUnit = [userDept, userPlacement].filter(Boolean).join(" / ") || "Peserta Terdaftar";
   const participantUnit = sanitizePlainText(
     typeof body.participantUnit === "string" ? body.participantUnit : "",
     80
-  ) || "Peserta Umum / Link QR";
+  ) || defaultUnit;
 
   if (action === "join") {
     if (participantName.length < 2) {
@@ -183,7 +195,7 @@ export async function POST(
     const attemptStatus = await getPublicQuizAttemptStatus({
       quizPackageId: pkg.id,
       attemptLimit: pkg.attemptLimit || 0,
-      guestKey,
+      guestKey: participantKey,
       participantName,
       participantUnit,
     });
@@ -214,7 +226,7 @@ export async function POST(
 
     const joinRes = await joinPublicLiveQuizParticipant({
       quizPackageId: pkg.id,
-      participantKey: guestKey,
+      participantKey,
       participantName,
       participantUnit,
       totalItems,
@@ -227,7 +239,7 @@ export async function POST(
       );
     }
 
-    const res = NextResponse.json(
+    return NextResponse.json(
       {
         ok: true,
         sessionStatus: joinRes.session.status,
@@ -236,8 +248,6 @@ export async function POST(
       },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
-    attachQuizGuestCookie(res, guestKey, participantName);
-    return res;
   }
 
   if (action === "heartbeat") {
@@ -263,7 +273,7 @@ export async function POST(
 
     const hb = await recordLiveQuizHeartbeat({
       quizPackageId: pkg.id,
-      participantKey: guestKey,
+      participantKey,
       participantName: participantName || "Peserta",
       participantUnit,
       durationSeconds:
@@ -276,7 +286,7 @@ export async function POST(
       hasEssayOrTaskContent: Boolean(body.hasEssayOrTaskContent),
     });
 
-    const res = NextResponse.json(
+    return NextResponse.json(
       {
         ok: true,
         sessionStatus: hb?.status || null,
@@ -289,10 +299,6 @@ export async function POST(
       },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
-    if (needCookieAttach && participantName) {
-      attachQuizGuestCookie(res, guestKey, participantName);
-    }
-    return res;
   }
 
   if (action === "cheat") {
@@ -309,21 +315,17 @@ export async function POST(
 
     const cheatRes = await recordLiveQuizCheatEvent({
       quizPackageId: pkg.id,
-      participantKey: guestKey,
+      participantKey,
       participantName: participantName || "Peserta",
       participantUnit,
       eventType,
       detail,
     });
 
-    const res = NextResponse.json(
+    return NextResponse.json(
       { ok: true, ...cheatRes },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
-    if (needCookieAttach && participantName) {
-      attachQuizGuestCookie(res, guestKey, participantName);
-    }
-    return res;
   }
 
   return NextResponse.json(

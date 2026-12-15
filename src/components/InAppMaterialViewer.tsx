@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -58,6 +58,7 @@ export interface InAppMaterialViewerProps {
   materialId?: number | null;
   userId?: string | null;
   compact?: boolean;
+  hideSource?: boolean;
   onVideoCompleted?: () => void;
 }
 
@@ -68,6 +69,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
   materialId,
   userId,
   compact = false,
+  hideSource = false,
   onVideoCompleted,
 }) => {
   const [viewerVisible, setViewerVisible] = useState(true);
@@ -902,9 +904,11 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
             }}
             className={`max-w-full ${expandedModal ? "max-h-[74vh]" : compact ? "max-h-[320px]" : "max-h-[480px]"} rounded-lg object-contain shadow-xs bg-white`}
           />
-          <a href={resolved.embedUrl} target="_blank" rel="noreferrer noopener" className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 underline underline-offset-2">
-            Buka gambar di tab baru
-          </a>
+          {!hideSource && (
+            <a href={resolved.embedUrl} target="_blank" rel="noreferrer noopener" className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 underline underline-offset-2">
+              Buka gambar di tab baru
+            </a>
+          )}
         </div>
       );
     }
@@ -941,7 +945,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
             <div className="px-4 py-2.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 min-w-0">
                 <Presentation className="w-4 h-4 text-amber-400 shrink-0" />
-                <span className="font-semibold truncate">{officeData.fileName || title}</span>
+                <span className="font-semibold truncate">{hideSource ? title : (officeData.fileName || title)}</span>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -996,7 +1000,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
             <div className="px-4 py-2.5 bg-blue-50 border-b border-blue-200 flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 font-bold text-blue-900 min-w-0">
                 <FileText className="w-4 h-4 text-blue-600 shrink-0" />
-                <span className="truncate">{officeData.fileName || title}</span>
+                <span className="truncate">{hideSource ? title : (officeData.fileName || title)}</span>
               </div>
               <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white border border-blue-200 text-blue-700 shrink-0">
                 Pembaca Dokumen In-App ({officeData.kind?.toUpperCase()})
@@ -1020,16 +1024,20 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
             <span>Dokumen {resolved.extension.toUpperCase()} Tersimpan di Server</span>
           </div>
           <p className="text-slate-600 leading-relaxed">
-            Berkas Word/PowerPoint lokal tidak memiliki konten teks terekstrak atau berformat biner terkompresi. Gunakan tombol unduh di bawah untuk membaca file aslinya.
+            {hideSource
+              ? "Dokumen ini berformat biner terkompresi tanpa teks terekstrak untuk pratinjau langsung."
+              : "Berkas Word/PowerPoint lokal tidak memiliki konten teks terekstrak atau berformat biner terkompresi. Gunakan tombol unduh di bawah untuk membaca file aslinya."}
           </p>
-          <a
-            href={downloadHref}
-            download
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Unduh Dokumen ({resolved.extension.toUpperCase()})</span>
-          </a>
+          {!hideSource && (
+            <a
+              href={downloadHref}
+              download
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Unduh Dokumen ({resolved.extension.toUpperCase()})</span>
+            </a>
+          )}
         </div>
       );
     }
@@ -1099,7 +1107,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
           <span>
             Konten dibuka langsung di dalam LMS tanpa membuka tab baru.
           </span>
-          {resolved.isLocalUpload && (
+          {!hideSource && resolved.isLocalUpload && (
             <a
               href={downloadHref}
               download
@@ -1171,7 +1179,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
     isExternalVideoEmbed;
 
   const isVirtualMeetingResource =
-    contentType === "Virtual Meeting" || Boolean(detectInternalMeetingCode(url));
+    contentType === "Kelas Online" || contentType === "Virtual Meeting" || Boolean(detectInternalMeetingCode(url));
   if (isVirtualMeetingResource) {
     return <EmbeddedMeetingCard url={url} title={title} />;
   }
@@ -1190,7 +1198,9 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
             <FileText className="w-4 h-4 text-rose-600 shrink-0" />
           )}
           <span className="font-semibold text-slate-700 truncate">
-            Sumber Materi ({contentType || resolved.extension.replace(".", "").toUpperCase() || "Tautan"}):
+            {hideSource
+              ? "Isi Materi"
+              : `Sumber Materi (${contentType || resolved.extension.replace(".", "").toUpperCase() || "Tautan"}):`}
           </span>
         </div>
 
@@ -1217,7 +1227,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
             <Maximize2 className="w-3.5 h-3.5" />
             <span>Buka Tampilan Penuh</span>
           </button>
-          {resolved.isLocalUpload && (
+          {!hideSource && resolved.isLocalUpload && (
             <a
               href={downloadHref}
               download
@@ -1253,7 +1263,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
             <div className="px-4 sm:px-5 py-3 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
                 <div className="text-[10px] font-semibold text-blue-300 uppercase tracking-wider">
-                  Penampil Sumber Materi In-App
+                  {hideSource ? "Isi Materi" : "Penampil Sumber Materi In-App"}
                 </div>
                 <h3 className="text-sm sm:text-base font-bold truncate">{title}</h3>
               </div>
@@ -1277,7 +1287,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
                     <span>{isLandscapeModal ? "Normal" : "Putar Layar"}</span>
                   </button>
                 )}
-                {resolved.isLocalUpload && (
+                {!hideSource && resolved.isLocalUpload && (
                   <a
                     href={downloadHref}
                     download

@@ -1538,7 +1538,7 @@ export default function QuizDetailPage() {
                 type="button"
                 onClick={() => setShareModalOpen(true)}
                 className="px-2.5 py-0.5 rounded-full bg-purple-700 hover:bg-purple-800 text-white text-[11px] font-bold inline-flex items-center gap-1 transition shadow-2xs"
-                title="Bagikan Kode Unik, Link Publik Tanpa Login, dan Barcode QR"
+                title="Bagikan Kode Unik, Link Evaluasi, dan Barcode QR"
               >
                 <QrCode className="w-3 h-3" />
                 <span>Kode ({deriveQuizShareCode(activeQuizPackage.id, activeQuizPackage.shareCode)}) &amp; QR</span>

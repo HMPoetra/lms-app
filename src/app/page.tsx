@@ -305,7 +305,7 @@ export default function PublicInformationDashboard() {
               {tr("Cek Sertifikat", "Verify Certificate")}
             </a>
             <a href="#cakupan-tc" className="hover:text-blue-600 transition-colors whitespace-nowrap">
-              {tr("Lokasi", "Locations")}
+              {tr("System Operasi", "Operations Systems")}
             </a>
             <a href="#faq" className="hover:text-blue-600 transition-colors whitespace-nowrap">
               {tr("Bantuan", "Help")}
@@ -421,7 +421,7 @@ export default function PublicInformationDashboard() {
 
               <div className="bg-slate-50 rounded-2xl border border-slate-200 p-5 space-y-3">
                 <div className="flex items-center justify-between text-slate-600">
-                  <span className="text-sm font-medium">{tr("Lokasi TC", "Centers")}</span>
+                  <span className="text-sm font-medium">{tr("System Operasi", "Operations Systems")}</span>
                   <Building2 className="w-5 h-5 text-blue-600 shrink-0" />
                 </div>
                 <div className="text-3xl sm:text-4xl font-bold text-slate-900 tabular-nums">
@@ -550,7 +550,7 @@ export default function PublicInformationDashboard() {
                         </div>
                         <div>
                           <span className="text-xs text-slate-600 block">
-                            {tr("Perusahaan & Lokasi", "Company & Unit")}
+                            {tr("Perusahaan & System Operasi", "Company & Operations System")}
                           </span>
                           <strong className="text-slate-900">
                             {certResult.company} ({certResult.placement})
@@ -610,7 +610,7 @@ export default function PublicInformationDashboard() {
           <div className="max-w-4xl mx-auto px-4 sm:px-6 space-y-6">
             <div className="space-y-2">
               <h2 className="text-2xl sm:text-3xl font-bold text-slate-900">
-                {tr("Lokasi Training Center", "Training Center Locations")}
+                {tr("System Operasi Training Center", "Training Center Operations Systems")}
               </h2>
               <p className="text-sm sm:text-base text-slate-600">
                 {tr(
@@ -740,7 +740,7 @@ export default function PublicInformationDashboard() {
               {tr("Cek Sertifikat", "Verify Certificate")}
             </a>
             <a href="#cakupan-tc" className="hover:text-blue-600 transition">
-              {tr("Lokasi", "Locations")}
+              {tr("System Operasi", "Operations Systems")}
             </a>
             <a
               href="https://wa.me/6281122334455"

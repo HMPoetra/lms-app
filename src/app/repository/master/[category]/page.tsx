@@ -66,12 +66,12 @@ const CATEGORY_BULK_SAMPLE: Record<MasterCategorySlug, string> = {
     "CMP-FBR,PT Fiber Optik Mitra Indonesia,Aktif",
   ].join("\n"),
   placements: [
-    "Nama Lokasi,Region / Wilayah,Status",
+    "Nama System Operasi,Region / Wilayah,Status",
     "Bandung Barat (Padalarang),Jawa Barat,Aktif",
     "Bekasi Timur,Jabodetabek,Aktif",
   ].join("\n"),
   positions: [
-    "Nama Jabatan,Departemen,Status",
+    "Nama Jabatan,Department,Status",
     "Fiber Optic Splicer Senior,Field Operations,Aktif",
     "NOC Monitoring Engineer,Network Operations,Aktif",
   ].join("\n"),
@@ -236,7 +236,7 @@ export default function RepositoryMasterCategoryPage() {
         return {
           id: jp.id,
           codeOrMeta: jp.department,
-          secondaryLabel: "Departemen",
+          secondaryLabel: "Department",
           title: jp.positionName,
           isActive: jp.isActive,
           relationCount: rel.totalReferences,
@@ -633,7 +633,7 @@ export default function RepositoryMasterCategoryPage() {
 
     const firstLower = matrix[0].map((c) => c.trim().toLowerCase());
     const looksLikeHeader = firstLower.some((c) =>
-      ["kode", "code", "nama", "name", "rank", "judul", "title", "region", "departemen"].some(
+      ["kode", "code", "nama", "name", "rank", "judul", "title", "region", "departemen", "department", "system", "operasi"].some(
         (kw) => c.includes(kw)
       )
     );
@@ -689,11 +689,11 @@ export default function RepositoryMasterCategoryPage() {
         const isActive = resolveStatus(c2);
         const payload: BulkMasterImportRowInput = { field1: name, field2: region, isActive };
         if (!name) {
-          return { rowNum, status: "error", reason: "Nama lokasi wajib diisi.", payload };
+          return { rowNum, status: "error", reason: "Nama System Operasi wajib diisi.", payload };
         }
         const key = `${name.toLowerCase()}|${region.toLowerCase()}`;
         if (existingPlacements.has(key) || batchSeen.has(key)) {
-          return { rowNum, status: "skip_duplicate", reason: `Lokasi "${name}" sudah ada.`, payload };
+          return { rowNum, status: "skip_duplicate", reason: `System Operasi "${name}" sudah ada.`, payload };
         }
         batchSeen.add(key);
         return { rowNum, status: "valid", payload };
@@ -899,7 +899,7 @@ export default function RepositoryMasterCategoryPage() {
           : slug === "placements"
             ? "Region"
             : slug === "positions"
-              ? "Departemen"
+              ? "Department"
               : slug === "levels"
                 ? "Rank"
                 : "Kode & Metode",
@@ -1302,7 +1302,7 @@ export default function RepositoryMasterCategoryPage() {
               {slug === "placements"
                 ? "Region / Wilayah"
                 : slug === "positions"
-                  ? "Departemen"
+                  ? "Department"
                   : slug === "levels"
                     ? "Nama Level Jabatan"
                     : `Nama / Judul ${meta.singularLabel}`}{" "}

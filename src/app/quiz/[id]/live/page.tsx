@@ -650,7 +650,7 @@ export default function TrainerLiveQuizRoomPage() {
               </h2>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
                 Bagikan Kode Unik <strong>{shareCode}</strong> atau tampilkan QR Barcode di
-                atas agar peserta masuk dari menu Kerjakan Quiz Tanpa Login.
+                atas agar peserta masuk melalui menu Kerjakan Quiz (setelah login akun LMS).
               </p>
             </div>
           ) : (

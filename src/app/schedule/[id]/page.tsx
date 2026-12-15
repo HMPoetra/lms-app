@@ -281,7 +281,7 @@ export default function ScheduleBatchAttendancePage() {
           <div className="flex items-center gap-2">
             <MapPin className="w-3.5 h-3.5 text-rose-500" />
             <span>
-              Lokasi:{" "}
+              System Operasi:{" "}
               <strong className="text-slate-900">
                 {getPlacementName(schedule.placementId)} ({schedule.roomOrLink})
               </strong>

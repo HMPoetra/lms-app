@@ -117,7 +117,7 @@ export const LibraryResourceFormModal: React.FC<LibraryResourceFormModalProps> =
 
     const cleanTitle =
       title.trim() ||
-      (urlTrimmed ? fileName : null) ||
+
       LIBRARY_CATEGORY_META[category].labelId;
 
     const nextEntry: LibraryResourceItem = {

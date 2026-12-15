@@ -367,7 +367,7 @@ export default function RepositoryOperationsPage() {
     },
     {
       key: "mod",
-      header: "Modul & Penempatan",
+      header: "Modul & System Operasi",
       render: (s) => (
         <div>
           <div className="font-semibold text-slate-900">{getModuleTitle(s.moduleId)}</div>

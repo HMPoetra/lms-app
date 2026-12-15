@@ -662,7 +662,7 @@ export default function TrainingAnalyticsBreakdown({
               }`}
             >
               <MapPin className="w-3.5 h-3.5" />
-              <span>{tr("Penempatan / Area TC", "Placements / TC Area")} ({placementBreakdown.length})</span>
+              <span>{tr("System Operasi", "Operations Systems")} ({placementBreakdown.length})</span>
             </button>
             <button
               type="button"
@@ -866,7 +866,7 @@ export default function TrainingAnalyticsBreakdown({
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                 <th className="py-3 px-4">{tr("Batch & Modul", "Batch & Module")}</th>
                 <th className="py-3 px-3">{tr("Periode & Metode", "Schedule & Method")}</th>
-                <th className="py-3 px-3">{tr("Trainer & Lokasi", "Trainer & Location")}</th>
+                <th className="py-3 px-3">{tr("Trainer & System Operasi", "Trainer & Operations System")}</th>
                 <th className="py-3 px-3 text-center">{tr("Okupansi", "Occupancy")}</th>
                 <th className="py-3 px-3">{tr("Presensi Hadir", "Attendance")}</th>
                 <th className="py-3 px-3 text-center">{tr("Status", "Status")}</th>

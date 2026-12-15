@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import {
   ArrowRight,
@@ -98,6 +98,7 @@ function getMaterialTypeIcon(contentType: ModuleMaterial["contentType"]) {
       return Wrench;
     case "Checkpoint":
       return CheckCircle2;
+    case "Kelas Online":
     case "Virtual Meeting":
       return Video;
     case "Quiz":
@@ -493,7 +494,7 @@ export function TraineePortalClient({
   const virtualMeetingItems = useMemo(
     () =>
       unifiedQueue.filter(
-        (it) => it.material?.contentType === "Virtual Meeting"
+        (it) => it.material?.contentType === "Kelas Online" || it.material?.contentType === "Virtual Meeting"
       ),
     [unifiedQueue]
   );

@@ -700,7 +700,7 @@ export async function getLibraryItemById(
     return {
       ok: false,
       status: 403,
-      error: "Materi pustaka ini hanya dapat diakses oleh divisi terkait.",
+      error: "Materi pustaka ini hanya dapat diakses oleh department terkait.",
     };
   }
 
@@ -773,7 +773,10 @@ export async function createLibraryItem(
 
   const description = sanitizePlainText(input.description, 500);
   const rawDivision = sanitizePlainText(input.division, 100);
-  const division = rawDivision || LIBRARY_ALL_DIVISIONS_LABEL;
+  const division =
+    !rawDivision || rawDivision.toLowerCase() === "semua department"
+      ? LIBRARY_ALL_DIVISIONS_LABEL
+      : rawDivision;
   const isAllDiv = division.toLowerCase() === LIBRARY_ALL_DIVISIONS_LABEL.toLowerCase();
   const restrictedToDivision = isAllDiv ? false : Boolean(input.restrictedToDivision);
 
@@ -928,7 +931,10 @@ export async function updateLibraryItem(
     input.division !== undefined
       ? sanitizePlainText(input.division, 100)
       : existing.division;
-  const nextDivision = rawDiv || LIBRARY_ALL_DIVISIONS_LABEL;
+  const nextDivision =
+    !rawDiv || rawDiv.toLowerCase() === "semua department"
+      ? LIBRARY_ALL_DIVISIONS_LABEL
+      : rawDiv;
   const isAllDiv = nextDivision.toLowerCase() === LIBRARY_ALL_DIVISIONS_LABEL.toLowerCase();
   const nextRestricted = isAllDiv
     ? false

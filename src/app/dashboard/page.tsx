@@ -544,14 +544,14 @@ export default function DashboardPage() {
 
             <div>
               <label className="text-xs text-slate-600 font-medium block mb-1">
-                {tr("Lokasi", "Location")}
+                {tr("System Operasi", "Operations System")}
               </label>
               <select
                 value={selectedPlacement}
                 onChange={(e) => setSelectedPlacement(e.target.value)}
                 className="w-full rounded-xl bg-white text-slate-900 px-3 py-2 border border-slate-300 font-medium text-sm truncate outline-none focus:border-blue-600"
               >
-                <option value="ALL">{tr("Semua Lokasi", "All Locations")}</option>
+                <option value="ALL">{tr("Semua System Operasi", "All Operations Systems")}</option>
                 {placements.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.placementName}

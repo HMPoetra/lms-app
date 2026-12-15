@@ -1,4 +1,4 @@
-﻿import {
+import {
   ApprovalStatus,
   CaseStudyTask,
   CrosswordClueItem,
@@ -324,7 +324,7 @@ const MASTER_CATEGORY_META: Record<MasterCategoryKey, MasterCategoryDescriptor> 
     auditTag: "COMPANY",
   },
   placements: {
-    label: "Lokasi Penempatan",
+    label: "System Operasi",
     table: "master_placements",
     auditTag: "PLACEMENT",
   },
@@ -674,7 +674,7 @@ export function handleCurriculumAndMasterAction(params: {
       if (!hasPermission(actor.role, "manage_master_data")) return fail("Izin ditolak.");
       const placementName = sanitizePlainText(p.name, 160);
       const region = sanitizePlainText(p.region, 120);
-      if (!placementName || !region) return fail("Nama lokasi dan wilayah wajib diisi.");
+      if (!placementName || !region) return fail("Nama System Operasi dan wilayah wajib diisi.");
       const nextId = snap.placements.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
       const created = { id: nextId, placementName, region, isActive: true };
       let nextSnap: LMSStoreSnapshot = { ...snap, placements: [...snap.placements, created] };
@@ -685,11 +685,11 @@ export function handleCurriculumAndMasterAction(params: {
       if (!hasPermission(actor.role, "manage_master_data")) return fail("Izin ditolak.");
       const id = Number(p.id);
       const existing = snap.placements.find((x) => x.id === id);
-      if (!existing) return fail("Lokasi tidak ditemukan.");
+      if (!existing) return fail("System Operasi tidak ditemukan.");
       const patch = (p.patch || {}) as Record<string, unknown>;
       const placementName = patch.placementName !== undefined ? sanitizePlainText(patch.placementName, 160) : existing.placementName;
       const region = patch.region !== undefined ? sanitizePlainText(patch.region, 120) : existing.region;
-      if (!placementName || !region) return fail("Nama lokasi dan wilayah wajib diisi.");
+      if (!placementName || !region) return fail("Nama System Operasi dan wilayah wajib diisi.");
       const updated = { ...existing, placementName, region, isActive: patch.isActive !== undefined ? Boolean(patch.isActive) : existing.isActive };
       let nextSnap: LMSStoreSnapshot = { ...snap, placements: snap.placements.map((x) => (x.id === id ? updated : x)) };
       nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "UPDATE_MASTER_PLACEMENT", "master_placements", existing, updated, String(id)) };
@@ -699,7 +699,7 @@ export function handleCurriculumAndMasterAction(params: {
       if (!hasPermission(actor.role, "manage_master_data")) return fail("Izin ditolak.");
       const id = Number(p.id);
       const existing = snap.placements.find((x) => x.id === id);
-      if (!existing) return fail("Lokasi tidak ditemukan.");
+      if (!existing) return fail("System Operasi tidak ditemukan.");
       const updated = { ...existing, isActive: !existing.isActive };
       let nextSnap: LMSStoreSnapshot = { ...snap, placements: snap.placements.map((x) => (x.id === id ? updated : x)) };
       nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "TOGGLE_MASTER_PLACEMENT", "master_placements", existing, updated, String(id)) };
@@ -710,7 +710,7 @@ export function handleCurriculumAndMasterAction(params: {
       if (!hasPermission(actor.role, "manage_master_data")) return fail("Izin ditolak.");
       const positionName = sanitizePlainText(p.name, 160);
       const department = sanitizePlainText(p.department, 120);
-      if (!positionName || !department) return fail("Nama jabatan dan departemen wajib diisi.");
+      if (!positionName || !department) return fail("Nama jabatan dan department wajib diisi.");
       const nextId = snap.jobPositions.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
       const created = { id: nextId, positionName, department, isActive: true };
       let nextSnap: LMSStoreSnapshot = { ...snap, jobPositions: [...snap.jobPositions, created] };
@@ -725,7 +725,7 @@ export function handleCurriculumAndMasterAction(params: {
       const patch = (p.patch || {}) as Record<string, unknown>;
       const positionName = patch.positionName !== undefined ? sanitizePlainText(patch.positionName, 160) : existing.positionName;
       const department = patch.department !== undefined ? sanitizePlainText(patch.department, 120) : existing.department;
-      if (!positionName || !department) return fail("Nama jabatan dan departemen wajib diisi.");
+      if (!positionName || !department) return fail("Nama jabatan dan department wajib diisi.");
       const updated = { ...existing, positionName, department, isActive: patch.isActive !== undefined ? Boolean(patch.isActive) : existing.isActive };
       let nextSnap: LMSStoreSnapshot = { ...snap, jobPositions: snap.jobPositions.map((x) => (x.id === id ? updated : x)) };
       nextSnap = { ...nextSnap, auditLogs: audit(nextSnap, "UPDATE_MASTER_POSITION", "master_positions", existing, updated, String(id)) };
@@ -968,13 +968,13 @@ export function handleCurriculumAndMasterAction(params: {
           const isActive = item.isActive === undefined ? true : Boolean(item.isActive);
           if (!placementName) {
             skippedCount += 1;
-            warnings.push(`Baris ${idx + 1}: nama lokasi penempatan wajib diisi.`);
+            warnings.push(`Baris ${idx + 1}: nama System Operasi wajib diisi.`);
             return;
           }
           const dupKey = `${placementName.toLowerCase()}|${region.toLowerCase()}`;
           if (keySet.has(dupKey)) {
             skippedCount += 1;
-            warnings.push(`Baris ${idx + 1}: lokasi "${placementName} (${region})" sudah terdaftar.`);
+            warnings.push(`Baris ${idx + 1}: System Operasi "${placementName} (${region})" sudah terdaftar.`);
             return;
           }
           keySet.add(dupKey);
@@ -1112,7 +1112,7 @@ export function handleCurriculumAndMasterAction(params: {
       if (p.placementId !== undefined && p.placementId !== null && p.placementId !== "") {
         const pid = Number(p.placementId);
         if (!snap.placements.some((pl) => pl.id === pid)) {
-          return fail("Lokasi penempatan yang dipilih tidak ditemukan di master data.");
+          return fail("System Operasi yang dipilih tidak ditemukan di master data.");
         }
         nextPlacementId = pid;
       }
@@ -2162,7 +2162,7 @@ export function handleCurriculumAndMasterAction(params: {
       const prog = (p.program || {}) as Omit<TieredSchoolProgram, "id" | "createdAt" | "updatedAt">;
       const title = sanitizePlainText(prog.title, 200);
       const code = sanitizePlainText(prog.programCode, 32).toUpperCase();
-      if (!title || !code) return fail("Kode dan judul program sekolah berjenjang wajib diisi.");
+      if (!title || !code) return fail("Kode dan judul program Megavision Future Leader wajib diisi.");
       const nextId = (snap.tieredPrograms || []).reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
       const now = formatDateTimeNow().slice(0, 10);
       const created: TieredSchoolProgram = {
@@ -2187,7 +2187,7 @@ export function handleCurriculumAndMasterAction(params: {
       const existing = (snap.tieredPrograms || []).find((x) => x.id === id);
       if (!existing) return fail("Program tidak ditemukan.");
       if (actor.role !== "kepala_admin" && existing.ownerTrainerId !== actor.id && existing.createdBy !== actor.id) {
-        return fail("Anda hanya dapat mengedit program sekolah berjenjang milik Anda sendiri.");
+        return fail("Anda hanya dapat mengedit program Megavision Future Leader milik Anda sendiri.");
       }
       const patch = (p.patch || {}) as Partial<TieredSchoolProgram>;
       const updated: TieredSchoolProgram = {

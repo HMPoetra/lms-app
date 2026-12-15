@@ -19,7 +19,7 @@ export async function GET(
   const resolved = await resolveMeetingActorFromRequest(request);
   if (!resolved) {
     return NextResponse.json(
-      { ok: false, error: "Bergabung ke ruang meeting terlebih dahulu untuk membaca chat." },
+      { ok: false, error: "Sesi login diperlukan untuk membaca chat Kelas Online." },
       { status: 401, headers: { "Cache-Control": "no-store" } }
     );
   }
@@ -63,7 +63,7 @@ export async function POST(
   const resolved = await resolveMeetingActorFromRequest(request);
   if (!resolved) {
     return NextResponse.json(
-      { ok: false, error: "Bergabung ke ruang meeting terlebih dahulu untuk mengirim pesan." },
+      { ok: false, error: "Sesi login diperlukan untuk mengirim pesan di Kelas Online." },
       { status: 401 }
     );
   }

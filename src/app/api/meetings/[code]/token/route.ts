@@ -1,13 +1,6 @@
 import { NextResponse } from "next/server";
 import { resolveAuthenticatedUserFromRequest } from "@/lib/server-lms-service";
 import {
-  attachGuestMeetingCookie,
-  createGuestActorAccount,
-  createNewGuestId,
-  readGuestMeetingTokenFromRequest,
-} from "@/lib/server-meeting-guest";
-import {
-  getClientIpFromHeaders,
   isSameOriginRequest,
   rateLimiter,
   readJsonBodyBounded,
@@ -29,11 +22,18 @@ export async function POST(
 
   const { code } = await context.params;
   const authUser = await resolveAuthenticatedUserFromRequest(request);
-  const existingGuest = authUser ? null : readGuestMeetingTokenFromRequest(request);
+  if (!authUser) {
+    return NextResponse.json(
+      {
+        ok: false,
+        requiresLogin: true,
+        error: "Sesi login diperlukan untuk bergabung ke Kelas Online.",
+      },
+      { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 
-  const rlKey = authUser
-    ? `meeting-token:${authUser.id}:${code.toUpperCase()}`
-    : `meeting-token:guest:${existingGuest?.guestId || getClientIpFromHeaders(request.headers)}:${code.toUpperCase()}`;
+  const rlKey = `meeting-token:${authUser.id}:${code.toUpperCase()}`;
 
   const rl = rateLimiter.check(rlKey, 30, 60_000);
   if (!rl.allowed) {
@@ -52,18 +52,11 @@ export async function POST(
   const providedName =
     typeof b.displayName === "string" ? b.displayName.trim() : "";
 
-  const isGuest = !authUser;
-  const guestId = existingGuest?.guestId || createNewGuestId();
-  const resolvedGuestName = providedName || existingGuest?.displayName || "";
-  const actor = authUser
-    ? authUser
-    : createGuestActorAccount(guestId, resolvedGuestName);
-
   try {
     const result = await joinRoomAndIssueToken({
       roomCode: code,
-      actor,
-      displayName: authUser ? providedName || undefined : resolvedGuestName,
+      actor: authUser,
+      displayName: providedName || undefined,
       passcode: typeof b.passcode === "string" ? b.passcode : undefined,
     });
 
@@ -74,14 +67,10 @@ export async function POST(
       );
     }
 
-    const res = NextResponse.json(result, {
+    return NextResponse.json(result, {
       status: 200,
       headers: { "Cache-Control": "no-store" },
     });
-    if (isGuest) {
-      attachGuestMeetingCookie(res, actor.id, resolvedGuestName);
-    }
-    return res;
   } catch (err) {
     console.error("[API_MEETINGS_TOKEN_ERROR]", err);
     return NextResponse.json(

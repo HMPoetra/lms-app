@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -198,7 +198,12 @@ async function applyScreenTrackTuning(
 
 export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) => {
   const router = useRouter();
-  const { currentUser, isAuthenticated } = useLMS();
+  const { currentUser, isAuthenticated, isStoreHydrated } = useLMS();
+  useEffect(() => {
+    if (isStoreHydrated && !isAuthenticated && roomCode) {
+      router.replace(`/login?next=${encodeURIComponent(`/meetings/${roomCode}`)}`);
+    }
+  }, [isAuthenticated, isStoreHydrated, roomCode, router]);
   const { notify, confirm } = useFeedback();
 
   // Room & Server Metadata
@@ -477,6 +482,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
       const tokenData = await tokenRes.json();
 
       if (!tokenRes.ok || !tokenData.ok) {
+        if (tokenRes.status === 401 || tokenData?.requiresLogin) { router.replace(`/login?next=${encodeURIComponent(`/meetings/${roomCode}`)}`); return; }
         if (tokenData.code === "DISPLAY_NAME_REQUIRED" || tokenData.code === "PASSCODE_REQUIRED") {
           router.replace(`/meetings/${encodeURIComponent(roomCode)}`);
           return;
@@ -488,7 +494,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
         } else {
           setBootState("error");
         }
-        setBootError(tokenData.error || "Gagal mendapatkan token koneksi meeting.");
+        setBootError(tokenData.error || "Gagal mendapatkan token koneksi Kelas Online.");
         return;
       }
 
@@ -1179,7 +1185,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
     if (action === "remove") {
       const accepted = await confirm({
         title: "Keluarkan Peserta?",
-        message: "Peserta akan langsung diputus dari ruang meeting ini.",
+        message: "Peserta akan langsung diputus dari ruang Kelas Online ini.",
         confirmLabel: "Ya, Keluarkan",
         variant: "danger",
       });
@@ -1372,7 +1378,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
               <RefreshCw className="w-10 h-10 text-blue-500 animate-spin mx-auto" />
               <div className="space-y-1">
                 <h1 className="text-lg font-bold text-white">
-                  Menghubungkan ke Ruang Meeting...
+                  Menghubungkan ke Ruang Kelas Online...
                 </h1>
                 <p className="text-xs text-slate-400">
                   Memverifikasi token keamanan &amp; membuka jalur WebRTC LiveKit untuk{" "}
@@ -1415,10 +1421,10 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
               <div className="space-y-1.5">
                 <h1 className="text-lg font-bold text-white">
                   {bootState === "ended"
-                    ? "Meeting Telah Berakhir"
+                    ? "Kelas Online Telah Berakhir"
                     : bootState === "removed"
                       ? "Akses Ruangan Berakhir"
-                      : "Tidak Dapat Terhubung ke Meeting"}
+                      : "Tidak Dapat Terhubung ke Kelas Online"}
                 </h1>
                 <p className="text-xs text-slate-400 leading-relaxed">
                   {bootError || "Koneksi ruang virtual telah dihentikan."}
@@ -1446,7 +1452,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
                   href={isAuthenticated ? "/meetings" : "/"}
                   className="px-4 py-2.5 rounded-xl border border-slate-700 hover:bg-slate-800 text-slate-300 text-xs font-semibold transition"
                 >
-                  {isAuthenticated ? "Daftar Meeting" : "Beranda LMS"}
+                  {isAuthenticated ? "Daftar Kelas Online" : "Beranda LMS"}
                 </Link>
               </div>
             </>

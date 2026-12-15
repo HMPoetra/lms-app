@@ -1,10 +1,6 @@
 import { NextResponse } from "next/server";
 import { resolveAuthenticatedUserFromRequest } from "@/lib/server-lms-service";
 import {
-  createGuestActorAccount,
-  readGuestMeetingTokenFromRequest,
-} from "@/lib/server-meeting-guest";
-import {
   isSameOriginRequest,
   rateLimiter,
   readJsonBodyBounded,
@@ -12,7 +8,6 @@ import {
 import { getPublicLiveKitStatus } from "@/lib/server-livekit";
 import {
   deleteVirtualRoom,
-  getPublicRoomDetailForGuest,
   getRoomDetailForUser,
   updateVirtualRoomSettings,
 } from "@/lib/server-meetings-service";
@@ -26,29 +21,9 @@ export async function GET(
   const { code } = await context.params;
   const actor = await resolveAuthenticatedUserFromRequest(request);
   if (!actor) {
-    const guest = readGuestMeetingTokenFromRequest(request);
-    const guestActor = guest
-      ? createGuestActorAccount(guest.guestId, guest.displayName)
-      : null;
-    const guestResult = await getPublicRoomDetailForGuest(code, guestActor);
-    if (!guestResult.ok) {
-      return NextResponse.json(
-        { ok: false, error: guestResult.error },
-        { status: guestResult.status, headers: { "Cache-Control": "no-store" } }
-      );
-    }
     return NextResponse.json(
-      {
-        ok: true,
-        isGuest: true,
-        guestName: guest?.displayName || null,
-        guestUserId: guest?.guestId || null,
-        room: guestResult.room,
-        participants: guestResult.participants,
-        waitingParticipants: [],
-        livekit: getPublicLiveKitStatus(),
-      },
-      { status: 200, headers: { "Cache-Control": "no-store" } }
+      { ok: false, requiresLogin: true, error: "Sesi login diperlukan untuk mengakses Kelas Online." },
+      { status: 401, headers: { "Cache-Control": "no-store" } }
     );
   }
 

@@ -342,7 +342,7 @@ export const RespondentIdentityPicker: React.FC<RespondentIdentityPickerProps> =
           </select>
           {selectedEnr && (
             <div className="text-[11px] text-slate-600">
-              Cabang / Instansi:{" "}
+              System Operasi / Instansi:{" "}
               <strong>
                 {getPlacementName(selectedEnr.placementId)} â€¢{" "}
                 {getCompanyName(selectedEnr.companyId)}
@@ -374,7 +374,7 @@ export const RespondentIdentityPicker: React.FC<RespondentIdentityPickerProps> =
               htmlFor={`${idPrefix}-manual-unit`}
               className="block text-[11px] font-semibold text-slate-700 mb-1"
             >
-              Cabang TC / Mitra / Instansi
+              System Operasi / Mitra / Instansi
             </label>
             <input
               id={`${idPrefix}-manual-unit`}

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -34,6 +34,7 @@ import type {
   ModuleTrainingHistoryRecord,
 } from "@/lib/module-history-types";
 import { ModalPortal } from "@/components/ui/ModalPortal";
+import { formatLibraryDepartmentLabel } from "@/lib/library-types";
 
 export interface ModuleTrainingHistoryModalProps {
   open: boolean;
@@ -315,8 +316,8 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
     ) {
       setErrorMsg(
         tr(
-          "Pilih minimal 1 Virtual Meeting, Quiz, atau Video/PDF/Tutorial (atau isi ringkasan minimal 5 karakter).",
-          "Select at least 1 Virtual Meeting, Quiz, or Video/PDF/Tutorial (or enter summary notes)."
+          "Pilih minimal 1 Kelas Online, Quiz, atau Video/PDF/Tutorial (atau isi ringkasan minimal 5 karakter).",
+          "Select at least 1 Online Class, Quiz, or Video/PDF/Tutorial (or enter summary notes)."
         )
       );
       return;
@@ -397,8 +398,8 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
               </h2>
               <p className="text-[11px] text-slate-500 truncate">
                 {tr(
-                  "Arsipkan Virtual Meeting yang sudah selesai bersama Quiz, Tutorial, Video, dan PDF yang telah digunakan.",
-                  "Archive completed Virtual Meetings along with used Quizzes, Tutorials, Videos, and PDFs."
+                  "Arsipkan Kelas Online yang sudah selesai bersama Quiz, Tutorial, Video, dan PDF yang telah digunakan.",
+                  "Archive completed Online Classes along with used Quizzes, Tutorials, Videos, and PDFs."
                 )}
               </p>
             </div>
@@ -523,13 +524,13 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
             </div>
           </div>
 
-          {/* 1. Virtual Meeting yang Sudah Selesai */}
+          {/* 1. Kelas Online yang Sudah Selesai */}
           <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Video className="w-4 h-4 text-emerald-700" />
                 <span className="text-xs font-extrabold text-emerald-950 uppercase">
-                  1. {tr("Virtual Meeting yang Sudah Selesai", "Completed Virtual Meetings")}
+                  1. {tr("Kelas Online yang Sudah Selesai", "Completed Online Classes")}
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
                   {selectedMeetings.length} dipilih
@@ -564,17 +565,17 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
             {loadingSources && !sources ? (
               <div className="p-4 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
                 <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
-                <span>Memuat daftar Virtual Meeting dari Supabase...</span>
+                <span>Memuat daftar Kelas Online dari Supabase...</span>
               </div>
             ) : visibleMeetings.length === 0 ? (
               <div className="p-3.5 rounded-xl bg-white border border-dashed border-emerald-300 text-xs text-slate-600 text-center space-y-1">
                 <p className="font-semibold">
                   {endedMeetingCount === 0
-                    ? "Belum ada Virtual Meeting berstatus Selesai (Ended)."
-                    : "Tidak ada Virtual Meeting yang cocok."}
+                    ? "Belum ada Kelas Online berstatus Selesai (Ended)."
+                    : "Tidak ada Kelas Online yang cocok."}
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Setelah Anda membuat Virtual Meeting dan menekan Akhiri Meeting, ruang tersebut otomatis muncul di sini â€” atau centang &ldquo;Tampilkan semua status&rdquo;.
+                  Setelah Anda membuat Kelas Online dan menekan Akhiri Kelas Online, ruang tersebut otomatis muncul di sini — atau centang &ldquo;Tampilkan semua status&rdquo;.
                 </p>
               </div>
             ) : (
@@ -895,7 +896,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                             {lib.title}
                           </div>
                           <div className="text-[10px] text-slate-500 truncate">
-                            {lib.parentTitle} â€¢ {lib.division}
+                            {lib.parentTitle} • {formatLibraryDepartmentLabel(lib.division)}
                           </div>
                         </div>
                       </button>

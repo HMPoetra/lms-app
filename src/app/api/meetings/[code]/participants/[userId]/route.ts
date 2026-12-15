@@ -68,15 +68,6 @@ export async function POST(
 
   const { code, userId } = await context.params;
   const decodedTargetUserId = decodeURIComponent(userId);
-  if (
-    resolved.isGuest &&
-    ((action !== "raise_hand" && action !== "lower_hand") || decodedTargetUserId !== actor.id)
-  ) {
-    return NextResponse.json(
-      { ok: false, error: "Peserta tamu hanya dapat mengubah status angkat tangan miliknya sendiri." },
-      { status: 403 }
-    );
-  }
 
   const result = await performParticipantAction({
     roomCode: code,

@@ -10,6 +10,7 @@ import {
   Camera,
   CameraOff,
   CheckCircle2,
+  ClipboardList,
   Clock,
   Copy,
   KeyRound,
@@ -43,7 +44,7 @@ interface MediaDeviceOption {
 export default function PreJoinLobbyPage() {
   const params = useParams<{ code: string }>();
   const router = useRouter();
-  const { currentUser, isAuthenticated } = useLMS();
+  const { currentUser, isAuthenticated, isStoreHydrated } = useLMS();
   const { notify } = useFeedback();
 
   const roomCode = decodeURIComponent(String(params?.code || "")).toUpperCase();
@@ -114,11 +115,13 @@ export default function PreJoinLobbyPage() {
         cache: "no-store",
       });
       const data = await res.json();
+      if (res.status === 401 || data?.requiresLogin) {
+        setRequiresLogin(true);
+        router.replace(`/login?next=${encodeURIComponent(`/meetings/${roomCode}`)}`);
+        return;
+      }
       if (!res.ok || !data.ok) {
-        if (res.status === 401) {
-          setRequiresLogin(true);
-        }
-        setRoomError(data.error || "Ruang meeting tidak ditemukan.");
+        setRoomError(data.error || "Ruang Kelas Online tidak ditemukan.");
         setRoom(null);
         return;
       }
@@ -134,15 +137,19 @@ export default function PreJoinLobbyPage() {
         setWaitingState("rejected");
       }
     } catch {
-      setRoomError("Gagal menghubungi server meeting. Periksa koneksi internet Anda.");
+      setRoomError("Gagal menghubungi server Kelas Online. Periksa koneksi internet Anda.");
     } finally {
       setLoadingRoom(false);
     }
-  }, [roomCode]);
+  }, [roomCode, router]);
 
   useEffect(() => {
+    if (isStoreHydrated && !isAuthenticated && roomCode) {
+      router.replace(`/login?next=${encodeURIComponent(`/meetings/${roomCode}`)}`);
+      return;
+    }
     fetchRoomInfo();
-  }, [fetchRoomInfo]);
+  }, [fetchRoomInfo, isAuthenticated, isStoreHydrated, roomCode, router]);
 
   const refreshDevices = useCallback(async () => {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) return;
@@ -482,8 +489,12 @@ export default function PreJoinLobbyPage() {
         }),
       });
       const data = await res.json();
+      if (res.status === 401 || data?.requiresLogin) {
+        router.replace(`/login?next=${encodeURIComponent(`/meetings/${room.roomCode}`)}`);
+        return;
+      }
       if (!res.ok || !data.ok) {
-        setJoinError(data.error || "Tidak dapat bergabung ke ruang meeting.");
+        setJoinError(data.error || "Tidak dapat bergabung ke ruang Kelas Online.");
         return;
       }
 
@@ -509,7 +520,7 @@ export default function PreJoinLobbyPage() {
         <div className="max-w-5xl w-full bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
           <RefreshCw className="w-6 h-6 text-blue-600 animate-spin mx-auto" />
           <p className="text-sm font-semibold text-slate-700">
-            Memuat ruang meeting {roomCode}...
+            Memuat ruang Kelas Online {roomCode}...
           </p>
         </div>
       </div>
@@ -523,7 +534,7 @@ export default function PreJoinLobbyPage() {
           <ShieldAlert className="w-10 h-10 text-rose-500 mx-auto" />
           <div className="space-y-1">
             <h1 className="text-lg font-bold text-slate-900">
-              {requiresLogin ? "Login Diperlukan untuk Ruang Privat" : "Ruang Meeting Tidak Dapat Diakses"}
+              {requiresLogin ? "Login Diperlukan untuk Kelas Online" : "Kelas Online Tidak Dapat Diakses"}
             </h1>
             <p className="text-xs text-slate-500">{roomError || "Room tidak ditemukan."}</p>
           </div>
@@ -540,7 +551,7 @@ export default function PreJoinLobbyPage() {
               href={isAuthenticated ? "/meetings" : "/"}
               className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold"
             >
-              {isAuthenticated ? "Kembali ke Daftar Meeting" : "Ke Beranda"}
+              {isAuthenticated ? "Kembali ke Daftar Kelas Online" : "Ke Beranda"}
             </Link>
             <button
               type="button"
@@ -556,43 +567,48 @@ export default function PreJoinLobbyPage() {
   }
 
   return (
-    <div className={`max-w-6xl mx-auto space-y-5 ${!isAuthenticated ? "py-6 px-4 sm:px-6" : ""}`}>
+    <div className="max-w-6xl mx-auto space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Link
-            href={isAuthenticated ? "/meetings" : "/"}
+            href="/meetings"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-blue-600 transition"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>{isAuthenticated ? "Kembali ke Daftar Virtual Meeting" : "Beranda LMS"}</span>
+            <span>Kembali ke Daftar Kelas Online</span>
           </Link>
-          {!isAuthenticated && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
-              Akses Tamu Via Link (Tanpa Login)
-            </span>
-          )}
         </div>
 
-        <button
-          type="button"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(buildMeetingInviteUrl(room.roomCode));
-              notify({
-                type: "success",
-                title: "Tautan Disalin",
-                message: `Link meeting ${room.roomCode} berhasil disalin.`,
-                category: "Meeting",
-              });
-            } catch {
-              // ignore
-            }
-          }}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700"
-        >
-          <Copy className="w-3.5 h-3.5 text-blue-600" />
-          <span>Salin Link ({room.roomCode})</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={`/meetings/${encodeURIComponent(room.roomCode)}/detail`}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700"
+          >
+            <ClipboardList className="w-3.5 h-3.5 text-blue-600" />
+            <span>Detail & Absensi</span>
+          </Link>
+
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(buildMeetingInviteUrl(room.roomCode));
+                notify({
+                  type: "success",
+                  title: "Tautan Disalin",
+                  message: `Link Kelas Online ${room.roomCode} berhasil disalin.`,
+                  category: "Kelas Online",
+                });
+              } catch {
+                // ignore
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700"
+          >
+            <Copy className="w-3.5 h-3.5 text-blue-600" />
+            <span>Salin Link ({room.roomCode})</span>
+          </button>
+        </div>
       </div>
 
       {!browserSupported && (
@@ -879,12 +895,22 @@ export default function PreJoinLobbyPage() {
               </p>
             </div>
           ) : room.roomStatus === "ended" ? (
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-center space-y-2">
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-center space-y-3">
               <CheckCircle2 className="w-8 h-8 text-slate-400 mx-auto" />
-              <h3 className="text-sm font-bold text-slate-800">Meeting Telah Berakhir</h3>
-              <p className="text-xs text-slate-500">
-                Sesi ini sudah ditutup oleh Host. Anda tidak dapat lagi bergabung ke ruangan ini.
-              </p>
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-slate-800">Kelas Online Telah Berakhir</h3>
+                <p className="text-xs text-slate-500">
+                  Sesi ini sudah ditutup oleh Host. Anda dapat melihat rekap absensi, durasi
+                  kehadiran, dan riwayat chat pada halaman detail sesi.
+                </p>
+              </div>
+              <Link
+                href={`/meetings/${encodeURIComponent(room.roomCode)}/detail`}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition"
+              >
+                <ClipboardList className="w-4 h-4" />
+                <span>Lihat Detail Sesi & History Absensi</span>
+              </Link>
             </div>
           ) : (
             <div className="space-y-4">
@@ -897,7 +923,7 @@ export default function PreJoinLobbyPage() {
                   maxLength={80}
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder={isAuthenticated ? "Nama Anda di ruang meeting" : "Tulis nama lengkap Anda sebelum gabung"}
+                  placeholder="Nama Anda di ruang Kelas Online"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-blue-500"
                 />
               </div>
@@ -905,7 +931,7 @@ export default function PreJoinLobbyPage() {
               {room.hasPassword && !room.canModerate && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Password Meeting <span className="text-rose-500">*</span>
+                    Password Kelas Online <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
                     <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />

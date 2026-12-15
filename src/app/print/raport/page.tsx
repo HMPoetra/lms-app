@@ -252,7 +252,7 @@ function RaportPrintContent() {
               <strong className="text-slate-900">{getPositionName(enrollment.jobPositionId)}</strong>
             </div>
             <div className="flex justify-between border-b border-slate-200 pb-1">
-              <span className="text-slate-500">Unit Penempatan:</span>
+              <span className="text-slate-500">System Operasi:</span>
               <strong className="text-slate-900">{getPlacementName(enrollment.placementId)}</strong>
             </div>
             <div className="flex justify-between">

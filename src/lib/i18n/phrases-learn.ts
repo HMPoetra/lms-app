@@ -12,7 +12,7 @@ export const PHRASES_LEARN: Record<string, string> = {
   "Offline (Tatap Muka / Lab TC)": "Offline (In-Person / TC Lab)",
   "Offline (Tatap Muka / Praktik Lab)": "Offline (In-Person / Lab Practice)",
   "Online (Virtual)": "Online (Virtual)",
-  "Online (Virtual Meet)": "Online (Virtual Meet)",
+  "Online (Kelas Online)": "Online (Online Class)",
   "Hybrid (Gabungan Daring & Tatap Muka)": "Hybrid (Online & In-Person)",
   "Hybrid (Tatap Muka & Virtual)": "Hybrid (In-Person & Virtual)",
   "Tatap Muka": "In-Person",
@@ -26,8 +26,8 @@ export const PHRASES_LEARN: Record<string, string> = {
   "Jam Pelatihan": "Training Hours",
   "Jam Belajar Total": "Total Learning Hours",
   "Distribusi Status Peserta per Regional TC": "Trainee Status Distribution by Regional TC",
-  "Completed, On Progress, Pending, dan Cancelled per lokasi penempatan":
-    "Completed, In Progress, Pending, and Cancelled per placement location",
+  "Completed, On Progress, Pending, dan Cancelled per System Operasi":
+    "Completed, In Progress, Pending, and Cancelled per Operations System",
   "Akumulasi jam pembelajaran & volume peserta batch":
     "Accumulated learning hours & batch trainee volume",
   "Rata-rata Capaian per Kategori Evaluasi": "Average Score by Evaluation Category",
@@ -89,8 +89,8 @@ export const PHRASES_LEARN: Record<string, string> = {
     "Preparing dynamic lesson sequence, quiz packages, and module prerequisite rules...",
   "Manajemen Modul, Materi & Silabus Pembelajaran":
     "Module, Material & Curriculum Syllabus Management",
-  "Kelola Modul Pelatihan (lengkap lifecycle Draft → Approved → Archived), Materi Silabus, Sekolah Berjenjang, serta Konfigurasi Bobot & Kategori Evaluasi.":
-    "Manage Training Modules (full Draft → Approved → Archived lifecycle), Syllabus Materials, Tiered Programs, and Evaluation Weight & Category Config.",
+  "Kelola Modul Pelatihan (lengkap lifecycle Draft → Approved → Archived), Materi Silabus, Megavision Future Leader, serta Konfigurasi Bobot & Kategori Evaluasi.":
+    "Manage Training Modules (full Draft → Approved → Archived lifecycle), Syllabus Materials, Megavision Future Leader, and Evaluation Weight & Category Config.",
   "Buat Modul Baru": "Create New Module",
   "Buat Modul Pelatihan Baru": "Create New Training Module",
   "Buat Modul & Silabus Baru": "Create New Module & Syllabus",
@@ -177,7 +177,7 @@ export const PHRASES_LEARN: Record<string, string> = {
     "Adjust the verification filter or create a new learning module.",
   "Owner / Instruktur": "Owner / Instructor",
   "Training Name & Modul": "Training Name & Module",
-  "Modul & Penempatan": "Module & Placement",
+  "Modul & System Operasi": "Module & Operations System",
   "Modul & Program Training": "Module & Training Program",
   "Modul & Silabus": "Modules & Syllabus",
   "Buka silabus lengkap modul ini": "Open full syllabus for this module",
@@ -229,8 +229,8 @@ export const PHRASES_LEARN: Record<string, string> = {
   "di daftar materi.": "column in the material list.",
   "Urutan terpadu Materi, Quiz, Games & Ujian — tersinkron langsung dengan Portal Trainee.":
     "Unified sequence of Materials, Quizzes, Games & Exams — synced directly with the Trainee Portal.",
-  "Tambahkan materi dokumen/video, sisipkan sesi Virtual Meeting, kuis, atau ujian akhir ber-checkpoint.":
-    "Add document/video materials, insert Virtual Meeting sessions, quizzes, or checkpoint-gated final exams.",
+  "Tambahkan materi dokumen/video, sisipkan sesi Kelas Online, kuis, atau ujian akhir ber-checkpoint.":
+    "Add document/video materials, insert Online Class sessions, quizzes, or checkpoint-gated final exams.",
   "Belum ada materi maupun paket evaluasi pada modul ini. Gunakan panel di sebelah kanan untuk menambahkan materi, kuis, atau ujian akhir.":
     "No materials or evaluation packages in this module yet. Use the right panel to add lessons, quizzes, or a final exam.",
   "Pelajaran": "Lesson",
@@ -257,8 +257,8 @@ export const PHRASES_LEARN: Record<string, string> = {
     "The lesson or quiz you are looking for is unavailable or not part of your module.",
   "Setelah selesai mempelajari materi di atas, tekan tombol":
     "After finishing the material above, press",
-  "Setelah selesai mengikuti sesi meeting di atas, tekan tombol":
-    "After finishing the meeting session above, press",
+  "Setelah selesai mengikuti sesi Kelas Online di atas, tekan tombol":
+    "After finishing the Online Class session above, press",
   "untuk melanjutkan ke pelajaran berikutnya.": "to continue to the next lesson.",
   "Lanjutkan Materi & Quiz": "Continue Materials & Quizzes",
   "Mulai dari Sini": "Start Here",
@@ -339,7 +339,7 @@ export const PHRASES_LEARN: Record<string, string> = {
   "Panduan tugas harian, slide, dan template kerja":
     "Daily task guides, slides, and work templates",
   "SOP, buku saku, dan diagram resmi": "SOPs, handbooks, and official diagrams",
-  "Video panduan praktik per divisi": "Practice video guides by division",
+  "Video panduan praktik per department": "Practice video guides by department",
   "Langkah cepat, checklist, dan solusi kendala": "Quick steps, checklists, and troubleshooting tips",
 
   // Quiz Insertion, Checkpoint Gating & Final Exam Lock
@@ -857,23 +857,21 @@ export const PHRASES_LEARN: Record<string, string> = {
     "The trainee will be removed from this batch schedule and attendance for this session archived.",
   "Semua Bulan (Jan - Des)": "All Months (Jan - Dec)",
 
-  // Tiered School Programs (Sekolah Berjenjang)
-  "Sekolah Berjenjang": "Tiered School",
-  "Sekolah Berjenjang (": "Tiered School (",
-  "Program Sekolah Berjenjang": "Tiered School Programs",
-  "Buat Program Sekolah Berjenjang": "Create Tiered School Program",
-  "Buat Program Sekolah Berjenjang Baru": "Create New Tiered School Program",
-  "Edit Program Sekolah Berjenjang": "Edit Tiered School Program",
+  // Megavision Future Leader Programs
+  "Megavision Future Leader": "Megavision Future Leader",
+  "Megavision Future Leader (": "Megavision Future Leader (",
+  "Buat Program Megavision Future Leader": "Create Megavision Future Leader Program",
+  "Edit Program Megavision Future Leader": "Edit Megavision Future Leader Program",
   "Tutup Edit Program": "Close Program Editor",
-  "Nama Program Sekolah Berjenjang": "Tiered School Program Title",
-  "Contoh: Sekolah Berjenjang Teknisi FTTH Level 1 - Level 3":
-    "Example: Tiered Technician School FTTH Level 1 - Level 3",
-  "Belum Ada Program Sekolah Berjenjang": "No Tiered School Programs Yet",
+  "Nama Program Megavision Future Leader": "Megavision Future Leader Program Title",
+  "Contoh: Megavision Future Leader Teknisi FTTH Level 1 - Level 3":
+    "Example: Megavision Future Leader FTTH Technician Level 1 - Level 3",
+  "Belum Ada Program Megavision Future Leader": "No Megavision Future Leader Programs Yet",
   "Belum Ada Program Pelatihan Terdaftar": "No Training Programs Registered Yet",
-  "Buat program berjenjang pertama untuk menyusun kurikulum multi-sesi beserta Modul, Quiz/Games, dan Studi Kasus per sesi.":
-    "Create your first tiered program to organize multi-session curricula with Modules, Quizzes/Games, and Case Studies per session.",
-  "Informasi Program Sekolah Berjenjang berhasil diperbarui.":
-    "Tiered School Program details updated.",
+  "Buat program Megavision Future Leader pertama untuk menyusun kurikulum multi-sesi beserta Modul, Quiz/Games, dan Studi Kasus per sesi.":
+    "Create your first Megavision Future Leader program to organize multi-session curricula with Modules, Quizzes/Games, and Case Studies per session.",
+  "Informasi Megavision Future Leader berhasil diperbarui.":
+    "Megavision Future Leader details updated.",
   "Kurikulum Multi-Sesi & Penambahan Berkala": "Multi-Session Curriculum & Incremental Rollout",
   "Susun kurikulum bertahap lebih dari 1 sesi yang bisa ditambahkan secara berkala. Setiap sesi dapat memuat":
     "Design a staged multi-session curriculum with incremental rollout. Each session can contain",
@@ -974,8 +972,8 @@ export const PHRASES_LEARN: Record<string, string> = {
   "Jam Standar": "Standard Hours",
   "Evaluasi kompetensi peserta sesuai silabus.":
     "Evaluate trainee competencies per syllabus.",
-  "Modul pelatihan, materi pembelajaran, sekolah berjenjang, bobot kategori penilaian, dan lifecycle verifikasi.":
-    "Training modules, syllabus lessons, tiered school tracks, category grading weights, and verification lifecycle.",
+  "Modul pelatihan, materi pembelajaran, Megavision Future Leader, bobot kategori penilaian, dan lifecycle verifikasi.":
+    "Training modules, syllabus lessons, Megavision Future Leader, category grading weights, and verification lifecycle.",
   "Ringkasan jumlah peserta, kelulusan, jam belajar, dan persetujuan modul.":
     "Overview of trainee volume, pass rates, learning hours, and module approvals.",
   "Berikan catatan revisi agar Trainer dapat memperbaiki dan mengajukan ulang modul ini.":
@@ -989,7 +987,7 @@ export const PHRASES_LEARN: Record<string, string> = {
   "Akses Evaluasi": "Evaluation Access",
   "Akses kuis virtual_session otomatis terbuka.":
     "virtual_session quiz access automatically unlocked.",
-  "Mode Sesi Virtual Meeting Aktif": "Virtual Meeting Session Mode Active",
+  "Mode Sesi Kelas Online Aktif": "Online Class Session Mode Active",
   "Terintegrasi Modul & Silabus": "Integrated with Modules & Syllabus",
   "Terhubung ke": "Linked to",
   "Terdaftar di Modul": "Enrolled in Module",

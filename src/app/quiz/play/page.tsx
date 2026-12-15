@@ -13,10 +13,11 @@ import {
   Hash,
   ImagePlus,
   Loader2,
+  Lock,
   LogIn,
   QrCode,
-  Sparkles,
 } from "lucide-react";
+import { useLMS } from "@/context/LMSContext";
 import { normalizeQuizShareCode } from "@/lib/lms-engine";
 
 interface BarcodeDetectorLike {
@@ -47,6 +48,7 @@ function extractQuizCodeFromQrText(rawText: string): string {
 
 export default function PublicQuizHubPage() {
   const router = useRouter();
+  const { isAuthenticated, isStoreHydrated, currentUser } = useLMS();
   const [codeInput, setCodeInput] = useState("");
   const [checking, setChecking] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -90,6 +92,12 @@ export default function PublicQuizHubPage() {
         setErrorMsg("Masukkan Kode Unik terlebih dahulu.");
         return;
       }
+      if (isStoreHydrated && !isAuthenticated) {
+        stopCamera();
+        const nextUrl = `/quiz/play/${encodeURIComponent(cleaned)}`;
+        router.push(`/login?next=${encodeURIComponent(nextUrl)}`);
+        return;
+      }
       setChecking(true);
       setErrorMsg(null);
       try {
@@ -98,6 +106,12 @@ export default function PublicQuizHubPage() {
           { cache: "no-store" }
         );
         const data = await res.json().catch(() => ({}));
+        if (res.status === 401 || data?.requiresLogin) {
+          stopCamera();
+          const nextUrl = `/quiz/play/${encodeURIComponent(cleaned)}`;
+          router.push(`/login?next=${encodeURIComponent(nextUrl)}`);
+          return;
+        }
         if (!res.ok || !data.ok) {
           setErrorMsg(
             data.error ||
@@ -114,7 +128,7 @@ export default function PublicQuizHubPage() {
         setChecking(false);
       }
     },
-    [router, stopCamera]
+    [isAuthenticated, isStoreHydrated, router, stopCamera]
   );
 
   const startQrScanner = async () => {
@@ -216,13 +230,22 @@ export default function PublicQuizHubPage() {
           <span>Beranda LMS</span>
         </Link>
 
-        <Link
-          href="/login"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 transition"
-        >
-          <LogIn className="w-3.5 h-3.5 text-blue-600" />
-          <span>Login Akun</span>
-        </Link>
+        {isAuthenticated ? (
+          <Link
+            href={currentUser.role === "trainee" ? "/trainee-portal" : "/dashboard"}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 transition"
+          >
+            <span>{currentUser.fullName}</span>
+          </Link>
+        ) : (
+          <Link
+            href="/login?next=%2Fquiz%2Fplay"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 transition"
+          >
+            <LogIn className="w-3.5 h-3.5 text-blue-600" />
+            <span>Login Akun</span>
+          </Link>
+        )}
       </header>
 
       <main className="max-w-2xl w-full mx-auto my-6 space-y-5">
@@ -231,16 +254,20 @@ export default function PublicQuizHubPage() {
             <div className="w-12 h-12 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center mx-auto">
               <Gamepad2 className="w-6 h-6" />
             </div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Akses Publik Tanpa Login</span>
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
+              <Lock className="w-3.5 h-3.5" />
+              <span>
+                {isAuthenticated
+                  ? `Login aktif: ${currentUser.fullName}`
+                  : "Wajib Login Akun LMS Setelah Input Kode"}
+              </span>
             </div>
             <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
               Masuk Quiz, Games SOP, &amp; Teka-Teki Silang
             </h1>
             <p className="text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
               Masukkan <strong>Kode Unik</strong> dari trainer Anda atau pindai{" "}
-              <strong>QR Barcode</strong> untuk langsung mengerjakan evaluasi.
+              <strong>QR Barcode</strong>. Jika belum masuk, Anda akan diarahkan ke halaman login terlebih dahulu sebelum mengerjakan.
             </p>
           </div>
 

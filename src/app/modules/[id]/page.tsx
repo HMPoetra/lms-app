@@ -173,6 +173,7 @@ export default function ModuleSubMaterialsPage() {
     | "Text"
     | "Praktik"
     | "Checkpoint"
+    | "Kelas Online"
     | "Virtual Meeting"
     | "Quiz"
   >("PDF");
@@ -353,8 +354,8 @@ export default function ModuleSubMaterialsPage() {
     (currentUser?.role === "trainer" &&
       Boolean(
         activeModule &&
-          (activeModule.ownerTrainerId === currentUser.id ||
-            activeModule.createdBy === currentUser.id)
+        (activeModule.ownerTrainerId === currentUser.id ||
+          activeModule.createdBy === currentUser.id)
       ));
 
   useEffect(() => {
@@ -475,17 +476,17 @@ export default function ModuleSubMaterialsPage() {
         notify({
           type: "warning",
           title: "Belum Ada Room Terpilih",
-          message: "Pilih Virtual Meeting Room tersedia atau beralih ke tab Buat Room Baru.",
+          message: "Pilih ruang Kelas Online tersedia atau beralih ke tab Buat Room Baru.",
           category: "Silabus",
         });
         return;
       }
       const title =
-        meetingMatTitle.trim() || `Sesi Virtual Meeting: ${selectedMeetingRoom.roomName}`;
+        meetingMatTitle.trim() || `Sesi Kelas Online: ${selectedMeetingRoom.roomName}`;
       addMaterial({
         moduleId: activeModule.id,
         materialTitle: title,
-        contentType: "Virtual Meeting",
+        contentType: "Kelas Online",
         contentUrl: `/meetings/${encodeURIComponent(selectedMeetingRoom.roomCode)}`,
         description:
           meetingMatDesc.trim() ||
@@ -512,7 +513,7 @@ export default function ModuleSubMaterialsPage() {
       notify({
         type: "warning",
         title: "Nama Sesi Wajib Diisi",
-        message: "Masukkan judul sesi Virtual Meeting minimal 3 karakter.",
+        message: "Masukkan judul sesi Kelas Online minimal 3 karakter.",
         category: "Silabus",
       });
       return;
@@ -536,7 +537,7 @@ export default function ModuleSubMaterialsPage() {
           roomName: roomTitle,
           roomDescription:
             meetingMatDesc.trim() ||
-            `Sesi Virtual Meeting untuk modul ${activeModule.moduleCode} — ${activeModule.moduleTitle}.`,
+            `Sesi Kelas Online untuk modul ${activeModule.moduleCode} — ${activeModule.moduleTitle}.`,
           roomVisibility: newMeetingVisibility,
           passcode: newMeetingPasscode.trim() || undefined,
           maxParticipants: 50,
@@ -551,7 +552,7 @@ export default function ModuleSubMaterialsPage() {
         notify({
           type: "error",
           title: "Gagal Membuat Room",
-          message: data.error || "Tidak dapat membuat ruang Virtual Meeting baru.",
+          message: data.error || "Tidak dapat membuat ruang Kelas Online baru.",
           category: "Meeting",
         });
         return;
@@ -561,11 +562,11 @@ export default function ModuleSubMaterialsPage() {
       addMaterial({
         moduleId: activeModule.id,
         materialTitle: roomTitle,
-        contentType: "Virtual Meeting",
+        contentType: "Kelas Online",
         contentUrl: `/meetings/${encodeURIComponent(createdRoom.roomCode)}`,
         description:
           meetingMatDesc.trim() ||
-          `Sesi Virtual Meeting (${createdRoom.roomCode}) terhubung langsung dengan modul ${activeModule.moduleCode}.`,
+          `Sesi Kelas Online (${createdRoom.roomCode}) terhubung langsung dengan modul ${activeModule.moduleCode}.`,
         zoomMeetingTitle: createdRoom.roomName,
         sequenceOrder: targetOrder,
         estimatedMinutes: duration,
@@ -586,7 +587,7 @@ export default function ModuleSubMaterialsPage() {
       notify({
         type: "error",
         title: "Koneksi Gagal",
-        message: "Gagal menghubungi server untuk membuat Virtual Meeting Room.",
+        message: "Gagal menghubungi server untuk membuat ruang Kelas Online.",
         category: "Meeting",
       });
     } finally {
@@ -847,6 +848,7 @@ export default function ModuleSubMaterialsPage() {
         return <Wrench className="w-4 h-4 text-emerald-600" />;
       case "Checkpoint":
         return <CheckCircle2 className="w-4 h-4 text-cyan-600" />;
+      case "Kelas Online":
       case "Virtual Meeting":
         return <Radio className="w-4 h-4 text-emerald-600" />;
       case "Quiz":
@@ -984,22 +986,20 @@ export default function ModuleSubMaterialsPage() {
               <button
                 type="button"
                 onClick={handleToggleModuleInbox}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 border text-[11px] font-bold transition ${
-                  pendingModuleInboxCount > 0
-                    ? "border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900"
-                    : inboxOpen
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 border text-[11px] font-bold transition ${pendingModuleInboxCount > 0
+                  ? "border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900"
+                  : inboxOpen
                     ? "border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800"
                     : "border-slate-200 bg-slate-50 hover:bg-amber-50 text-slate-700 hover:text-amber-900"
-                }`}
+                  }`}
               >
                 <Inbox
-                  className={`w-3 h-3 ${
-                    pendingModuleInboxCount > 0
-                      ? "text-amber-600"
-                      : inboxOpen
+                  className={`w-3 h-3 ${pendingModuleInboxCount > 0
+                    ? "text-amber-600"
+                    : inboxOpen
                       ? "text-emerald-600"
                       : "text-amber-700"
-                  }`}
+                    }`}
                 />
                 <span>Inbox Tugas Mandiri</span>
                 {pendingModuleInboxCount > 0 ? (
@@ -1196,15 +1196,13 @@ export default function ModuleSubMaterialsPage() {
                     onDrop={(e) => {
                       if (matIdx >= 0) handleDrop(e, matIdx);
                     }}
-                    className={`p-3.5 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 select-none ${
-                      mat ? "cursor-grab active:cursor-grabbing" : ""
-                    } ${vStyle.stripClass} ${
-                      isDragging
+                    className={`p-3.5 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 select-none ${mat ? "cursor-grab active:cursor-grabbing" : ""
+                      } ${vStyle.stripClass} ${isDragging
                         ? "opacity-30 border-dashed border-blue-500 bg-blue-50/50 scale-[0.99]"
                         : isOver
                           ? "border-2 border-blue-600 bg-blue-50/80 shadow-md"
                           : "bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/60"
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       {/* Drag Grip Handle */}
@@ -1214,9 +1212,8 @@ export default function ModuleSubMaterialsPage() {
                             ? "Tahan & geser untuk mengubah urutan"
                             : "Evaluasi otomatis dari Bank Soal (Sisipkan ke silabus untuk atur posisi)"
                         }
-                        className={`p-1 shrink-0 ${
-                          mat ? "text-slate-400 hover:text-slate-700" : "text-slate-200"
-                        }`}
+                        className={`p-1 shrink-0 ${mat ? "text-slate-400 hover:text-slate-700" : "text-slate-200"
+                          }`}
                       >
                         <GripVertical className="w-3.5 h-3.5" />
                       </div>
@@ -1291,7 +1288,7 @@ export default function ModuleSubMaterialsPage() {
                             </span>
                           )}
                           {mat &&
-                            (mat.contentType === "Virtual Meeting" ||
+                            (mat.contentType === "Kelas Online" || mat.contentType === "Virtual Meeting" ||
                               Boolean(detectInternalMeetingCode(mat.contentUrl))) && (
                               <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1">
                                 <Radio className="w-2.5 h-2.5 text-emerald-600" />
@@ -1362,21 +1359,21 @@ export default function ModuleSubMaterialsPage() {
                         <>
                           {!isQuiz &&
                             !isExam &&
-                            (mat.contentType === "Virtual Meeting" ||
+                            (mat.contentType === "Kelas Online" || mat.contentType === "Virtual Meeting" ||
                               Boolean(detectInternalMeetingCode(mat.contentUrl))) && (
                               <Link
                                 href={
                                   detectInternalMeetingCode(mat.contentUrl)
                                     ? `/meetings/${encodeURIComponent(
-                                        detectInternalMeetingCode(mat.contentUrl)!
-                                      )}`
+                                      detectInternalMeetingCode(mat.contentUrl)!
+                                    )}`
                                     : "/meetings"
                                 }
                                 className="h-7 px-2.5 rounded-lg text-[10px] font-bold border border-emerald-300 bg-emerald-50 hover:bg-emerald-600 text-emerald-800 hover:text-white transition flex items-center gap-1 mr-0.5"
-                                title="Masuk ke Pre-Join Lobby Virtual Meeting Room ini"
+                                title="Masuk ke Pre-Join Lobby Kelas Online ini"
                               >
                                 <Video className="w-2.5 h-2.5" />
-                                <span>Masuk Meeting</span>
+                                <span>Masuk Kelas Online</span>
                               </Link>
                             )}
                           {!isQuiz && !isExam && mat.contentUrl && !mat.contentUrl.startsWith("#") && (
@@ -1535,7 +1532,7 @@ export default function ModuleSubMaterialsPage() {
               Tambah &amp; Sisipkan Komponen Silabus
             </h2>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Tambahkan materi dokumen/video, sisipkan sesi Virtual Meeting, kuis, atau ujian akhir ber-checkpoint.
+              Tambahkan materi dokumen/video, sisipkan sesi Kelas Online, kuis, atau ujian akhir ber-checkpoint.
             </p>
           </div>
 
@@ -1585,9 +1582,8 @@ export default function ModuleSubMaterialsPage() {
                 }`}
             >
               <Video
-                className={`w-3 h-3 ${
-                  subMatTab === "meeting" ? "text-emerald-100" : "text-emerald-600"
-                }`}
+                className={`w-3 h-3 ${subMatTab === "meeting" ? "text-emerald-100" : "text-emerald-600"
+                  }`}
               />
               <span>Sesi Meeting</span>
             </button>
@@ -1627,7 +1623,7 @@ export default function ModuleSubMaterialsPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-extrabold text-emerald-950 uppercase flex items-center gap-1.5">
                   <Video className="w-3.5 h-3.5 text-emerald-600" />
-                  Sisipkan Sesi Virtual Meeting
+                  Sisipkan Sesi Kelas Online
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -1655,22 +1651,20 @@ export default function ModuleSubMaterialsPage() {
                 <button
                   type="button"
                   onClick={() => setMeetingInsertMode("existing")}
-                  className={`py-1.5 px-2 rounded-lg transition ${
-                    meetingInsertMode === "existing"
-                      ? "bg-emerald-600 text-white"
-                      : "text-slate-600 hover:bg-emerald-50"
-                  }`}
+                  className={`py-1.5 px-2 rounded-lg transition ${meetingInsertMode === "existing"
+                    ? "bg-emerald-600 text-white"
+                    : "text-slate-600 hover:bg-emerald-50"
+                    }`}
                 >
                   Pilih Room ({meetingRooms.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => setMeetingInsertMode("create")}
-                  className={`py-1.5 px-2 rounded-lg transition ${
-                    meetingInsertMode === "create"
-                      ? "bg-emerald-600 text-white"
-                      : "text-slate-600 hover:bg-emerald-50"
-                  }`}
+                  className={`py-1.5 px-2 rounded-lg transition ${meetingInsertMode === "create"
+                    ? "bg-emerald-600 text-white"
+                    : "text-slate-600 hover:bg-emerald-50"
+                    }`}
                 >
                   + Buat Room Baru
                 </button>
@@ -1682,7 +1676,7 @@ export default function ModuleSubMaterialsPage() {
                     <>
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          Pilih Virtual Meeting Room Aktif / Terjadwal:
+                          Pilih Ruang Kelas Online Aktif / Terjadwal:
                         </label>
                         <select
                           value={selectedMeetingRoom?.roomCode || ""}
@@ -1720,7 +1714,7 @@ export default function ModuleSubMaterialsPage() {
                   ) : (
                     <div className="p-3 rounded-xl bg-white border border-dashed border-emerald-300 text-center space-y-2">
                       <p className="text-xs font-semibold text-slate-700">
-                        Belum ada Virtual Meeting Room aktif/terjadwal.
+                        Belum ada ruang Kelas Online aktif/terjadwal.
                       </p>
                       <button
                         type="button"
@@ -1741,7 +1735,7 @@ export default function ModuleSubMaterialsPage() {
                       maxLength={150}
                       placeholder={
                         selectedMeetingRoom
-                          ? `Sesi Virtual Meeting: ${selectedMeetingRoom.roomName}`
+                          ? `Sesi Kelas Online: ${selectedMeetingRoom.roomName}`
                           : "Contoh: Sesi Live Diskusi & Q&A Modul"
                       }
                       value={meetingMatTitle}
@@ -1894,7 +1888,7 @@ export default function ModuleSubMaterialsPage() {
               {endedMeetingCount > 0 && canManageHistory && (
                 <div className="p-2.5 rounded-xl bg-white border border-blue-200 flex items-center justify-between gap-2">
                   <span className="text-[11px] text-slate-700">
-                    Tersedia <strong className="text-blue-700">{endedMeetingCount}</strong> Virtual Meeting yang sudah selesai digunakan.
+                    Tersedia <strong className="text-blue-700">{endedMeetingCount}</strong> Kelas Online yang sudah selesai digunakan.
                   </span>
                   <button
                     type="button"
@@ -2100,7 +2094,7 @@ export default function ModuleSubMaterialsPage() {
                   onChange={(e) => setQuizLockType(e.target.value as any)}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold bg-white text-slate-900 focus:outline-none focus:border-blue-500"
                 >
-                  <option value="virtual_session">Kunci Sampai Mengikuti Sesi Virtual (Zoom)</option>
+                  <option value="virtual_session">Kunci Sampai Mengikuti Sesi Kelas Online</option>
                   <option value="material">Kunci Sampai Menyelesaikan Materi Tertentu</option>
                   <option value="manual">Kunci Manual (Hanya dibuka saat Trainer izinkan)</option>
                   <option value="none">Buka Bebas (Tanpa Kunci)</option>
@@ -2229,7 +2223,7 @@ export default function ModuleSubMaterialsPage() {
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Posisi Penempatan:
+                    Posisi Urutan:
                   </label>
                   <div className="px-3 py-2 rounded-xl bg-amber-100/70 border border-amber-200 text-xs font-black text-amber-900 flex items-center justify-between">
                     <span>Urutan</span>
@@ -2430,6 +2424,7 @@ export default function ModuleSubMaterialsPage() {
                         | "Text"
                         | "Praktik"
                         | "Checkpoint"
+                        | "Kelas Online"
                         | "Virtual Meeting"
                       )
                     }
@@ -2441,7 +2436,7 @@ export default function ModuleSubMaterialsPage() {
                     <option value="Text">Artikel / Ringkasan Teks</option>
                     <option value="Praktik">Job Sheet Praktik</option>
                     <option value="Checkpoint">Checkpoint Validasi</option>
-                    <option value="Virtual Meeting">Sesi Virtual Meeting</option>
+                    <option value="Kelas Online">Sesi Kelas Online</option>
                   </select>
                 </div>
                 <div>
@@ -2471,16 +2466,16 @@ export default function ModuleSubMaterialsPage() {
                   if (
                     matType !== "Praktik" &&
                     matType !== "Checkpoint" &&
-                    matType !== "Virtual Meeting"
+                    matType !== "Kelas Online" && matType !== "Virtual Meeting"
                   ) {
                     setMatType(info.inferredContentType);
                   }
                 }}
               />
-              {matType === "Virtual Meeting" && meetingRooms.length > 0 && (
+              {(matType === "Kelas Online" || matType === "Virtual Meeting") && meetingRooms.length > 0 && (
                 <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5">
                   <label className="block text-[11px] font-bold text-emerald-900">
-                    Pilih Virtual Meeting Room Tersedia:
+                    Pilih Ruang Kelas Online Tersedia:
                   </label>
                   <select
                     value={detectInternalMeetingCode(matUrl) || ""}
@@ -2490,12 +2485,12 @@ export default function ModuleSubMaterialsPage() {
                       const chosen = meetingRooms.find((r) => r.roomCode === code);
                       setMatUrl(`/meetings/${encodeURIComponent(code)}`);
                       if (chosen && !matTitle.trim()) {
-                        setMatTitle(`Sesi Virtual Meeting: ${chosen.roomName}`);
+                        setMatTitle(`Sesi Kelas Online: ${chosen.roomName}`);
                       }
                     }}
                     className="w-full rounded-xl border border-emerald-300 bg-white px-2.5 py-1.5 text-xs font-semibold"
                   >
-                    <option value="">-- Pilih Room Virtual Meeting --</option>
+                    <option value="">-- Pilih Ruang Kelas Online --</option>
                     {meetingRooms.map((rm) => (
                       <option key={rm.id} value={rm.roomCode}>
                         [{rm.roomCode}] {rm.roomName} ({rm.roomStatus === "active" ? "Live" : "Terjadwal"})
@@ -2738,7 +2733,8 @@ export default function ModuleSubMaterialsPage() {
                   <option value="Text">Text</option>
                   <option value="Praktik">Praktik</option>
                   <option value="Checkpoint">Checkpoint</option>
-                  <option value="Virtual Meeting">Virtual Meeting</option>
+                  <option value="Kelas Online">Kelas Online</option>
+                  {editMatType === "Virtual Meeting" && <option value="Virtual Meeting">Kelas Online (Legacy)</option>}
                   <option value="Quiz">Quiz</option>
                   <option value="Exam">Exam</option>
                 </select>
@@ -2754,10 +2750,10 @@ export default function ModuleSubMaterialsPage() {
                 />
               </div>
             </div>
-            {editMatType === "Virtual Meeting" && meetingRooms.length > 0 && (
+            {(editMatType === "Kelas Online" || editMatType === "Virtual Meeting") && meetingRooms.length > 0 && (
               <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5">
                 <label className="block font-bold text-emerald-900">
-                  Pilih Ruang Virtual Meeting (Otomatis Isi URL):
+                  Pilih Ruang Kelas Online (Otomatis Isi URL):
                 </label>
                 <select
                   value={detectInternalMeetingCode(editMatUrl) || ""}
@@ -2772,7 +2768,7 @@ export default function ModuleSubMaterialsPage() {
                   }}
                   className="w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold"
                 >
-                  <option value="">-- Pilih Virtual Meeting Room --</option>
+                  <option value="">-- Pilih Ruang Kelas Online --</option>
                   {meetingRooms.map((rm) => (
                     <option key={rm.id} value={rm.roomCode}>
                       [{rm.roomCode}] {rm.roomName} ({rm.roomStatus === "active" ? "Live" : "Terjadwal"})
@@ -2855,8 +2851,8 @@ export default function ModuleSubMaterialsPage() {
           detailSoalHref={
             inspectedSubmission.quizPackageId
               ? `/quiz/${encodeURIComponent(
-                  inspectedSubmission.quizPackageId
-                )}/detail-soal`
+                inspectedSubmission.quizPackageId
+              )}/detail-soal`
               : undefined
           }
           onClose={() => setInspectedSubmission(null)}

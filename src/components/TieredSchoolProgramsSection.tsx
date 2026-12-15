@@ -91,9 +91,9 @@ export const TieredSchoolProgramsSection: React.FC<
     } else {
       pushToast({
         type,
-        title: type === "error" ? "Operasi Gagal" : "Program Sekolah Berjenjang",
+        title: type === "error" ? "Operasi Gagal" : "Megavision Future Leader",
         message: text,
-        category: "Program Sekolah Berjenjang",
+        category: "Megavision Future Leader",
       });
     }
   };
@@ -226,7 +226,7 @@ export const TieredSchoolProgramsSection: React.FC<
       });
       if (res.ok) {
         setProgramModalOpen(false);
-        emitNotice("success", "Informasi Program Sekolah Berjenjang berhasil diperbarui.");
+        emitNotice("success", "Informasi Megavision Future Leader berhasil diperbarui.");
       } else if (res.error) {
         emitNotice("error", res.error);
       }
@@ -532,7 +532,7 @@ export const TieredSchoolProgramsSection: React.FC<
             <span>Kurikulum Multi-Sesi &amp; Penambahan Berkala</span>
           </div>
           <h2 className="text-base sm:text-lg font-bold text-slate-900">
-            Program Sekolah Berjenjang
+            Megavision Future Leader
           </h2>
           <p className="text-xs text-slate-500 max-w-2xl">
             Susun kurikulum bertahap lebih dari 1 sesi yang bisa ditambahkan secara berkala. Setiap sesi dapat memuat{" "}
@@ -570,7 +570,7 @@ export const TieredSchoolProgramsSection: React.FC<
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Buat Program Sekolah Berjenjang</span>
+              <span>Buat Program Megavision Future Leader</span>
             </button>
           )}
         </div>
@@ -581,10 +581,10 @@ export const TieredSchoolProgramsSection: React.FC<
         <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-3">
           <GraduationCap className="w-8 h-8 mx-auto text-slate-400" />
           <div className="text-sm font-bold text-slate-800">
-            Belum Ada Program Sekolah Berjenjang
+            Belum Ada Program Megavision Future Leader
           </div>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Buat program berjenjang pertama untuk menyusun kurikulum multi-sesi beserta Modul, Quiz/Games, dan Studi Kasus per sesi.
+            Buat program Megavision Future Leader pertama untuk menyusun kurikulum multi-sesi beserta Modul, Quiz/Games, dan Studi Kasus per sesi.
           </p>
           {canManage && (
             <button
@@ -1199,7 +1199,7 @@ export const TieredSchoolProgramsSection: React.FC<
         </>
       )}
 
-      {/* Modal Create / Edit Program Sekolah Berjenjang */}
+      {/* Modal Create / Edit Megavision Future Leader */}
       {programModalOpen && (
         <ModalPortal
           onClose={() => setProgramModalOpen(false)}
@@ -1210,8 +1210,8 @@ export const TieredSchoolProgramsSection: React.FC<
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base sm:text-lg font-bold text-slate-900">
                 {editingProgramId !== null
-                  ? "Edit Program Sekolah Berjenjang"
-                  : "Buat Program Sekolah Berjenjang Baru"}
+                  ? "Edit Program Megavision Future Leader"
+                  : "Buat Program Megavision Future Leader"}
               </h3>
               <button
                 type="button"
@@ -1259,14 +1259,14 @@ export const TieredSchoolProgramsSection: React.FC<
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Nama Program Sekolah Berjenjang
+                  Nama Program Megavision Future Leader
                 </label>
                 <input
                   type="text"
                   required
                   value={progTitle}
                   onChange={(e) => setProgTitle(e.target.value)}
-                  placeholder="Contoh: Sekolah Berjenjang Teknisi FTTH Level 1 - Level 3"
+                  placeholder="Contoh: Megavision Future Leader Teknisi FTTH Level 1 - Level 3"
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-blue-500 outline-none"
                 />
               </div>

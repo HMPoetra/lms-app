@@ -462,7 +462,7 @@ export default function ModulesPage() {
                 }`}
             >
               <GraduationCap className="w-3.5 h-3.5 shrink-0 text-blue-600" />
-              <span className="min-w-0">Sekolah Berjenjang ({tieredPrograms.length})</span>
+              <span className="min-w-0">Megavision Future Leader ({tieredPrograms.length})</span>
             </button>
             <button
               type="button"

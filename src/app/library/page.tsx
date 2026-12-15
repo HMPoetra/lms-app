@@ -316,8 +316,8 @@ export default function LibraryPage() {
             </h1>
             <p className="text-sm text-slate-600 mt-1 leading-relaxed">
               {tr(
-                "Kumpulan video tutorial divisi, dokumen PDF, modul kerja, dan panduan praktis siap pakai.",
-                "Division tutorial videos, PDF documents, work modules, and practical step-by-step guides."
+                "Kumpulan video tutorial department, dokumen PDF, modul kerja, dan panduan praktis siap pakai.",
+                "Department tutorial videos, PDF documents, work modules, and practical step-by-step guides."
               )}
             </p>
           </div>
@@ -426,7 +426,7 @@ export default function LibraryPage() {
                     : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
                 }`}
               >
-                {tr("Semua Divisi", "All Divisions")}
+                {tr("Semua Department", "All Departments")}
               </button>
 
               {actorDivision && (
@@ -440,14 +440,14 @@ export default function LibraryPage() {
                       : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
                   }`}
                 >
-                  {tr("Divisi Saya", "My Division")}
+                  {tr("Department Saya", "My Department")}
                 </button>
               )}
             </div>
 
             <div className="flex-1 min-w-0">
               <label htmlFor="library-division-select" className="sr-only">
-                {tr("Pilih Divisi", "Select Division")}
+                {tr("Pilih Department", "Select Department")}
               </label>
               <select
                 id="library-division-select"
@@ -463,10 +463,10 @@ export default function LibraryPage() {
                 className="w-full max-w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm text-slate-800 focus:border-blue-600 focus:outline-none"
               >
                 <option value="">
-                  {tr("Pilih divisi lain...", "Filter by division...")}
+                  {tr("Pilih department lain...", "Filter by department...")}
                 </option>
                 <option value="general">
-                  {tr("Umum (Semua Divisi)", "General (All Divisions)")}
+                  {tr("Umum (Semua Department)", "General (All Departments)")}
                 </option>
                 {specificDivisions.map((div) => (
                   <option key={div} value={div}>
@@ -486,18 +486,18 @@ export default function LibraryPage() {
               : tr(
                   `Menampilkan ${items.length} materi${
                     divisionFilter === "mine" && actorDivision
-                      ? ` untuk divisi ${actorDivision} & umum`
+                      ? ` untuk department ${actorDivision} & umum`
                       : divisionFilter === "general"
-                        ? " untuk kategori umum (semua divisi)"
+                        ? " untuk kategori umum (semua department)"
                         : divisionFilter !== "all"
-                          ? ` pada divisi ${divisionFilter}`
+                          ? ` pada department ${divisionFilter}`
                           : ""
                   }.`,
                   `Showing ${items.length} resource${items.length === 1 ? "" : "s"}${
                     divisionFilter === "mine" && actorDivision
                       ? ` for ${actorDivision} & general`
                       : divisionFilter === "general"
-                        ? " in general (all divisions)"
+                        ? " in general (all departments)"
                         : divisionFilter !== "all"
                           ? ` in ${divisionFilter}`
                           : ""
@@ -575,8 +575,8 @@ export default function LibraryPage() {
             <p className="text-sm text-slate-600 leading-relaxed">
               {hasActiveFilters
                 ? tr(
-                    "Coba ubah kategori, pilih Semua Divisi, atau hapus kata kunci pencarian.",
-                    "Try changing the category, selecting All Divisions, or clearing your search."
+                    "Coba ubah kategori, pilih Semua Department, atau hapus kata kunci pencarian.",
+                    "Try changing the category, selecting All Departments, or clearing your search."
                   )
                 : tr(
                     "Tambahkan video tutorial, dokumen PDF, modul kerja, atau panduan langkah kerja pertama Anda.",
@@ -653,7 +653,7 @@ export default function LibraryPage() {
                       <Building2 className="w-3 h-3 text-slate-500 shrink-0" />
                       <span className="truncate">
                         {item.division === LIBRARY_ALL_DIVISIONS_LABEL
-                          ? tr("Semua Divisi", "All Divisions")
+                          ? tr("Semua Department", "All Departments")
                           : item.division}
                       </span>
                     </span>
@@ -670,11 +670,11 @@ export default function LibraryPage() {
 
                     {item.restrictedToDivision && (
                       <span
-                        title={tr("Khusus divisi terkait", "Restricted to division")}
+                        title={tr("Khusus department terkait", "Restricted to department")}
                         className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-white whitespace-nowrap"
                       >
                         <Lock className="w-3 h-3 shrink-0" />
-                        <span>{tr("Khusus Divisi", "Division Only")}</span>
+                        <span>{tr("Khusus Department", "Department Only")}</span>
                       </span>
                     )}
                   </div>

@@ -616,7 +616,7 @@ export default function SchedulePage() {
                   <th className="py-3.5 px-4">Batch Code</th>
                   <th className="py-3.5 px-4">Training Name & Modul</th>
                   <th className="py-3.5 px-4">Trainer</th>
-                  <th className="py-3.5 px-4">Placement & Metode</th>
+                  <th className="py-3.5 px-4">System Operasi & Metode</th>
                   <th className="py-3.5 px-4">Tanggal & Jam</th>
                   <th className="py-3.5 px-4">Duration</th>
                   <th className="py-3.5 px-4">Hours</th>
@@ -845,7 +845,7 @@ export default function SchedulePage() {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Placement / Lokasi
+                    System Operasi / Lokasi
                   </label>
                   <select
                     value={placementId}

@@ -120,6 +120,9 @@ const HEADER_ALIAS_MAP: Record<string, keyof BulkUserImportRowInput> = {
   "jenis kelamin": "gender",
   perusahaan: "company",
   company: "company",
+  "system operasi": "placement",
+  systemoperasi: "placement",
+  cabang: "placement",
   penempatan: "placement",
   placement: "placement",
   lokasi: "placement",
@@ -139,7 +142,7 @@ const HEADER_ALIAS_MAP: Record<string, keyof BulkUserImportRowInput> = {
 };
 
 const BULK_SAMPLE_CSV = [
-  "Nama Lengkap,Email,No HP,Role,Gender,Perusahaan,Penempatan,Jabatan,Level,Status,Password",
+  "Nama Lengkap,Email,No HP,Role,Gender,Perusahaan,System Operasi,Jabatan,Level,Status,Password",
   "Andi Wijaya,andi.wijaya@lms-ops.id,081234567890,trainee,Male,Megavision,Bandung Pusat,Teknisi FTTH,Junior,Aktif,Password123!",
   "Dewi Lestari,dewi.lestari@lms-ops.id,081298765432,trainer,Female,Megavision,Bandung Timur,Senior Trainer FTTH,Senior,Aktif,",
   "Bambang Prasetyo,bambang.nonaktif@lms-ops.id,081311223344,trainee,Male,Megavision,Cimahi,Teknisi OSP,Junior,Nonaktif,Rahasia123",
@@ -821,7 +824,7 @@ export default function RepositoryUsersPage() {
       "Role",
       "Gender",
       "Perusahaan",
-      "Penempatan",
+      "System Operasi",
       "Jabatan",
       "Level",
       "Status",
@@ -909,7 +912,7 @@ export default function RepositoryUsersPage() {
     },
     {
       key: "org",
-      header: "Perusahaan, Divisi & Job Level",
+      header: "Perusahaan, Department & Job Level",
       render: (u) => (
         <div className="space-y-0.5">
           <div className="font-medium text-slate-800">{getCompanyName(u.companyId)}</div>
@@ -1006,7 +1009,7 @@ export default function RepositoryUsersPage() {
           setSearch(val);
           setPage(1);
         }}
-        searchPlaceholder="Cari nama, email, no HP, ID akun, perusahaan, penempatan, atau jabatan..."
+        searchPlaceholder="Cari nama, email, no HP, ID akun, perusahaan, system operasi, atau jabatan..."
         statusFilter={statusFilter}
         onStatusFilterChange={(val) => {
           setStatusFilter(val);
@@ -1214,7 +1217,7 @@ export default function RepositoryUsersPage() {
                 { label: "Nomor HP", value: detailUser.phoneNumber },
                 { label: "Jenis Kelamin", value: detailUser.gender },
                 { label: "Perusahaan", value: getCompanyName(detailUser.companyId) },
-                { label: "Lokasi Penempatan", value: getPlacementName(detailUser.placementId) },
+                { label: "System Operasi", value: getPlacementName(detailUser.placementId) },
                 { label: "Jabatan", value: getPositionName(detailUser.jobPositionId) },
                 { label: "Level Jabatan", value: getLevelName(detailUser.jobLevelId) },
                 { label: "Tanggal Terdaftar", value: detailUser.createdAt },
@@ -1245,7 +1248,7 @@ export default function RepositoryUsersPage() {
                   }}
                   className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-45"
                 >
-                  Edit Profil &amp; Penempatan
+                  Edit Profil &amp; System Operasi
                 </button>
                 <button
                   type="button"
@@ -1289,7 +1292,7 @@ export default function RepositoryUsersPage() {
         title={
           editingUserId ? `Ubah Akun Pengguna (${editingUserId})` : "Input Akun Pengguna Baru (Manual)"
         }
-        subtitle="Lengkapi profil akun, password login, status aktif/nonaktif, role akses, dan penempatan organisasi."
+        subtitle="Lengkapi profil akun, password login, status aktif/nonaktif, role akses, dan system operasi organisasi."
         onSubmit={handleSubmitForm}
         submitLabel={editingUserId ? "Simpan Perubahan" : "Buat Akun Pengguna"}
         isDirty={currentSig !== initialSig}
@@ -1456,7 +1459,7 @@ export default function RepositoryUsersPage() {
                 }))}
             />
             <SearchableSelect
-              label="Lokasi Penempatan"
+              label="System Operasi"
               required
               value={String(placementId)}
               onChange={(v) => setPlacementId(Number(v))}
@@ -1537,10 +1540,10 @@ export default function RepositoryUsersPage() {
                     Format Kolom Standar (pemisah koma, titik koma, atau Tab Excel):
                   </div>
                   <div className="font-mono text-[11px] text-slate-700 break-all">
-                    Nama Lengkap, Email, No HP, Role, Gender, Perusahaan, Penempatan, Jabatan, Level, Status, Password
+                    Nama Lengkap, Email, No HP, Role, Gender, Perusahaan, System Operasi, Jabatan, Level, Status, Password
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    Nilai opsional (Email/Perusahaan/Penempatan/Jabatan/Level/Status/Password) otomatis diisi default sistem jika dikosongkan (Email otomatis <span className="font-mono font-semibold">@lms-ops.id</span> dari Nama; Password default: <span className="font-mono font-semibold">Password123!</span>).
+                    Nilai opsional (Email/Perusahaan/System Operasi/Jabatan/Level/Status/Password) otomatis diisi default sistem jika dikosongkan (Email otomatis <span className="font-mono font-semibold">@lms-ops.id</span> dari Nama; Password default: <span className="font-mono font-semibold">Password123!</span>).
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2 shrink-0">
@@ -1587,7 +1590,7 @@ export default function RepositoryUsersPage() {
                   rows={6}
                   value={bulkRawText}
                   onChange={(e) => setBulkRawText(e.target.value)}
-                  placeholder={`Nama Lengkap,Email,No HP,Role,Gender,Perusahaan,Penempatan,Jabatan,Level,Status,Password\nAndi Wijaya,andi.wijaya@lms-ops.id,08123456789,trainee,Male,Megavision,Bandung Pusat,Teknisi FTTH,Junior,Aktif,Password123!`}
+                  placeholder={`Nama Lengkap,Email,No HP,Role,Gender,Perusahaan,System Operasi,Jabatan,Level,Status,Password\nAndi Wijaya,andi.wijaya@lms-ops.id,08123456789,trainee,Male,Megavision,Bandung Pusat,Teknisi FTTH,Junior,Aktif,Password123!`}
                   className="w-full rounded-xl border border-slate-200 p-3 font-mono text-[11px] outline-none focus:border-indigo-500"
                 />
               </div>
@@ -1624,7 +1627,7 @@ export default function RepositoryUsersPage() {
                           <th className="px-3 py-2">#</th>
                           <th className="px-3 py-2">Nama &amp; Email</th>
                           <th className="px-3 py-2">Role &amp; Status</th>
-                          <th className="px-3 py-2">Penempatan / Jabatan</th>
+                          <th className="px-3 py-2">System Operasi / Jabatan</th>
                           <th className="px-3 py-2">Password</th>
                           <th className="px-3 py-2">Validasi</th>
                         </tr>

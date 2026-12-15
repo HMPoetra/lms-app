@@ -391,7 +391,7 @@ export default function SettingsMasterAuditPage() {
                 : editingMaster.kind === "placement"
                   ? "Region / Wilayah"
                   : editingMaster.kind === "position"
-                    ? "Departemen"
+                    ? "Department"
                     : "Nama Lengkap / Judul"}
             </label>
             <input
@@ -451,7 +451,7 @@ export default function SettingsMasterAuditPage() {
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
                 <MapPin className="w-3.5 h-3.5 text-rose-500" />
-                Master Placement ({placements.filter((p) => p.isActive).length}/{placements.length} Aktif)
+                Master System Operasi ({placements.filter((p) => p.isActive).length}/{placements.length} Aktif)
               </h3>
               <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1 text-xs">
                 {placements.map((p) => (
@@ -483,7 +483,7 @@ export default function SettingsMasterAuditPage() {
                           })
                         }
                         className="px-2 py-1 rounded bg-white border border-slate-200 text-blue-700 hover:bg-blue-50 font-semibold"
-                        title="Edit Placement"
+                        title="Edit System Operasi"
                       >
                         <SquarePen className="w-3 h-3" />
                       </button>
@@ -507,7 +507,7 @@ export default function SettingsMasterAuditPage() {
                           disabled={deleteMasterBusy}
                           onClick={() => requestDeleteMasterInSettings("placements", p.id, p.placementName)}
                           className="px-2 py-1 rounded bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-50"
-                          title="Hapus Permanen Placement"
+                          title="Hapus Permanen System Operasi"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -527,9 +527,9 @@ export default function SettingsMasterAuditPage() {
                 if (res.ok) {
                   setPlaceName("");
                   setPlaceRegion("");
-                  showFeedback("success", "Placement baru ditambahkan.");
+                  showFeedback("success", "System Operasi baru ditambahkan.");
                 } else {
-                  showFeedback("error", res.error || "Gagal menambah placement.");
+                  showFeedback("error", res.error || "Gagal menambah System Operasi.");
                 }
               }}
               className="pt-3 border-t border-slate-200 space-y-2 text-xs"
@@ -537,7 +537,7 @@ export default function SettingsMasterAuditPage() {
               <div className="flex gap-2">
                 <input
                   type="text"
-                  placeholder="Nama Kota/Placement baru..."
+                  placeholder="Nama Kota/System Operasi baru..."
                   value={placeName}
                   onChange={(e) => setPlaceName(e.target.value)}
                   className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5"
@@ -657,7 +657,7 @@ export default function SettingsMasterAuditPage() {
                 />
                 <input
                   type="text"
-                  placeholder="Departemen"
+                  placeholder="Department"
                   value={posDept}
                   onChange={(e) => setPosDept(e.target.value)}
                   className="w-36 rounded-lg border border-slate-200 px-2.5 py-1.5"

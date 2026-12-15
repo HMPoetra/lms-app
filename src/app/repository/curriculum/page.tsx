@@ -467,7 +467,7 @@ export default function RepositoryCurriculumPage() {
     },
     {
       key: "title",
-      header: "Program Sekolah Berjenjang",
+      header: "Megavision Future Leader",
       render: (p) => (
         <div>
           <div className="font-semibold text-slate-900">{p.title}</div>
@@ -557,7 +557,7 @@ export default function RepositoryCurriculumPage() {
       <RepositoryShellHeader
         breadcrumbs={[{ label: "Kurikulum & Pembelajaran" }]}
         title="Kurikulum & Pembelajaran"
-        description="Kelola Modul Pelatihan (lengkap lifecycle Draft → Approved → Archived), Materi Silabus, Sekolah Berjenjang, serta Konfigurasi Bobot & Kategori Evaluasi."
+        description="Kelola Modul Pelatihan (lengkap lifecycle Draft → Approved → Archived), Materi Silabus, Megavision Future Leader, serta Konfigurasi Bobot & Kategori Evaluasi."
         totalCount={activeList.length}
         icon={<BookOpen className="w-5 h-5" />}
         primaryAction={
@@ -588,7 +588,7 @@ export default function RepositoryCurriculumPage() {
                 : "default",
           },
           { key: "materials", label: "Materi Pembelajaran", count: materials.length },
-          { key: "programs", label: "Sekolah Berjenjang", count: tieredPrograms.length },
+          { key: "programs", label: "Megavision Future Leader", count: tieredPrograms.length },
           { key: "weights", label: "Bobot & Kategori Penilaian", count: modules.length },
         ]}
         activeTabKey={tab}

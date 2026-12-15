@@ -19,6 +19,7 @@ import {
   LogIn,
   LogOut,
   Menu,
+  Radio,
   RefreshCw,
   Settings,
   ShieldAlert,
@@ -48,10 +49,7 @@ import {
 } from "@/context/LMSContext";
 import { PageLoadingView } from "@/components/PageLoadingView";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
-import {
-  isPublicGuestMeetingPage,
-  isPublicGuestQuizPage,
-} from "@/lib/public-routes";
+import { isPublicQuizCodeEntryPage } from "@/lib/public-routes";
 import {
   REPOSITORY_GROUPS,
   canAccessRepositoryGroup,
@@ -108,14 +106,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     try { window.localStorage.setItem("lms_sidebar_collapsed", next ? "1" : "0"); } catch {}
   };
 
-  // Public Information Dashboard, Login Page, No-Login Quiz Play, Guest Meeting Links, and Print Views render standalone without Workspace shell
+  // Public Information Dashboard, Login Page, Quiz Code Entry, Authenticated Quiz Player, and Print Views render standalone without Workspace shell
   const isPrintRoute = pathname?.startsWith("/print");
   const isPublicRoute =
     !pathname ||
     pathname === "/" ||
     pathname === "/login" ||
-    isPublicGuestQuizPage(pathname) ||
-    (!isAuthenticated && isPublicGuestMeetingPage(pathname));
+    isPublicQuizCodeEntryPage(pathname) ||
+    (isAuthenticated && Boolean(pathname?.startsWith("/quiz/play/")));
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -179,6 +177,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     "/repository": Database,
     "/schedule": CalendarRange,
     "/meetings": Video,
+    "/meetings/local": Radio,
     "/library": Library,
     "/modules": BookOpen,
     "/quiz": Gamepad2,
@@ -216,6 +215,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     {
       href: "/meetings",
       label: t("nav.meetings"),
+    },
+    {
+      href: "/meetings/local",
+      label: tr("Kelas Online Local", "Local Online Class"),
     },
     {
       href: "/library",
@@ -507,7 +510,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     "/dashboard": activeRole === "admin" ? tr("Beranda", "Home") : "Dashboard",
     "/repository": tr("Pusat Data", "Data"),
     "/schedule": tr("Jadwal", "Schedule"),
-    "/meetings": tr("Meeting", "Meetings"),
+    "/meetings": tr("Kelas Online", "Online Class"),
+    "/meetings/local": tr("Kelas Local", "Local Class"),
     "/library": tr("Pustaka", "Library"),
     "/modules": tr("Modul", "Modules"),
     "/quiz": tr("Kuis", "Quiz"),
@@ -523,8 +527,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     grades: tr("Nilai", "Grades"),
   };
 
-  const isNavHrefActive = (href: string) =>
-    pathname === href || Boolean(pathname?.startsWith(`${href}/`));
+  const isNavHrefActive = (href: string) => {
+    if (href === "/meetings" && pathname?.startsWith("/meetings/local")) {
+      return false;
+    }
+    return pathname === href || Boolean(pathname?.startsWith(`${href}/`));
+  };
 
   const useMobileOverflow = activeRole !== "trainee" && authorizedNavItems.length > 4;
   const primaryMobileNavItems = useMobileOverflow
@@ -623,7 +631,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 );
               })}
               <div className={`my-3 border-t border-white/50 ${sidebarCollapsed ? "mx-1" : "mx-2"}`} />
-              {[{href:'/library',label:t('nav.library'),icon:Library,active:pathname?.startsWith('/library')},{href:'/meetings',label:t('nav.meetings'),icon:Video,active:pathname?.startsWith('/meetings')},{href:'/profile',label:t('nav.profile'),icon:UserCog,active:pathname?.startsWith('/profile')}].map((item)=>{
+              {[{href:'/library',label:t('nav.library'),icon:Library,active:pathname?.startsWith('/library')},{href:'/meetings',label:t('nav.meetings'),icon:Video,active:Boolean(pathname?.startsWith('/meetings') && !pathname?.startsWith('/meetings/local'))},{href:'/meetings/local',label:tr('Kelas Online Local','Local Online Class'),icon:Radio,active:pathname?.startsWith('/meetings/local')},{href:'/profile',label:t('nav.profile'),icon:UserCog,active:pathname?.startsWith('/profile')}].map((item)=>{
                 const NavIcon=item.icon; const isActive=!!item.active; return (
                 <Link key={item.href} href={item.href} onClick={() => { setMobileMoreOpen(false); dispatchNavigationStart(item.href); }} title={sidebarCollapsed ? item.label : undefined}
                   className={`group relative flex items-center rounded-xl text-sm transition-colors duration-150 motion-reduce:transition-none border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-3"} ${isActive ? "bg-blue-50 text-blue-700 font-semibold border-blue-100" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-slate-100"}`}>
@@ -883,40 +891,76 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             )}
 
             {activeRole === "trainee" && (
-              <Link
-                href="/library"
-                onClick={() => {
-                  setMobileMoreOpen(false);
-                  dispatchNavigationStart("/library");
-                }}
-                className={`p-3.5 rounded-2xl border flex items-center gap-3 transition ${
-                  pathname?.startsWith("/library")
-                    ? "bg-blue-50 border-blue-300 text-blue-700"
-                    : "bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100"
-                }`}
-              >
-                <div
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                    pathname?.startsWith("/library")
-                      ? "bg-blue-600 text-white"
-                      : "bg-blue-50 text-blue-600 border border-blue-100"
+              <>
+                <Link
+                  href="/meetings/local"
+                  onClick={() => {
+                    setMobileMoreOpen(false);
+                    dispatchNavigationStart("/meetings/local");
+                  }}
+                  className={`p-3.5 rounded-2xl border flex items-center gap-3 transition ${
+                    pathname?.startsWith("/meetings/local")
+                      ? "bg-blue-50 border-blue-300 text-blue-700"
+                      : "bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100"
                   }`}
                 >
-                  <Library className="w-5 h-5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold leading-tight">
-                    {t("nav.library")}
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                      pathname?.startsWith("/meetings/local")
+                        ? "bg-blue-600 text-white"
+                        : "bg-emerald-50 text-emerald-600 border border-emerald-100"
+                    }`}
+                  >
+                    <Radio className="w-5 h-5" />
                   </div>
-                  <div className="text-xs text-slate-500 mt-0.5 truncate">
-                    {tr(
-                      "Video tutorial, PDF, modul kerja & panduan",
-                      "Video tutorials, PDFs, work modules & guides"
-                    )}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold leading-tight">
+                      {tr("Kelas Online Local", "Local Online Class")}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5 truncate">
+                      {tr(
+                        "Tatap muka WebRTC lokal, background cam & absensi otomatis",
+                        "Local WebRTC class, virtual cam background & auto attendance"
+                      )}
+                    </div>
                   </div>
-                </div>
-                <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
-              </Link>
+                  <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </Link>
+                <Link
+                  href="/library"
+                  onClick={() => {
+                    setMobileMoreOpen(false);
+                    dispatchNavigationStart("/library");
+                  }}
+                  className={`p-3.5 rounded-2xl border flex items-center gap-3 transition ${
+                    pathname?.startsWith("/library")
+                      ? "bg-blue-50 border-blue-300 text-blue-700"
+                      : "bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100"
+                  }`}
+                >
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                      pathname?.startsWith("/library")
+                        ? "bg-blue-600 text-white"
+                        : "bg-blue-50 text-blue-600 border border-blue-100"
+                    }`}
+                  >
+                    <Library className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold leading-tight">
+                      {t("nav.library")}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5 truncate">
+                      {tr(
+                        "Video tutorial, PDF, modul kerja & panduan",
+                        "Video tutorials, PDFs, work modules & guides"
+                      )}
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </Link>
+              </>
             )}
 
             {activeRole === "trainee" && traineeActiveModule && traineePrimaryEnrollment && (
@@ -1110,7 +1154,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <Video className="w-5 h-5" />
               </span>
               <span className="text-[10px] leading-none truncate max-w-full">
-                {tr("Meeting", "Meetings")}
+                {tr("Kelas Online", "Online Class")}
               </span>
             </Link>
             <button

@@ -100,7 +100,7 @@ export const QuizShareModal: React.FC<QuizShareModalProps> = ({ pkg, onClose }) 
             </div>
             <div className="min-w-0">
               <h2 className="text-sm font-bold text-slate-900 truncate">
-                Bagikan {pkg.category} Tanpa Login
+                Bagikan Kode &amp; QR {pkg.category}
               </h2>
               <p className="text-[11px] text-slate-500 truncate">{pkg.title}</p>
             </div>
@@ -184,7 +184,7 @@ export const QuizShareModal: React.FC<QuizShareModalProps> = ({ pkg, onClose }) 
           {/* Direct Share Link */}
           <div className="space-y-1.5">
             <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Tautan Langsung Tanpa Login
+              Tautan Langsung Evaluasi (Wajib Login)
             </label>
             <div className="flex items-center gap-2">
               <input

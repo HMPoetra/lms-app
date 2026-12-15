@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowDown,
@@ -41,6 +41,7 @@ import {
 } from "@/lib/lms-engine";
 import { getQuizOptionPalette } from "@/lib/quiz-arena-theme";
 import type { LiveQuizCheatEventType } from "@/lib/live-quiz-types";
+import { useLMS } from "@/context/LMSContext";
 
 interface PublicQuizMetadata {
   id: string;
@@ -144,7 +145,15 @@ interface PublicQuizSubmitResult {
 
 export default function PublicQuizPlayerPage() {
   const params = useParams<{ code: string }>();
+  const router = useRouter();
+  const { isAuthenticated, isStoreHydrated, currentUser } = useLMS();
   const rawCode = decodeURIComponent(String(params?.code || "")).trim();
+
+  useEffect(() => {
+    if (isStoreHydrated && !isAuthenticated && rawCode) {
+      router.replace(`/login?next=${encodeURIComponent(`/quiz/play/${rawCode}`)}`);
+    }
+  }, [isStoreHydrated, isAuthenticated, rawCode, router]);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -158,8 +167,8 @@ export default function PublicQuizPlayerPage() {
   const [essayPrompts, setEssayPrompts] = useState<PublicEssayPrompt[]>([]);
   const [caseTasks, setCaseTasks] = useState<PublicCaseTask[]>([]);
 
-  // Participant identity (no login required)
-  const [participantName, setParticipantName] = useState("");
+  // Participant identity (authenticated user)
+  const [participantName, setParticipantName] = useState(currentUser?.fullName || "");
   const [participantUnit, setParticipantUnit] = useState("");
   const [hasJoinedLive, setHasJoinedLive] = useState(false);
   const [joiningLive, setJoiningLive] = useState(false);
@@ -205,6 +214,10 @@ export default function PublicQuizPlayerPage() {
         { cache: "no-store" }
       );
       const data = await res.json();
+      if (res.status === 401 || data?.requiresLogin) {
+        router.replace(`/login?next=${encodeURIComponent(`/quiz/play/${rawCode}`)}`);
+        return;
+      }
       if (!res.ok || !data.ok) {
         setLoadError(data.error || "Paket Quiz / Games / TTS tidak ditemukan.");
         setQuiz(null);
@@ -213,15 +226,19 @@ export default function PublicQuizPlayerPage() {
       setQuiz(data.quiz);
       setLiveSession(data.liveSession || null);
       setAttemptStatus(data.attemptStatus || null);
-      if (typeof data.guestName === "string" && data.guestName.trim()) {
-        setParticipantName((prev) => prev || data.guestName);
+      const resolvedParticipantName =
+        (typeof data.participant?.fullName === "string" && data.participant.fullName.trim()) ||
+        (typeof data.guestName === "string" && data.guestName.trim()) ||
+        (isAuthenticated ? currentUser?.fullName || "" : "");
+      if (resolvedParticipantName) {
+        setParticipantName((prev) => prev || resolvedParticipantName);
+      }
+      if (typeof data.participant?.defaultUnit === "string" && data.participant.defaultUnit.trim()) {
+        setParticipantUnit((prev) => prev || data.participant.defaultUnit);
       }
       if (data.liveSession?.myStatus === "waiting" || data.liveSession?.myStatus === "in_progress") {
         setHasJoinedLive(true);
-        if (
-          typeof data.guestName === "string" &&
-          data.guestName.trim().length >= 2
-        ) {
+        if (resolvedParticipantName.length >= 2) {
           setIdentityConfirmed(true);
         }
       }
@@ -239,7 +256,7 @@ export default function PublicQuizPlayerPage() {
     } finally {
       setLoading(false);
     }
-  }, [rawCode]);
+  }, [currentUser?.fullName, isAuthenticated, rawCode, router]);
 
   useEffect(() => {
     void fetchPublicQuiz();
@@ -768,6 +785,10 @@ export default function PublicQuizPlayerPage() {
         }
       );
       const data = await res.json();
+      if (res.status === 401 || data?.requiresLogin) {
+        router.replace(`/login?next=${encodeURIComponent(`/quiz/play/${rawCode}`)}`);
+        return;
+      }
       if (!res.ok || !data.ok) {
         setSubmitError(data.error || "Gagal mengirim jawaban ke server.");
         if (res.status === 403) {
@@ -1135,7 +1156,7 @@ export default function PublicQuizPlayerPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Divisi / Unit / Asal (Opsional)
+                      Department / Unit / System Operasi (Opsional)
                     </label>
                     <input
                       type="text"
@@ -1336,7 +1357,7 @@ export default function PublicQuizPlayerPage() {
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Divisi / Unit / Cabang (Opsional)
+                  Department / Unit / System Operasi (Opsional)
                 </label>
                 <input
                   type="text"
@@ -1401,7 +1422,7 @@ export default function PublicQuizPlayerPage() {
               <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
                 <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
                   <User className="w-4 h-4 text-purple-600" />
-                  <span>Identitas Peserta (Tanpa Login)</span>
+                  <span>Identitas Peserta Terdaftar</span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -1420,7 +1441,7 @@ export default function PublicQuizPlayerPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Divisi / Unit / Asal (Opsional)
+                      Department / Unit / System Operasi (Opsional)
                     </label>
                     <input
                       type="text"

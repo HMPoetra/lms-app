@@ -14,7 +14,6 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronUp,
-  ExternalLink,
   Eye,
   FileText,
   Layers,
@@ -43,6 +42,7 @@ import {
   LibraryCategory,
   LibraryItemRecord,
   LibraryResourceItem,
+  resolveLibraryResourceDisplayTitle,
   resolveLibraryViewerContentType,
 } from "@/lib/library-types";
 
@@ -450,7 +450,7 @@ export default function LibraryDetailPage() {
             <Building2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
             <span>
               {item.division === LIBRARY_ALL_DIVISIONS_LABEL
-                ? tr("Semua Divisi", "All Divisions")
+                ? tr("Semua Department", "All Departments")
                 : item.division}
             </span>
           </span>
@@ -465,7 +465,7 @@ export default function LibraryDetailPage() {
           {item.restrictedToDivision && (
             <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-800 text-white">
               <Lock className="w-3 h-3 shrink-0" />
-              <span>{tr("Khusus Divisi", "Division Only")}</span>
+              <span>{tr("Khusus Department", "Department Only")}</span>
             </span>
           )}
         </div>
@@ -596,6 +596,14 @@ export default function LibraryDetailPage() {
                         res.contentUrl,
                         res.fileName
                       );
+                      const fallbackResTitle =
+                        entries.length > 1
+                          ? `${tr(catMeta.labelId, catMeta.labelEn)} ${localPos + 1}`
+                          : tr(catMeta.labelId, catMeta.labelEn);
+                      const displayResTitle = resolveLibraryResourceDisplayTitle(
+                        res,
+                        fallbackResTitle
+                      );
 
                       return (
                         <div
@@ -632,7 +640,7 @@ export default function LibraryDetailPage() {
                                 selected ? "text-blue-900" : "text-slate-900"
                               }`}
                             >
-                              {res.title || res.fileName || tr(catMeta.labelId, catMeta.labelEn)}
+                              {displayResTitle}
                             </span>
                             {res.contentUrl && (
                               <Paperclip className="w-3.5 h-3.5 text-blue-600 shrink-0" />
@@ -652,37 +660,13 @@ export default function LibraryDetailPage() {
                             >
                               {res.contentUrl ? (
                                 <div className="space-y-3 min-w-0">
-                                  <div className="flex flex-wrap items-center justify-between gap-2">
-                                    {res.fileName ? (
-                                      <span className="text-xs text-slate-500 truncate max-w-full sm:max-w-[65%]">
-                                        {res.fileName}
-                                      </span>
-                                    ) : (
-                                      <span className="text-xs font-medium text-slate-500">
-                                        {tr(catMeta.labelId, catMeta.labelEn)}
-                                      </span>
-                                    )}
-                                    <a
-                                      href={res.contentUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold inline-flex items-center gap-1.5 transition shrink-0"
-                                    >
-                                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                                      <span>
-                                        {res.category === "video"
-                                          ? tr("Buka Video", "Open Video")
-                                          : tr("Buka / Unduh", "Open / Download")}
-                                      </span>
-                                    </a>
-                                  </div>
-
                                   <InAppMaterialViewer
                                     key={`${res.id}-${idx}`}
                                     url={res.contentUrl}
-                                    title={res.fileName || res.title || item.title}
+                                    title={displayResTitle}
                                     contentType={resViewerType}
                                     userId={currentUser?.id ?? null}
+                                    hideSource
                                   />
                                 </div>
                               ) : (res.category === "video" || res.category === "pdf") ? (
@@ -820,7 +804,7 @@ export default function LibraryDetailPage() {
                     </span>
                     <span className="text-[11px] text-slate-500 truncate">
                       {rel.division === LIBRARY_ALL_DIVISIONS_LABEL
-                        ? tr("Semua Divisi", "All Divisions")
+                        ? tr("Semua Department", "All Departments")
                         : rel.division}
                     </span>
                   </div>

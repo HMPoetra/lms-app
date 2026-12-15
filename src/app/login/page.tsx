@@ -68,9 +68,14 @@ export default function LoginPage() {
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [currentYear, setCurrentYear] = useState<number>(2026);
+  const [redirectNext, setRedirectNext] = useState<string | null>(null);
 
   useEffect(() => {
     setCurrentYear(new Date().getFullYear());
+    if (typeof window !== "undefined") {
+      const nxt = new URLSearchParams(window.location.search).get("next");
+      if (nxt) setRedirectNext(nxt);
+    }
   }, []);
 
   // If user already holds an active verified session, automatically forward away from /login
@@ -201,6 +206,20 @@ export default function LoginPage() {
             </div>
           </div>
 
+          {!errorMsg && redirectNext && (redirectNext.startsWith("/quiz/play/") || redirectNext.startsWith("/meetings/")) && (
+            <div className="p-3.5 rounded-xl border border-blue-200 bg-blue-50 text-blue-900 text-xs sm:text-sm font-medium">
+              {redirectNext.startsWith("/quiz/play/")
+                ? tr(
+                    "Silakan masuk dengan akun LMS Anda untuk melanjutkan mengerjakan Quiz / Games / TTS dari kode tersebut.",
+                    "Please sign in with your LMS account to continue to the Quiz / Games / Crossword."
+                  )
+                : tr(
+                    "Silakan masuk dengan akun LMS Anda untuk bergabung ke ruang Kelas Online.",
+                    "Please sign in with your LMS account to join the Online Class room."
+                  )}
+            </div>
+          )}
+
           {errorMsg && (
             <div
               role="alert"
@@ -300,8 +319,8 @@ export default function LoginPage() {
           <div className="pt-4 border-t border-slate-100 text-center space-y-2">
             <p className="text-xs text-slate-500">
               {tr(
-                "Ingin mengerjakan Quiz / Games / TTS tanpa akun?",
-                "Want to play a Quiz / Games / Crossword without logging in?"
+                "Punya Kode Unik atau QR Barcode Quiz / Games / TTS?",
+                "Have a Unique Code or QR Barcode for Quiz / Games / Crossword?"
               )}
             </p>
             <Link
@@ -315,6 +334,12 @@ export default function LoginPage() {
                 )}
               </span>
             </Link>
+            <p className="text-[11px] text-slate-400">
+              {tr(
+                "Semua peserta wajib masuk ke akun LMS sebelum mengerjakan.",
+                "All participants must sign in to an LMS account before starting."
+              )}
+            </p>
           </div>
         </div>
       </main>

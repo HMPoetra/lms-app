@@ -38,6 +38,7 @@ import {
   LibraryCategory,
   LibraryItemRecord,
   LibraryResourceItem,
+  resolveLibraryResourceDisplayTitle,
 } from "@/lib/library-types";
 
 const CATEGORY_ICON_MAP: Record<
@@ -370,7 +371,7 @@ export default function LibraryManageResourcesPage() {
                 <Building2 className="w-3.5 h-3.5 text-slate-500" />
                 <span>
                   {item.division === LIBRARY_ALL_DIVISIONS_LABEL
-                    ? tr("Semua Divisi", "All Divisions")
+                    ? tr("Semua Department", "All Departments")
                     : item.division}
                 </span>
               </span>
@@ -383,7 +384,7 @@ export default function LibraryManageResourcesPage() {
               {item.restrictedToDivision && (
                 <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-800 text-white">
                   <Lock className="w-3 h-3" />
-                  <span>{tr("Khusus Divisi", "Division Only")}</span>
+                  <span>{tr("Khusus Department", "Department Only")}</span>
                 </span>
               )}
             </div>
@@ -496,7 +497,12 @@ export default function LibraryManageResourcesPage() {
                           </span>
                           <div className="min-w-0 space-y-1">
                             <div className="text-sm font-bold text-slate-900 leading-snug">
-                              {resource.title || tr(meta.labelId, meta.labelEn)}
+                              {resolveLibraryResourceDisplayTitle(
+                                resource,
+                                catEntries.length > 1
+                                  ? `${tr(meta.labelId, meta.labelEn)} ${posInCat + 1}`
+                                  : tr(meta.labelId, meta.labelEn)
+                              )}
                             </div>
                             {resource.contentUrl && (
                               <a
@@ -507,7 +513,7 @@ export default function LibraryManageResourcesPage() {
                               >
                                 <Paperclip className="w-3 h-3 shrink-0" />
                                 <span className="truncate">
-                                  {resource.fileName || resource.contentUrl}
+                                  {tr("Lihat Isi Materi", "Open Content")}
                                 </span>
                                 <ExternalLink className="w-3 h-3 shrink-0" />
                               </a>

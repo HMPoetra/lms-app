@@ -15,32 +15,170 @@ import {
   supabaseUpdate,
   supabaseUpsert,
 } from "./supabase-admin";
-import {
-  createGuestActorAccount,
-  isGuestActor,
-} from "./server-meeting-guest";
+import { isGuestActor } from "./server-meeting-guest";
 import {
   MEETING_REACTIONS,
+  MeetingAttendanceIntervalDTO,
+  MeetingParticipantAttendanceDTO,
   MeetingReactionKey,
+  MeetingSessionDetailDTO,
+  MeetingSessionTimelineEventDTO,
   VirtualMessageDTO,
   VirtualMessageType,
   VirtualParticipantDTO,
   VirtualParticipantRole,
   VirtualParticipantStatus,
   VirtualRoomDTO,
+  VirtualRoomEngine,
   VirtualRoomStatus,
   VirtualRoomVisibility,
 } from "./meeting-types";
+import type { LiveKitDataPacket } from "./meeting-types";
 import {
   generateLiveKitMeetingToken,
-  livekitBroadcastPacket,
-  livekitDeleteRoom,
-  livekitEnsureRoom,
-  livekitMuteAllParticipantsAudio,
-  livekitMuteParticipantAudio,
-  livekitRemoveParticipant,
-  livekitUpdateParticipantPermissions,
+  livekitBroadcastPacket as _lkBroadcastPacket,
+  livekitDeleteRoom as _lkDeleteRoom,
+  livekitEnsureRoom as _lkEnsureRoom,
+  livekitMuteAllParticipantsAudio as _lkMuteAllParticipantsAudio,
+  livekitMuteParticipantAudio as _lkMuteParticipantAudio,
+  livekitRemoveParticipant as _lkRemoveParticipant,
+  livekitUpdateParticipantPermissions as _lkUpdateParticipantPermissions,
 } from "./server-livekit";
+import {
+  emitLocalRoomSignal,
+  isLocalRoomProvider,
+  LocalSignalKind,
+  parseLocalProviderMeta,
+} from "./local-meeting-signal";
+
+async function livekitEnsureRoom(
+  providerRoomName: string,
+  maxParticipants: number,
+  roomName: string
+): Promise<void> {
+  if (isLocalRoomProvider(providerRoomName)) return;
+  await _lkEnsureRoom(providerRoomName, maxParticipants, roomName);
+}
+
+async function livekitDeleteRoom(providerRoomName: string): Promise<void> {
+  if (isLocalRoomProvider(providerRoomName)) {
+    const meta = parseLocalProviderMeta(providerRoomName);
+    if (meta) {
+      await emitLocalRoomSignal({
+        roomId: meta.roomId,
+        roomCode: meta.roomCode,
+        kind: "control",
+        fromUserId: "system",
+        payload: {
+          type: "control",
+          action: "room_ended",
+          timestamp: Date.now(),
+        },
+      });
+    }
+    return;
+  }
+  await _lkDeleteRoom(providerRoomName);
+}
+
+async function livekitUpdateParticipantPermissions(params: {
+  providerRoomName: string;
+  identity: string;
+  participantRole: VirtualParticipantRole;
+  lmsRole: string;
+  canShareScreen: boolean;
+}): Promise<void> {
+  if (isLocalRoomProvider(params.providerRoomName)) {
+    const meta = parseLocalProviderMeta(params.providerRoomName);
+    if (meta) {
+      await emitLocalRoomSignal({
+        roomId: meta.roomId,
+        roomCode: meta.roomCode,
+        kind: "control",
+        fromUserId: "system",
+        payload: {
+          type: "control",
+          action: "participants_changed",
+          targetUserId: params.identity,
+          timestamp: Date.now(),
+        },
+      });
+    }
+    return;
+  }
+  await _lkUpdateParticipantPermissions(params);
+}
+
+async function livekitRemoveParticipant(
+  providerRoomName: string,
+  identity: string
+): Promise<void> {
+  if (isLocalRoomProvider(providerRoomName)) return;
+  await _lkRemoveParticipant(providerRoomName, identity);
+}
+
+async function livekitMuteParticipantAudio(
+  providerRoomName: string,
+  identity: string
+): Promise<void> {
+  if (isLocalRoomProvider(providerRoomName)) return;
+  await _lkMuteParticipantAudio(providerRoomName, identity);
+}
+
+async function livekitMuteAllParticipantsAudio(
+  providerRoomName: string,
+  excludeUserIds: Set<string>
+): Promise<number> {
+  if (isLocalRoomProvider(providerRoomName)) {
+    const meta = parseLocalProviderMeta(providerRoomName);
+    if (!meta) return 0;
+    const active = await supabaseSelectAll<{ user_id: string }>("virtual_room_participants", {
+      select: "user_id",
+      filters: [
+        ["room_id", `eq.${meta.roomId}`],
+        ["participant_status", "eq.joined"],
+      ],
+    }).catch(() => []);
+    return active.filter((p) => !excludeUserIds.has(p.user_id)).length;
+  }
+  return _lkMuteAllParticipantsAudio(providerRoomName, excludeUserIds);
+}
+
+async function livekitBroadcastPacket(
+  providerRoomName: string,
+  packet: LiveKitDataPacket,
+  destinationIdentities?: string[]
+): Promise<void> {
+  if (isLocalRoomProvider(providerRoomName)) {
+    const meta = parseLocalProviderMeta(providerRoomName);
+    if (!meta) return;
+    const fromUserId =
+      packet.type === "chat"
+        ? packet.message.senderId || "system"
+        : packet.type === "control"
+          ? packet.actorId || "system"
+          : packet.type === "reaction"
+            ? packet.senderId || "system"
+            : packet.userId || "system";
+    const kind = packet.type as LocalSignalKind;
+    const targets =
+      destinationIdentities && destinationIdentities.length > 0
+        ? destinationIdentities
+        : [null];
+    for (const toUserId of targets) {
+      await emitLocalRoomSignal({
+        roomId: meta.roomId,
+        roomCode: meta.roomCode,
+        kind,
+        fromUserId,
+        toUserId,
+        payload: packet as unknown as Record<string, unknown>,
+      });
+    }
+    return;
+  }
+  await _lkBroadcastPacket(providerRoomName, packet, destinationIdentities);
+}
 
 interface RoomRow {
   id: string;
@@ -97,6 +235,15 @@ interface MessageRow {
   created_at: string;
 }
 
+interface RoomEventRow {
+  id: string;
+  room_id: string;
+  actor_id: string | null;
+  event_type: string;
+  event_payload: string;
+  created_at: string;
+}
+
 interface UserSummary {
   id: string;
   full_name: string;
@@ -112,7 +259,7 @@ export function sanitizePlainText(raw: string, maxLength: number): string {
     .slice(0, maxLength);
 }
 
-function generateRoomCode(): string {
+function generateRoomCode(prefix: "MV" | "LCL" = "MV"): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const bytes = crypto.randomBytes(8);
   let part1 = "";
@@ -121,7 +268,7 @@ function generateRoomCode(): string {
     part1 += alphabet[bytes[i] % alphabet.length];
     part2 += alphabet[bytes[i + 4] % alphabet.length];
   }
-  return `MV-${part1}-${part2}`;
+  return `${prefix}-${part1}-${part2}`;
 }
 
 function safeParseStringArray(raw: string | null | undefined): string[] {
@@ -156,6 +303,24 @@ function mapParticipantRow(row: ParticipantRow): VirtualParticipantDTO {
     leftAt: row.left_at || null,
     updatedAt: row.updated_at,
   };
+}
+
+const JOIN_LEAVE_CHAT_PATTERNS = [
+  /bergabung ke dalam (?:meeting|kelas online)\.?$/i,
+  /meninggalkan (?:meeting|kelas online)\.?$/i,
+  /dikeluarkan dari (?:meeting|kelas online) oleh/i,
+];
+
+function isJoinLeaveSystemMessage(row: {
+  message_type?: string | null;
+  message_content?: string | null;
+}): boolean {
+  if (row.message_type !== "system" && row.message_type !== "notification") {
+    return false;
+  }
+  const content = (row.message_content || "").trim();
+  if (!content) return false;
+  return JOIN_LEAVE_CHAT_PATTERNS.some((pattern) => pattern.test(content));
 }
 
 function mapMessageRow(row: MessageRow): VirtualMessageDTO {
@@ -445,7 +610,13 @@ async function mapRoomRowToDTO(
           ])
         : Promise.resolve(waitingCount),
       messageCount === undefined
-        ? supabaseCount("virtual_room_messages", [["room_id", `eq.${room.id}`]])
+        ? supabaseSelectAll<{ message_type: VirtualMessageType; message_content: string }>(
+            "virtual_room_messages",
+            {
+              select: "message_type,message_content",
+              filters: [["room_id", `eq.${room.id}`]],
+            }
+          ).then((rows) => rows.filter((m) => !isJoinLeaveSystemMessage(m)).length)
         : Promise.resolve(messageCount),
       activeCount === undefined || waitingCount === undefined
         ? readGuestFallbackRows(room.id)
@@ -469,6 +640,7 @@ async function mapRoomRowToDTO(
     roomDescription: room.room_description,
     roomCode: room.room_code,
     providerRoomName: room.provider_room_name,
+    roomEngine: isLocalRoomProvider(room.provider_room_name) ? "local" : "livekit",
     createdBy: room.created_by,
     createdByName: room.created_by_name || room.created_by,
     hostUserId: room.host_user_id,
@@ -606,8 +778,12 @@ export async function listVisibleRoomsForUser(
       select: "room_id,user_id,participant_role,participant_status",
       filters: [["room_id", formatPostgrestInList(roomIds)]],
     }),
-    supabaseSelectAll<{ room_id: string }>("virtual_room_messages", {
-      select: "room_id",
+    supabaseSelectAll<{
+      room_id: string;
+      message_type: VirtualMessageType;
+      message_content: string;
+    }>("virtual_room_messages", {
+      select: "room_id,message_type,message_content",
       filters: [["room_id", formatPostgrestInList(roomIds)]],
     }),
   ]);
@@ -635,7 +811,9 @@ export async function listVisibleRoomsForUser(
 
   const msgCountByRoom = new Map<string, number>();
   for (const m of msgRows) {
-    msgCountByRoom.set(m.room_id, (msgCountByRoom.get(m.room_id) || 0) + 1);
+    if (!isJoinLeaveSystemMessage(m)) {
+      msgCountByRoom.set(m.room_id, (msgCountByRoom.get(m.room_id) || 0) + 1);
+    }
   }
 
   const results: VirtualRoomDTO[] = [];
@@ -690,6 +868,7 @@ export interface CreateRoomInput {
   roomName: string;
   roomDescription?: string;
   roomVisibility?: VirtualRoomVisibility;
+  roomEngine?: VirtualRoomEngine;
   passcode?: string;
   allowedUserIds?: string[];
   maxParticipants?: number;
@@ -710,7 +889,7 @@ export async function createVirtualRoom(
     return {
       ok: false,
       status: 403,
-      error: "Peran Anda tidak memiliki izin untuk membuat Virtual Meeting Room baru.",
+      error: "Peran Anda tidak memiliki izin untuk membuat Kelas Online baru.",
     };
   }
 
@@ -719,7 +898,7 @@ export async function createVirtualRoom(
     return {
       ok: false,
       status: 400,
-      error: "Nama ruang meeting minimal 3 karakter.",
+      error: "Nama ruang Kelas Online minimal 3 karakter.",
     };
   }
 
@@ -751,18 +930,24 @@ export async function createVirtualRoom(
     }
   }
 
-  let roomCode = generateRoomCode();
+  const roomEngine: VirtualRoomEngine =
+    input.roomEngine === "local" ? "local" : "livekit";
+  const codePrefix = roomEngine === "local" ? "LCL" : "MV";
+  let roomCode = generateRoomCode(codePrefix);
   for (let attempt = 0; attempt < 6; attempt++) {
     const exists = await supabaseSelectSingle<{ id: string }>("virtual_rooms", {
       select: "id",
       filters: [["room_code", `eq.${roomCode}`]],
     });
     if (!exists) break;
-    roomCode = generateRoomCode();
+    roomCode = generateRoomCode(codePrefix);
   }
 
   const roomId = `vrm_${crypto.randomUUID()}`;
-  const providerRoomName = `mv-${roomCode.toLowerCase()}-${crypto.randomBytes(3).toString("hex")}`;
+  const providerRoomName =
+    roomEngine === "local"
+      ? `local__${roomId}__${roomCode}`
+      : `mv-${roomCode.toLowerCase()}-${crypto.randomBytes(3).toString("hex")}`;
   const now = new Date().toISOString();
   const status: VirtualRoomStatus = input.startImmediately ? "active" : "scheduled";
   const scheduledFor =
@@ -980,51 +1165,6 @@ export async function getRoomDetailForUser(
     room: dto,
     participants: lists.active,
     waitingParticipants: dto.canModerate ? lists.waiting : [],
-  };
-}
-
-export async function getPublicRoomDetailForGuest(
-  roomCode: string,
-  guestActor: UserAccount | null
-): Promise<
-  | {
-      ok: true;
-      room: VirtualRoomDTO;
-      participants: VirtualParticipantDTO[];
-      waitingParticipants: VirtualParticipantDTO[];
-    }
-  | { ok: false; status: number; error: string }
-> {
-  const room = await getRoomRowByCode(roomCode);
-  if (!room) {
-    return {
-      ok: false,
-      status: 404,
-      error: "Ruang meeting tidak ditemukan. Periksa kembali Room ID atau tautan meeting.",
-    };
-  }
-  if (room.room_visibility !== "public") {
-    return {
-      ok: false,
-      status: 401,
-      error: "Ruang meeting ini bersifat Privat. Silakan login akun LMS terlebih dahulu.",
-    };
-  }
-
-  const effectiveActor: UserAccount =
-    guestActor || createGuestActorAccount("guest_preview", "Peserta Tamu");
-
-  const myPart = guestActor ? await getParticipantRow(room.id, guestActor.id) : null;
-  const [dto, lists] = await Promise.all([
-    mapRoomRowToDTO(room, effectiveActor, { myParticipant: myPart }),
-    getRoomParticipantsList(room, effectiveActor),
-  ]);
-
-  return {
-    ok: true,
-    room: dto,
-    participants: lists.active,
-    waitingParticipants: [],
   };
 }
 
@@ -1250,32 +1390,42 @@ export async function joinRoomAndIssueToken(params: {
         ? Boolean(existing.can_share_screen) && Boolean(room.allow_participant_screen_share)
         : Boolean(room.allow_participant_screen_share);
 
-  const tokenResult = await generateLiveKitMeetingToken({
-    providerRoomName: room.provider_room_name,
-    identity: actor.id,
-    displayName,
-    participantRole: resolvedRole,
-    lmsRole: actor.role,
-    canShareScreen,
-  });
+  const isLocalEngine = isLocalRoomProvider(room.provider_room_name);
+  let issuedToken = "local";
+  let issuedWsUrl = "";
+  let issuedExpiresInSeconds = 14400;
 
-  if (!tokenResult.ok) {
-    return {
-      ok: false,
-      status: 503,
-      code: "LIVEKIT_NOT_CONFIGURED",
-      error: tokenResult.error,
-    };
+  if (!isLocalEngine) {
+    const tokenResult = await generateLiveKitMeetingToken({
+      providerRoomName: room.provider_room_name,
+      identity: actor.id,
+      displayName,
+      participantRole: resolvedRole,
+      lmsRole: actor.role,
+      canShareScreen,
+    });
+
+    if (!tokenResult.ok) {
+      return {
+        ok: false,
+        status: 503,
+        code: "LIVEKIT_NOT_CONFIGURED",
+        error: tokenResult.error,
+      };
+    }
+    issuedToken = tokenResult.token;
+    issuedWsUrl = tokenResult.wsUrl;
+    issuedExpiresInSeconds = tokenResult.expiresInSeconds;
   }
 
   const wasAlreadyJoined = existing?.participant_status === "joined";
 
-  if (room.room_status === "scheduled") {
+  if (room.room_status === "scheduled" || !room.started_at) {
     await supabaseUpdate(
       "virtual_rooms",
       [["id", `eq.${room.id}`]],
       {
-        room_status: "active",
+        room_status: room.room_status === "scheduled" ? "active" : room.room_status,
         started_at: room.started_at || now,
       }
     );
@@ -1314,17 +1464,13 @@ export async function joinRoomAndIssueToken(params: {
       displayName,
       role: resolvedRole,
     });
-    const sysMsg = await insertRoomMessage({
-      roomId: room.id,
-      senderId: null,
-      senderName: "Sistem Meeting",
-      senderRole: "system",
-      messageContent: `${displayName} bergabung ke dalam meeting.`,
-      messageType: "system",
-    });
     await livekitBroadcastPacket(room.provider_room_name, {
-      type: "chat",
-      message: sysMsg,
+      type: "control",
+      action: "participants_changed",
+      actorId: actor.id,
+      actorName: displayName,
+      note: `${displayName} bergabung ke kelas online.`,
+      timestamp: Date.now(),
     });
   }
 
@@ -1338,9 +1484,9 @@ export async function joinRoomAndIssueToken(params: {
   return {
     ok: true,
     status: "joined",
-    token: tokenResult.token,
-    wsUrl: tokenResult.wsUrl,
-    expiresInSeconds: tokenResult.expiresInSeconds,
+    token: issuedToken,
+    wsUrl: issuedWsUrl,
+    expiresInSeconds: issuedExpiresInSeconds,
     room: await mapRoomRowToDTO(updatedRoom!, actor),
     participant: mapParticipantRow(updatedParticipant!),
   };
@@ -1376,18 +1522,6 @@ export async function leaveVirtualRoom(
   });
 
   if (existing.participant_status === "joined") {
-    const sysMsg = await insertRoomMessage({
-      roomId: room.id,
-      senderId: null,
-      senderName: "Sistem Meeting",
-      senderRole: "system",
-      messageContent: `${existing.display_name} meninggalkan meeting.`,
-      messageType: "system",
-    });
-    await livekitBroadcastPacket(room.provider_room_name, {
-      type: "chat",
-      message: sysMsg,
-    });
     await livekitBroadcastPacket(room.provider_room_name, {
       type: "control",
       action: "participants_changed",
@@ -1428,16 +1562,19 @@ export async function endVirtualRoomForEveryone(
     }
   );
 
-  const activeParts = await supabaseSelectAll<{ id: string; left_at: string | null }>(
-    "virtual_room_participants",
-    {
-      select: "id,left_at",
-      filters: [
-        ["room_id", `eq.${room.id}`],
-        ["participant_status", 'in.("joined","waiting","admitted")'],
-      ],
-    }
-  );
+  const activeParts = await supabaseSelectAll<{
+    id: string;
+    user_id: string;
+    display_name: string;
+    participant_status: VirtualParticipantStatus;
+    left_at: string | null;
+  }>("virtual_room_participants", {
+    select: "id,user_id,display_name,participant_status,left_at",
+    filters: [
+      ["room_id", `eq.${room.id}`],
+      ["participant_status", 'in.("joined","waiting","admitted")'],
+    ],
+  });
 
   for (const p of activeParts) {
     await supabaseUpdate(
@@ -1451,15 +1588,21 @@ export async function endVirtualRoomForEveryone(
         updated_at: now,
       }
     );
+    if (p.participant_status === "joined") {
+      await recordRoomEvent(room.id, p.user_id, "participant_left", {
+        displayName: p.display_name,
+        endedByRoomClose: true,
+      });
+    }
   }
 
   await recordRoomEvent(room.id, actor.id, "room_ended", { endedBy: actor.fullName });
   const sysMsg = await insertRoomMessage({
     roomId: room.id,
     senderId: null,
-    senderName: "Sistem Meeting",
+    senderName: "Sistem Kelas Online",
     senderRole: "system",
-    messageContent: `Meeting diakhiri untuk semua peserta oleh ${actor.fullName}.`,
+    messageContent: `Kelas Online diakhiri untuk semua peserta oleh ${actor.fullName}.`,
     messageType: "notification",
   });
 
@@ -1950,17 +2093,12 @@ export async function performParticipantAction(params: {
       targetUserId,
       targetName: targetPart.display_name,
     });
-    const sysMsg = await insertRoomMessage({
-      roomId: room.id,
-      senderId: null,
-      senderName: "Sistem Meeting",
-      senderRole: "system",
-      messageContent: `${targetPart.display_name} dikeluarkan dari meeting oleh ${actor.fullName}.`,
-      messageType: "notification",
-    });
     await livekitBroadcastPacket(room.provider_room_name, {
-      type: "chat",
-      message: sysMsg,
+      type: "control",
+      action: "participants_changed",
+      actorId: actor.id,
+      actorName: targetPart.display_name,
+      timestamp: Date.now(),
     });
     await livekitBroadcastPacket(
       room.provider_room_name,
@@ -2017,7 +2155,7 @@ export async function performParticipantAction(params: {
       return {
         ok: false,
         status: 400,
-        error: "Peserta tamu tanpa akun LMS tidak dapat dijadikan Moderator.",
+        error: "Hanya akun pengguna LMS aktif yang dapat dijadikan Moderator.",
       };
     }
     if (targetUserId === room.host_user_id) {
@@ -2248,19 +2386,44 @@ export async function getRoomMessagesPaginated(params: {
   }
 
   const limit = Math.min(Math.max(Math.floor(Number(params.limit || 50)), 1), 100);
-  const filters: Array<[string, string]> = [["room_id", `eq.${room.id}`]];
-  if (params.before && params.before.trim()) {
-    filters.push(["created_at", `lt.${params.before.trim()}`]);
+  const collected: MessageRow[] = [];
+  let cursorBefore = params.before?.trim() || "";
+  let exhausted = false;
+  const batchSize = Math.min(Math.max(limit * 2, 40), 200);
+
+  while (collected.length < limit + 1 && !exhausted) {
+    const batchFilters: Array<[string, string]> = [["room_id", `eq.${room.id}`]];
+    if (cursorBefore) {
+      batchFilters.push(["created_at", `lt.${cursorBefore}`]);
+    }
+
+    const batch = await supabaseSelectLimited<MessageRow>("virtual_room_messages", {
+      filters: batchFilters,
+      order: "created_at.desc",
+      limit: batchSize,
+    });
+
+    if (batch.length === 0) {
+      exhausted = true;
+      break;
+    }
+
+    for (const row of batch) {
+      if (!isJoinLeaveSystemMessage(row)) {
+        collected.push(row);
+        if (collected.length >= limit + 1) break;
+      }
+    }
+
+    if (batch.length < batchSize) {
+      exhausted = true;
+    } else {
+      cursorBefore = batch[batch.length - 1].created_at;
+    }
   }
 
-  const rows = await supabaseSelectLimited<MessageRow>("virtual_room_messages", {
-    filters,
-    order: "created_at.desc",
-    limit: limit + 1,
-  });
-
-  const hasMore = rows.length > limit;
-  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const hasMore = collected.length > limit;
+  const pageRows = hasMore ? collected.slice(0, limit) : collected;
   pageRows.reverse();
   const messages = pageRows.map(mapMessageRow);
   const nextCursor = hasMore && messages.length > 0 ? messages[0].createdAt : null;
@@ -2481,4 +2644,584 @@ export async function deleteVirtualRoomsBulk(
   }
 
   return { ok: true, deletedCodes, failed };
+}
+
+function parseEventPayloadSafe(raw: unknown): Record<string, unknown> {
+  if (!raw) return {};
+  if (typeof raw === "object" && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+function describeRoomTimelineEvent(
+  row: RoomEventRow,
+  payload: Record<string, unknown>,
+  userMap: Map<string, UserSummary>,
+  participantByUserId: Map<string, ParticipantRow>
+): MeetingSessionTimelineEventDTO {
+  const actorId = row.actor_id ? String(row.actor_id) : null;
+  const actorPart = actorId ? participantByUserId.get(actorId) : undefined;
+  const actorUser = actorId ? userMap.get(actorId) : undefined;
+  const actorName =
+    String(payload.displayName || "").trim() ||
+    actorPart?.display_name ||
+    actorUser?.full_name ||
+    (actorId ? actorId : "Sistem Kelas Online");
+
+  const targetUserId = payload.targetUserId ? String(payload.targetUserId) : null;
+  const targetPart = targetUserId ? participantByUserId.get(targetUserId) : undefined;
+  const targetUser = targetUserId ? userMap.get(targetUserId) : undefined;
+  const targetNameRaw = String(payload.targetName || "").trim();
+  const targetName =
+    targetNameRaw || targetPart?.display_name || targetUser?.full_name || targetUserId;
+
+  let label = row.event_type;
+  let detail = "";
+
+  switch (row.event_type) {
+    case "room_created":
+      label = "Kelas Online Dibuat";
+      detail = `Ruangan dibuat oleh ${actorName}.`;
+      break;
+    case "participant_waiting":
+      label = "Masuk Waiting Room";
+      detail = `${actorName} menunggu persetujuan masuk.`;
+      break;
+    case "participant_admitted":
+      label = "Diizinkan Masuk";
+      detail = `${targetName || "Peserta"} diizinkan masuk oleh ${actorName}.`;
+      break;
+    case "participant_rejected":
+      label = "Ditolak Masuk";
+      detail = `Permintaan masuk ${targetName || "Peserta"} ditolak oleh ${actorName}.`;
+      break;
+    case "participant_joined":
+      label = "Masuk Kelas Online";
+      detail = `${actorName} masuk ke sesi kelas.`;
+      break;
+    case "participant_left":
+      label = "Keluar Kelas Online";
+      detail = payload.endedByRoomClose
+        ? `${actorName} keluar saat sesi kelas diakhiri.`
+        : `${actorName} keluar dari sesi kelas.`;
+      break;
+    case "participant_removed":
+      label = "Dikeluarkan dari Kelas";
+      detail = `${targetName || "Peserta"} dikeluarkan oleh ${actorName}.`;
+      break;
+    case "participant_muted":
+      label = "Mikrofon Dibisukan";
+      detail = `Mikrofon ${targetName || "Peserta"} dibisukan oleh ${actorName}.`;
+      break;
+    case "mute_all":
+      label = "Bisukan Semua Mikrofon";
+      detail = `Semua peserta dibisukan oleh ${actorName}.`;
+      break;
+    case "host_transferred":
+      label = "Alih Peran Host";
+      detail = `Peran Host dialihkan kepada ${targetName || "Peserta"} oleh ${actorName}.`;
+      break;
+    case "room_locked":
+      label = "Ruangan Dikunci";
+      detail = `Ruangan dikunci oleh ${actorName}.`;
+      break;
+    case "room_unlocked":
+      label = "Kunci Ruangan Dibuka";
+      detail = `Kunci ruangan dibuka oleh ${actorName}.`;
+      break;
+    case "screen_share_policy_updated":
+      label = "Izin Berbagi Layar Diubah";
+      detail = `${actorName} memperbarui kebijakan berbagi layar.`;
+      break;
+    case "screen_share_started":
+      label = "Mulai Berbagi Layar";
+      detail = `${actorName} mulai berbagi layar.`;
+      break;
+    case "screen_share_stopped":
+      label = "Berhenti Berbagi Layar";
+      detail = `${actorName} menghentikan berbagi layar.`;
+      break;
+    case "room_ended":
+      label = "Kelas Online Diakhiri";
+      detail = `Kelas diakhiri untuk semua peserta oleh ${String(payload.endedBy || actorName)}.`;
+      break;
+    case "reaction_sent":
+      label = "Reaksi";
+      detail = `${actorName} mengirim reaksi ${String(payload.reaction || "")}.`.trim();
+      break;
+    default:
+      label = row.event_type.replace(/_/g, " ");
+      detail = actorName ? `Aktivitas oleh ${actorName}.` : "";
+      break;
+  }
+
+  return {
+    id: row.id,
+    eventType: row.event_type,
+    label,
+    detail,
+    actorId,
+    actorName,
+    targetUserId,
+    targetName: targetName || null,
+    createdAt: row.created_at,
+  };
+}
+
+export async function getRoomSessionDetailAndAttendance(
+  roomCode: string,
+  actor: UserAccount
+): Promise<
+  | { ok: true; detail: MeetingSessionDetailDTO }
+  | { ok: false; status: number; error: string }
+> {
+  const room = await getRoomRowByCode(roomCode);
+  if (!room) {
+    return { ok: false, status: 404, error: "Ruang Kelas Online tidak ditemukan." };
+  }
+
+  const myPart = await getParticipantRow(room.id, actor.id);
+  if (!canUserAccessPrivateRoom(room, actor, myPart)) {
+    return {
+      ok: false,
+      status: 403,
+      error: "Anda tidak memiliki izin mengakses detail sesi Kelas Online ini.",
+    };
+  }
+
+  const [partRows, eventRows, fbRows, msgRows, hostMap] = await Promise.all([
+    supabaseSelectAll<ParticipantRow>("virtual_room_participants", {
+      filters: [["room_id", `eq.${room.id}`]],
+      order: "joined_at.asc",
+    }),
+    supabaseSelectAll<RoomEventRow>("virtual_room_events", {
+      filters: [["room_id", `eq.${room.id}`]],
+      order: "created_at.asc",
+    }),
+    readGuestFallbackRows(room.id),
+    supabaseSelectAll<{ message_type: VirtualMessageType; message_content: string }>(
+      "virtual_room_messages",
+      {
+        select: "message_type,message_content",
+        filters: [["room_id", `eq.${room.id}`]],
+      }
+    ),
+    fetchUserSummaryMap([room.created_by, room.host_user_id]),
+  ]);
+
+  const parsedEvents = eventRows
+    .filter((ev) => ev.event_type !== "rtc_signal")
+    .map((ev) => ({
+      row: ev,
+      payload: parseEventPayloadSafe(ev.event_payload),
+    }));
+
+  const referencedUserIds = new Set<string>([room.created_by, room.host_user_id]);
+  for (const p of partRows) {
+    referencedUserIds.add(p.user_id);
+  }
+  for (const { row, payload } of parsedEvents) {
+    if (row.actor_id) referencedUserIds.add(row.actor_id);
+    if (typeof payload.targetUserId === "string" && payload.targetUserId.trim()) {
+      referencedUserIds.add(payload.targetUserId.trim());
+    }
+  }
+
+  const userMap = await fetchUserSummaryMap(Array.from(referencedUserIds));
+  const enrichedRoom: RoomRow = {
+    ...room,
+    created_by_name:
+      hostMap.get(room.created_by)?.full_name ||
+      userMap.get(room.created_by)?.full_name ||
+      room.created_by,
+    host_name:
+      hostMap.get(room.host_user_id)?.full_name ||
+      userMap.get(room.host_user_id)?.full_name ||
+      room.host_user_id,
+  };
+
+  const mergedPartRows = [...partRows];
+  const seenUserIds = new Set(partRows.map((p) => p.user_id));
+  for (const fb of fbRows) {
+    if (!seenUserIds.has(fb.user_id)) {
+      mergedPartRows.push(fb);
+      seenUserIds.add(fb.user_id);
+    }
+  }
+
+  const participantByUserId = new Map<string, ParticipantRow>();
+  for (const p of mergedPartRows) {
+    const u = userMap.get(p.user_id);
+    participantByUserId.set(p.user_id, {
+      ...p,
+      full_name: p.full_name || u?.full_name || p.display_name,
+      email: p.email || u?.email || "",
+      lms_role: p.lms_role || u?.role || "trainee",
+    });
+  }
+
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  // Tentukan waktu mulai dan selesai kelas secara akurat
+  const firstJoinEventTs = parsedEvents.find(
+    ({ row }) => row.event_type === "participant_joined"
+  )?.row.created_at;
+  const earliestPartJoinedTs = mergedPartRows
+    .map((p) => p.joined_at)
+    .filter((ts): ts is string => Boolean(ts))
+    .sort()[0];
+
+  const classStartAt =
+    room.started_at ||
+    (room.room_status !== "scheduled"
+      ? firstJoinEventTs || earliestPartJoinedTs || room.created_at
+      : firstJoinEventTs || null);
+
+  let classEndAt: string | null = null;
+  if (room.room_status === "ended") {
+    const roomEndedEventTs = [...parsedEvents]
+      .reverse()
+      .find(({ row }) => row.event_type === "room_ended")?.row.created_at;
+    const latestLeftTs = mergedPartRows
+      .map((p) => p.left_at)
+      .filter((ts): ts is string => Boolean(ts))
+      .sort()
+      .slice(-1)[0];
+    classEndAt =
+      room.ended_at || roomEndedEventTs || latestLeftTs || classStartAt || room.created_at;
+  }
+
+  const classStartMs = classStartAt ? Date.parse(classStartAt) : NaN;
+  const classEndMs = classEndAt ? Date.parse(classEndAt) : nowMs;
+  const classDurationSeconds =
+    classStartAt && Number.isFinite(classStartMs)
+      ? Math.max(0, Math.round(((Number.isFinite(classEndMs) ? classEndMs : nowMs) - classStartMs) / 1000))
+      : 0;
+
+  let startedRelativeToScheduleSeconds: number | null = null;
+  if (classStartAt && room.scheduled_for && Number.isFinite(classStartMs)) {
+    const schedMs = Date.parse(room.scheduled_for);
+    if (Number.isFinite(schedMs)) {
+      startedRelativeToScheduleSeconds = Math.round((classStartMs - schedMs) / 1000);
+    }
+  }
+
+  // Bangun interval sesi masuk/keluar per user dari virtual_room_events
+  interface RawInterval {
+    joinedAt: string;
+    leftAt: string | null;
+    endedByRoomClose?: boolean;
+    wasRemoved?: boolean;
+  }
+  const intervalsByUser = new Map<string, RawInterval[]>();
+  const lastDisplayNameByUser = new Map<string, string>();
+  let totalJoinEvents = 0;
+  let totalLeaveEvents = 0;
+
+  for (const { row, payload } of parsedEvents) {
+    if (row.event_type === "participant_joined" && row.actor_id) {
+      totalJoinEvents += 1;
+      const uid = row.actor_id;
+      const evName = String(payload.displayName || "").trim();
+      if (evName) lastDisplayNameByUser.set(uid, evName);
+
+      const list = intervalsByUser.get(uid) || [];
+      const currentOpen = list[list.length - 1];
+      if (!currentOpen || currentOpen.leftAt !== null) {
+        list.push({ joinedAt: row.created_at, leftAt: null });
+        intervalsByUser.set(uid, list);
+      }
+    } else if (row.event_type === "participant_left" && row.actor_id) {
+      totalLeaveEvents += 1;
+      const uid = row.actor_id;
+      const list = intervalsByUser.get(uid) || [];
+      const currentOpen = list[list.length - 1];
+      if (currentOpen && currentOpen.leftAt === null) {
+        currentOpen.leftAt = row.created_at;
+        if (payload.endedByRoomClose) {
+          currentOpen.endedByRoomClose = true;
+        }
+      }
+    } else if (row.event_type === "participant_removed") {
+      const targetUid = String(payload.targetUserId || "").trim();
+      if (targetUid) {
+        totalLeaveEvents += 1;
+        const list = intervalsByUser.get(targetUid) || [];
+        const currentOpen = list[list.length - 1];
+        if (currentOpen && currentOpen.leftAt === null) {
+          currentOpen.leftAt = row.created_at;
+          currentOpen.wasRemoved = true;
+        }
+      }
+    }
+  }
+
+  // Gabungkan semua user yang punya data peserta atau event bergabung
+  const candidateUserIds = new Set<string>([
+    ...Array.from(participantByUserId.keys()),
+    ...Array.from(intervalsByUser.keys()),
+  ]);
+
+  const fullAttendance: MeetingParticipantAttendanceDTO[] = [];
+
+  for (const uid of candidateUserIds) {
+    const part = participantByUserId.get(uid);
+    const userSummary = userMap.get(uid);
+    const rawIntervals = [...(intervalsByUser.get(uid) || [])];
+
+    // Fallback untuk ruang lama sebelum logging event detail atau jika hanya ada kolom joined_at
+    if (rawIntervals.length === 0 && part?.joined_at) {
+      const fallbackLeftAt =
+        part.participant_status === "joined" && room.room_status !== "ended"
+          ? null
+          : part.left_at || classEndAt || part.updated_at || nowIso;
+      rawIntervals.push({
+        joinedAt: part.joined_at,
+        leftAt: fallbackLeftAt,
+        endedByRoomClose: room.room_status === "ended" && !part.left_at,
+        wasRemoved: part.participant_status === "removed",
+      });
+      totalJoinEvents += 1;
+      if (fallbackLeftAt) totalLeaveEvents += 1;
+    }
+
+    if (rawIntervals.length === 0) {
+      continue;
+    }
+
+    // Pastikan interval terakhir tertutup apabila kelas berakhir atau status DB sudah left/removed
+    const lastInterval = rawIntervals[rawIntervals.length - 1];
+    if (lastInterval && lastInterval.leftAt === null) {
+      if (room.room_status === "ended") {
+        lastInterval.leftAt = part?.left_at || classEndAt || nowIso;
+        lastInterval.endedByRoomClose = true;
+      } else if (
+        part &&
+        (part.participant_status === "left" || part.participant_status === "removed")
+      ) {
+        lastInterval.leftAt = part.left_at || part.updated_at || nowIso;
+        lastInterval.wasRemoved = part.participant_status === "removed";
+      }
+    }
+
+    const sessions: MeetingAttendanceIntervalDTO[] = rawIntervals.map((iv) => {
+      const sMs = Date.parse(iv.joinedAt);
+      const eMs = iv.leftAt ? Date.parse(iv.leftAt) : nowMs;
+      const dur =
+        Number.isFinite(sMs) && Number.isFinite(eMs)
+          ? Math.max(0, Math.round((eMs - sMs) / 1000))
+          : 0;
+      return {
+        joinedAt: iv.joinedAt,
+        leftAt: iv.leftAt,
+        durationSeconds: dur,
+        endedByRoomClose: iv.endedByRoomClose,
+        wasRemoved: iv.wasRemoved,
+        isOngoing: iv.leftAt === null,
+      };
+    });
+
+    const firstJoinedAt = sessions[0]?.joinedAt || part?.joined_at || null;
+    const isCurrentlyInside = sessions.some((s) => s.isOngoing);
+    const lastLeftAt = isCurrentlyInside
+      ? null
+      : sessions[sessions.length - 1]?.leftAt || part?.left_at || null;
+
+    let lateSecondsFromStart: number | null = null;
+    if (firstJoinedAt && classStartAt && Number.isFinite(classStartMs)) {
+      const firstMs = Date.parse(firstJoinedAt);
+      if (Number.isFinite(firstMs)) {
+        const diffSec = Math.round((firstMs - classStartMs) / 1000);
+        // Toleransi +/- 5 detik agar pengelola yang memulai kelas tidak terbaca terlambat
+        lateSecondsFromStart = diffSec <= 5 ? 0 : diffSec;
+      }
+    }
+
+    const totalDurationSeconds = sessions.reduce((acc, s) => acc + s.durationSeconds, 0);
+    const attendancePercent =
+      classDurationSeconds > 0
+        ? Math.min(100, Math.round((totalDurationSeconds / classDurationSeconds) * 100))
+        : isCurrentlyInside
+          ? 100
+          : 0;
+
+    const fullName =
+      userSummary?.full_name ||
+      part?.full_name ||
+      part?.display_name ||
+      lastDisplayNameByUser.get(uid) ||
+      uid;
+    const displayName =
+      part?.display_name || lastDisplayNameByUser.get(uid) || fullName;
+
+    fullAttendance.push({
+      userId: uid,
+      fullName,
+      displayName,
+      email: userSummary?.email || part?.email || "",
+      lmsRole: (userSummary?.role || part?.lms_role || "trainee") as UserRole,
+      participantRole:
+        part?.participant_role ||
+        (room.host_user_id === uid ? "host" : "participant"),
+      currentStatus:
+        part?.participant_status || (isCurrentlyInside ? "joined" : "left"),
+      firstJoinedAt,
+      lastLeftAt,
+      lateSecondsFromStart,
+      totalDurationSeconds,
+      attendancePercent,
+      joinCount: sessions.length,
+      isCurrentlyInside,
+      sessions,
+    });
+  }
+
+  fullAttendance.sort((a, b) => {
+    if (a.participantRole === "host" && b.participantRole !== "host") return -1;
+    if (b.participantRole === "host" && a.participantRole !== "host") return 1;
+    return (a.firstJoinedAt || "").localeCompare(b.firstJoinedAt || "");
+  });
+
+  const nonJoinLeaveChatCount = msgRows.filter((m) => !isJoinLeaveSystemMessage(m)).length;
+  const roomDto = await mapRoomRowToDTO(enrichedRoom, actor, {
+    myParticipant: myPart,
+    messageCount: nonJoinLeaveChatCount,
+  });
+
+  const canViewFullRoster =
+    isRoomModeratorOrHost(room, actor, myPart) || actor.role === "trainer";
+
+  const visibleAttendance = canViewFullRoster
+    ? fullAttendance
+    : fullAttendance.filter((row) => row.userId === actor.id);
+
+  const rawTimeline = parsedEvents
+    .filter(({ row }) => row.event_type !== "reaction_sent")
+    .map(({ row, payload }) =>
+      describeRoomTimelineEvent(row, payload, userMap, participantByUserId)
+    );
+
+  const PUBLIC_ROOM_TIMELINE_TYPES = new Set([
+    "room_created",
+    "room_ended",
+    "room_locked",
+    "room_unlocked",
+    "host_transferred",
+  ]);
+  const visibleTimeline = canViewFullRoster
+    ? rawTimeline
+    : rawTimeline.filter(
+        (ev) =>
+          PUBLIC_ROOM_TIMELINE_TYPES.has(ev.eventType) ||
+          ev.actorId === actor.id ||
+          ev.targetUserId === actor.id
+      );
+
+  const totalDurationSecondsAll = fullAttendance.reduce(
+    (sum, p) => sum + p.totalDurationSeconds,
+    0
+  );
+  const longestDurationSeconds = fullAttendance.reduce(
+    (max, p) => (p.totalDurationSeconds > max ? p.totalDurationSeconds : max),
+    0
+  );
+
+  return {
+    ok: true,
+    detail: {
+      room: roomDto,
+      timing: {
+        scheduledFor: room.scheduled_for || null,
+        classStartAt,
+        classEndAt,
+        classDurationSeconds,
+        isOngoing: room.room_status === "active",
+        startedRelativeToScheduleSeconds,
+      },
+      summary: {
+        totalParticipantsEntered: fullAttendance.length,
+        currentlyInsideCount: fullAttendance.filter((p) => p.isCurrentlyInside).length,
+        totalJoinEvents,
+        totalLeaveEvents,
+        totalDurationSecondsAll,
+        averageDurationSeconds:
+          fullAttendance.length > 0
+            ? Math.round(totalDurationSecondsAll / fullAttendance.length)
+            : 0,
+        longestDurationSeconds,
+        totalChatMessages: nonJoinLeaveChatCount,
+      },
+      canViewFullRoster,
+      attendance: visibleAttendance,
+      timeline: visibleTimeline,
+      generatedAt: nowIso,
+    },
+  };
+}
+
+export async function resolveLocalRoomSignalContext(
+  roomCode: string,
+  actor: UserAccount
+): Promise<
+  | { ok: true; roomId: string; roomCode: string; roomStatus: VirtualRoomStatus; isModerator: boolean; participantStatus: VirtualParticipantStatus | null }
+  | { ok: false; status: number; error: string }
+> {
+  const room = await getRoomRowByCode(roomCode);
+  if (!room) {
+    return { ok: false, status: 404, error: "Ruang Kelas Online Local tidak ditemukan." };
+  }
+  const myPart = await getParticipantRow(room.id, actor.id);
+  if (!canUserAccessPrivateRoom(room, actor, myPart)) {
+    return {
+      ok: false,
+      status: 403,
+      error: "Ruang Kelas Online ini bersifat Privat dan akun Anda tidak termasuk peserta yang diundang.",
+    };
+  }
+  const isModerator = isRoomModeratorOrHost(room, actor, myPart);
+  if (myPart?.participant_status === "removed" && !isModerator) {
+    return {
+      ok: false,
+      status: 403,
+      error: "Anda telah dikeluarkan dari sesi Kelas Online ini.",
+    };
+  }
+  if (myPart?.participant_status === "rejected" && !isModerator) {
+    return {
+      ok: false,
+      status: 403,
+      error: "Permintaan bergabung Anda ditolak oleh Host.",
+    };
+  }
+  return {
+    ok: true,
+    roomId: room.id,
+    roomCode: room.room_code,
+    roomStatus: room.room_status,
+    isModerator,
+    participantStatus: myPart?.participant_status || null,
+  };
+}
+
+export async function touchParticipantHeartbeat(roomId: string, userId: string): Promise<void> {
+  await supabaseUpdate(
+    "virtual_room_participants",
+    [
+      ["room_id", `eq.${roomId}`],
+      ["user_id", `eq.${userId}`],
+    ],
+    { updated_at: new Date().toISOString() }
+  ).catch(() => undefined);
 }

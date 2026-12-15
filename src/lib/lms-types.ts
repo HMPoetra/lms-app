@@ -1,4 +1,4 @@
-﻿export type UserRole =
+export type UserRole =
   | "kepala_admin"
   | "admin"
   | "trainer"
@@ -89,6 +89,7 @@ export type MaterialContentType =
   | "Text"
   | "Praktik"
   | "Checkpoint"
+  | "Kelas Online"
   | "Virtual Meeting"
   | "Quiz"
   | "Exam";

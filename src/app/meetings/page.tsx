@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CalendarClock,
+  ClipboardList,
   Copy,
   Globe,
   KeyRound,
@@ -203,7 +204,7 @@ export default function VirtualMeetingsHubPage() {
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="space-y-1">
             <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-              Meeting Online
+              Kelas Online
             </h1>
             <p className="text-sm text-slate-600 max-w-xl leading-relaxed">
               Ikuti kelas atau rapat video langsung dari browser Anda.
@@ -211,13 +212,20 @@ export default function VirtualMeetingsHubPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/meetings/local"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-sm font-semibold transition whitespace-nowrap"
+            >
+              <Radio className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>Kelas Online Local</span>
+            </Link>
             {canCreate && (
               <Link
                 href="/meetings/create"
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs transition whitespace-nowrap"
               >
                 <Plus className="w-4 h-4 shrink-0" />
-                <span>Buat Meeting</span>
+                <span>Buat Kelas Online</span>
               </Link>
             )}
             {(canCreate || rooms.some((r) => r.canModerate || r.canDelete)) && (
@@ -233,7 +241,7 @@ export default function VirtualMeetingsHubPage() {
               type="button"
               onClick={fetchRooms}
               disabled={loading}
-              aria-label="Muat ulang daftar meeting"
+              aria-label="Muat ulang daftar Kelas Online"
               className="w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center transition disabled:opacity-50"
               title="Muat ulang"
             >
@@ -378,8 +386,8 @@ export default function VirtualMeetingsHubPage() {
               </h3>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
                 {canCreate
-                  ? "Buat Virtual Meeting Room pertama untuk memulai sesi pelatihan online, briefing, atau kelas interaktif."
-                  : "Masukkan Room ID atau tautan undangan dari Trainer/Admin untuk bergabung ke sesi meeting."}
+                  ? "Buat Kelas Online pertama untuk memulai sesi pelatihan online, briefing, atau kelas interaktif."
+                  : "Masukkan Room ID atau tautan undangan dari Trainer/Admin untuk bergabung ke sesi Kelas Online."}
               </p>
             </div>
             {canCreate && (
@@ -388,7 +396,7 @@ export default function VirtualMeetingsHubPage() {
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Buat Ruang Meeting Sekarang
+                Buat Kelas Online Sekarang
               </Link>
             )}
           </div>
@@ -464,19 +472,30 @@ export default function VirtualMeetingsHubPage() {
 
                 <div className="flex items-center gap-2 pt-1">
                   {room.roomStatus !== "ended" ? (
-                    <Link
-                      href={`/meetings/${encodeURIComponent(room.roomCode)}`}
-                      className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition"
-                    >
-                      <Video className="w-4 h-4 shrink-0" />
-                      <span>{room.roomStatus === "active" ? "Gabung" : "Masuk"}</span>
-                    </Link>
+                    <>
+                      <Link
+                        href={`/meetings/${encodeURIComponent(room.roomCode)}`}
+                        className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition"
+                      >
+                        <Video className="w-4 h-4 shrink-0" />
+                        <span>{room.roomStatus === "active" ? "Gabung" : "Masuk"}</span>
+                      </Link>
+                      <Link
+                        href={`/meetings/${encodeURIComponent(room.roomCode)}/detail`}
+                        aria-label="Detail Sesi & History Absensi"
+                        title="Detail Sesi & History Absensi"
+                        className="w-10 h-10 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 flex items-center justify-center transition"
+                      >
+                        <ClipboardList className="w-4 h-4" />
+                      </Link>
+                    </>
                   ) : (
                     <Link
-                      href={`/meetings/${encodeURIComponent(room.roomCode)}`}
+                      href={`/meetings/${encodeURIComponent(room.roomCode)}/detail`}
                       className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition"
                     >
-                      <span>Lihat Ringkasan</span>
+                      <ClipboardList className="w-4 h-4 shrink-0" />
+                      <span>Detail & Absensi</span>
                     </Link>
                   )}
 

@@ -670,35 +670,34 @@ export const PHRASES_EVAL_MEET: Record<string, string> = {
   "Anda masih dapat mengulang untuk meningkatkan skor.":
     "You may still retake this quiz to improve your score.",
 
-  // Virtual Meetings & LiveKit WebRTC (/meetings)
-  "Sesi Virtual Meeting": "Virtual Meeting Session",
-  "Sesi Meeting Modul": "Module Meeting Session",
-  "-- Pilih Room Virtual Meeting --": "-- Select Virtual Meeting Room --",
-  "-- Pilih Virtual Meeting Room --": "-- Select Virtual Meeting Room --",
-  "Pilih Virtual Meeting Room Aktif / Terjadwal:": "Select Active / Scheduled Virtual Room:",
-  "Pilih Virtual Meeting Room Tersedia:": "Select Available Virtual Meeting Room:",
-  "Pilih Virtual Meeting Room tersedia atau beralih ke tab Buat Room Baru.":
-    "Choose an available Virtual Meeting Room or switch to Create New Room tab.",
-  "Belum ada Virtual Meeting Room aktif/terjadwal.":
-    "No active or scheduled Virtual Meeting Rooms yet.",
+  // Kelas Online & LiveKit WebRTC (/meetings)
+  "Sesi Kelas Online": "Online Class Session",
+  "Sesi Kelas Online Modul": "Module Online Class Session",
+  "-- Pilih Ruang Kelas Online --": "-- Select Online Class Room --",
+  "Pilih Ruang Kelas Online Aktif / Terjadwal:": "Select Active / Scheduled Online Class Room:",
+  "Pilih Ruang Kelas Online Tersedia:": "Select Available Online Class Room:",
+  "Pilih ruang Kelas Online tersedia atau beralih ke tab Buat Room Baru.":
+    "Choose an available Online Class Room or switch to Create New Room tab.",
+  "Belum ada ruang Kelas Online aktif/terjadwal.":
+    "No active or scheduled Online Class Rooms yet.",
   "Buat Room & Sisipkan di Urutan #": "Create Room & Insert at Order #",
   "Membuat Room & Menyisipkan...": "Creating Room & Inserting...",
   "Label Judul di Silabus (Opsional — default nama room):":
     "Syllabus Display Title (Optional — defaults to room name):",
   "Contoh: Live Workshop": "Example: Live Workshop",
-  "Buat Meeting": "Create Meeting",
-  "Buat Ruang Meeting Sekarang": "Create Meeting Room Now",
+  "Buat Kelas Online": "Create Online Class",
+  "Buat Kelas Online Sekarang": "Create Online Class Now",
   "+ Buat Room Baru Sekarang": "+ Create New Room Now",
-  "Ruang Meeting Tidak Dapat Diakses": "Meeting Room Inaccessible",
-  "Ruang meeting tidak ditemukan.": "Meeting room not found.",
+  "Kelas Online Tidak Dapat Diakses": "Online Class Inaccessible",
+  "Ruang Kelas Online tidak ditemukan.": "Online Class room not found.",
   "Room tidak ditemukan.": "Room not found.",
-  "Ruang Virtual Meeting tidak ditemukan atau tidak tersedia.":
-    "Virtual Meeting Room was not found or is unavailable.",
-  "Hapus Meeting": "Delete Meeting",
+  "Ruang Kelas Online tidak ditemukan atau tidak tersedia.":
+    "Online Class Room was not found or is unavailable.",
+  "Hapus Kelas Online": "Delete Online Class",
   "Hapus Room Permanen": "Delete Room Permanently",
   "Gagal Membuat Room": "Failed to Create Room",
   "Gagal Menghapus Room": "Failed to Delete Room",
-  "Gagal Mengakhiri Meeting": "Failed to End Meeting",
+  "Gagal Mengakhiri Kelas Online": "Failed to End Online Class",
   "Gagal Mengubah Kunci": "Failed to Toggle Lock",
   "Gagal Mengubah Pengaturan": "Failed to Update Settings",
   "Gagal Mengubah Kamera": "Failed to Toggle Camera",
@@ -706,44 +705,44 @@ export const PHRASES_EVAL_MEET: Record<string, string> = {
   "Gagal Mengubah Mikrofon": "Failed to Toggle Microphone",
   "Gagal Mute All": "Mute All Failed",
   "Mute All Gagal": "Mute All Failed",
-  "Gagal membuat ruang meeting.": "Failed to create meeting room.",
-  "Tidak dapat membuat ruang Virtual Meeting baru.": "Unable to create a new Virtual Meeting room.",
-  "Tidak dapat bergabung ke ruang meeting.": "Unable to join the meeting room.",
-  "Tidak Dapat Terhubung ke Meeting": "Unable to Connect to Meeting",
+  "Gagal membuat ruang Kelas Online.": "Failed to create Online Class room.",
+  "Tidak dapat membuat ruang Kelas Online baru.": "Unable to create a new Online Class room.",
+  "Tidak dapat bergabung ke ruang Kelas Online.": "Unable to join the Online Class room.",
+  "Tidak Dapat Terhubung ke Kelas Online": "Unable to Connect to Online Class",
   "Tidak dapat mengakhiri sesi.": "Unable to end session.",
   "Tidak dapat menyimpan pengaturan ruangan.": "Unable to save room settings.",
-  "Gagal memuat daftar ruang meeting.": "Failed to load meeting rooms.",
+  "Gagal memuat daftar Kelas Online.": "Failed to load Online Class rooms.",
   "Gagal memuat daftar ruang virtual.": "Failed to load virtual rooms list.",
-  "Gagal memuat status ruang Virtual Meeting.": "Failed to load Virtual Meeting room status.",
-  "Gagal memeriksa ruang meeting. Periksa koneksi jaringan Anda.":
-    "Failed to verify meeting room. Check your network connection.",
-  "Gagal mendapatkan token koneksi meeting.": "Failed to fetch meeting connection token.",
-  "Gagal menghubungi server meeting. Periksa koneksi internet Anda.":
-    "Failed to reach meeting server. Check your internet connection.",
-  "Gagal menghubungi server untuk membuat Virtual Meeting Room.":
-    "Failed to reach server to create Virtual Meeting Room.",
-  "Gagal terhubung ke server meeting. Periksa jaringan internet Anda.":
-    "Failed to connect to meeting server. Check your internet connection.",
+  "Gagal memuat status ruang Kelas Online.": "Failed to load Online Class room status.",
+  "Gagal memeriksa ruang Kelas Online. Periksa koneksi jaringan Anda.":
+    "Failed to verify Online Class room. Check your network connection.",
+  "Gagal mendapatkan token koneksi Kelas Online.": "Failed to fetch Online Class connection token.",
+  "Gagal menghubungi server Kelas Online. Periksa koneksi internet Anda.":
+    "Failed to reach Online Class server. Check your internet connection.",
+  "Gagal menghubungi server untuk membuat ruang Kelas Online.":
+    "Failed to reach server to create Online Class Room.",
+  "Gagal terhubung ke server Kelas Online. Periksa jaringan internet Anda.":
+    "Failed to connect to Online Class server. Check your internet connection.",
   "Gagal terhubung ke server video conference. Pastikan server LiveKit aktif.":
     "Failed to connect to video conference server. Ensure LiveKit server is active.",
   "Konfigurasi LiveKit belum lengkap": "LiveKit configuration is incomplete",
   "Variabel berikut belum diset di": "The following variables are missing in",
   "Layanan video belum aktif": "Video service not enabled yet",
   "Membuat Ruangan...": "Creating Room...",
-  "Memuat daftar meeting room...": "Loading meeting rooms...",
-  "Memuat ruang meeting": "Loading meeting room",
-  "Menghubungkan ke Ruang Meeting...": "Connecting to Meeting Room...",
-  "Menyinkronkan ulang sesi meeting...": "Re-syncing meeting session...",
+  "Memuat daftar Kelas Online...": "Loading Online Class rooms...",
+  "Memuat ruang Kelas Online": "Loading Online Class room",
+  "Menghubungkan ke Ruang Kelas Online...": "Connecting to Online Class Room...",
+  "Menyinkronkan ulang sesi Kelas Online...": "Re-syncing Online Class session...",
   "Sedang menyambungkan kembali jalur audio & video secara otomatis...":
     "Automatically reconnecting audio & video streams...",
   "Mencoba menyambungkan kembali secara otomatis saat jaringan pulih.":
     "Trying to reconnect automatically when the network recovers.",
-  "Koneksi meeting berhasil dipulihkan.": "Meeting connection restored.",
+  "Koneksi Kelas Online berhasil dipulihkan.": "Online Class connection restored.",
   "Koneksi tidak stabil, mencoba reconnect otomatis...":
     "Unstable connection, attempting automatic reconnect...",
   "Koneksi ruang virtual telah dihentikan.": "Virtual room connection terminated.",
-  "Koneksi ke server meeting terputus. Klik Coba Hubungkan Ulang untuk masuk kembali.":
-    "Lost connection to meeting server. Click Try Reconnecting to rejoin.",
+  "Koneksi ke server Kelas Online terputus. Klik Coba Hubungkan Ulang untuk masuk kembali.":
+    "Lost connection to Online Class server. Click Try Reconnecting to rejoin.",
   "Ruang Virtual Dibuat": "Virtual Room Created",
   "Ruang Virtual Siap": "Virtual Room Ready",
   "Room Dihapus": "Room Deleted",
@@ -758,15 +757,15 @@ export const PHRASES_EVAL_MEET: Record<string, string> = {
   "Ruangan sedang dikunci oleh Host.": "This room is currently locked by the Host.",
   "Akses Ruangan Berakhir": "Room Access Ended",
   "Sesi Berakhir": "Session Ended",
-  "Meeting Berakhir": "Meeting Ended",
-  "Meeting diakhiri oleh Host.": "Meeting ended by the Host.",
-  "Meeting ini sudah berakhir oleh Host.": "This meeting has been ended by the Host.",
-  "Meeting telah diakhiri oleh Host.": "The meeting was ended by the Host.",
-  "Meeting telah diakhiri oleh Host untuk semua peserta.":
-    "The meeting has been ended for all participants by the Host.",
+  "Kelas Online Berakhir": "Online Class Ended",
+  "Kelas Online diakhiri oleh Host.": "Online Class ended by the Host.",
+  "Kelas Online ini sudah berakhir oleh Host.": "This Online Class has been ended by the Host.",
+  "Kelas Online telah diakhiri oleh Host.": "The Online Class was ended by the Host.",
+  "Kelas Online telah diakhiri oleh Host untuk semua peserta.":
+    "The Online Class has been ended for all participants by the Host.",
   "Sesi ini sudah ditutup oleh Host. Anda tidak dapat lagi bergabung ke ruangan ini.":
     "This session has been closed by the Host. You can no longer join.",
-  "Hanya Host yang dapat mengakhiri meeting.": "Only the Host can end the meeting.",
+  "Hanya Host yang dapat mengakhiri Kelas Online.": "Only the Host can end the Online Class.",
   "Anda tidak memiliki izin menghapus room ini.": "You do not have permission to delete this room.",
   "Anda tidak memiliki izin menghapus ruang ini.": "You do not have permission to delete this room.",
   "Semua Peserta Dibisukan": "All Participants Muted",
@@ -789,8 +788,8 @@ export const PHRASES_EVAL_MEET: Record<string, string> = {
   "Anda dikeluarkan dari ruangan oleh Host.": "You were removed from the room by the Host.",
   "Anda telah dikeluarkan dari ruangan oleh Host/Moderator.":
     "You were removed from the room by the Host/Moderator.",
-  "Peserta akan langsung diputus dari ruang meeting ini.":
-    "This participant will be disconnected from the meeting immediately.",
+  "Peserta akan langsung diputus dari ruang Kelas Online ini.":
+    "This participant will be disconnected from the Online Class immediately.",
   "Waiting Room Aktif": "Waiting Room Active",
   "Waiting Room aktif — Host akan meninjau sebelum Anda masuk.":
     "Waiting Room active — Host will admit you before entering.",
@@ -806,8 +805,8 @@ export const PHRASES_EVAL_MEET: Record<string, string> = {
     "The selected participant will become the primary Host of this room.",
   "Host Ruangan": "Room Host",
   "Kelola Ruang": "Manage Rooms",
-  "Buka Daftar Virtual Meeting": "Open Virtual Meetings List",
-  "Muat ulang daftar meeting": "Reload meeting list",
+  "Buka Daftar Kelas Online": "Open Online Class List",
+  "Muat ulang daftar Kelas Online": "Reload Online Class list",
   "Muat ulang daftar room": "Reload room list",
   "Pilih semua room": "Select all rooms",
   "Pilih semua baris yang dapat dipilih": "Select all selectable rows",
@@ -815,15 +814,15 @@ export const PHRASES_EVAL_MEET: Record<string, string> = {
   "room yang dipilih": "selected rooms",
   "Seluruh peserta yang sedang terhubung akan langsung diputus dan status ruang berubah menjadi Berakhir.":
     "All connected participants will be disconnected and room status will change to Ended.",
-  "Sebagai Host, Anda dapat meninggalkan ruangan saja (peserta lain tetap terhubung) atau mengakhiri meeting untuk semua peserta.":
-    "As Host, you can leave the room alone (others stay connected) or end the meeting for everyone.",
-  "Keluar dari Meeting": "Leave Meeting",
-  "Nama Ruang Meeting": "Meeting Room Name",
-  "Nama ruang meeting minimal 3 karakter.": "Meeting room name must be at least 3 characters.",
-  "Judul ruang meeting minimal 3 karakter.": "Meeting room title must be at least 3 characters.",
-  "Masukkan judul sesi Virtual Meeting minimal 3 karakter.":
-    "Enter a Virtual Meeting session title of at least 3 characters.",
-  "Nama Anda di ruang meeting": "Your name in the meeting",
+  "Sebagai Host, Anda dapat meninggalkan ruangan saja (peserta lain tetap terhubung) atau mengakhiri Kelas Online untuk semua peserta.":
+    "As Host, you can leave the room alone (others stay connected) or end the Online Class for everyone.",
+  "Keluar dari Kelas Online": "Leave Online Class",
+  "Nama Ruang Kelas Online": "Online Class Room Name",
+  "Nama ruang Kelas Online minimal 3 karakter.": "Online Class room name must be at least 3 characters.",
+  "Judul ruang Kelas Online minimal 3 karakter.": "Online Class room title must be at least 3 characters.",
+  "Masukkan judul sesi Kelas Online minimal 3 karakter.":
+    "Enter an Online Class session title of at least 3 characters.",
+  "Nama Anda di ruang Kelas Online": "Your name in the Online Class",
   "Atur identitas ruang, privasi, kapasitas peserta, dan kebijakan moderasi sebelum sesi dimulai.":
     "Configure room identity, privacy, participant capacity, and moderation policies before starting.",
   "Contoh: Kelas Online Fiber Optic Batch 12 / Briefing Mingguan TC":
@@ -849,25 +848,25 @@ export const PHRASES_EVAL_MEET: Record<string, string> = {
   "pengguna dipilih (Host otomatis diizinkan)": "user(s) selected (Host auto-allowed)",
   "Langsung Masuk": "Join Immediately",
   "Buka Pre-Join Lobby": "Open Pre-Join Lobby",
-  "Masuk ke Pre-Join Lobby Virtual Meeting Room ini":
-    "Enter the Pre-Join Lobby for this Virtual Meeting Room",
-  "Tautan Meeting": "Meeting Link",
-  "Salin Link Meeting": "Copy Meeting Link",
-  "Buka Tautan Sesi Meeting": "Open Meeting Session Link",
-  "Room ID atau Meeting Link": "Room ID or Meeting Link",
+  "Masuk ke Pre-Join Lobby Kelas Online ini":
+    "Enter the Pre-Join Lobby for this Online Class Room",
+  "Tautan Kelas Online": "Online Class Link",
+  "Salin Link Kelas Online": "Copy Online Class Link",
+  "Buka Tautan Kelas Online": "Open Online Class Session Link",
+  "Room ID atau Link Kelas Online": "Room ID or Online Class Link",
   "Kode atau Tautan Kosong": "Code or Link Empty",
-  "Kode atau link meeting": "Meeting code or link",
+  "Kode atau link Kelas Online": "Online Class code or link",
   "MV-XXXX-XXXX atau https://.../meetings/MV-XXXX-XXXX":
     "MV-XXXX-XXXX or https://.../meetings/MV-XXXX-XXXX",
-  "Tempel link atau ketik kode meeting (MV-...)": "Paste link or type meeting code (MV-...)",
-  "Masukkan Room ID (contoh: MV-ABCD-1234) atau tempel tautan meeting.":
-    "Enter Room ID (e.g., MV-ABCD-1234) or paste the meeting link.",
-  "Masukkan Room ID (contoh: MV-ABCD-1234) atau tempel tautan meeting yang valid.":
-    "Enter a valid Room ID (e.g., MV-ABCD-1234) or paste a meeting link.",
-  "Masukkan Room ID atau tautan undangan dari Trainer/Admin untuk bergabung ke sesi meeting.":
-    "Enter the Room ID or invite link from your Trainer/Admin to join the meeting.",
-  "Masukkan Room ID unik atau tempel tautan undangan meeting untuk memeriksa status ruang sebelum masuk ke Pre-Join Lobby.":
-    "Enter a unique Room ID or paste a meeting invite link to verify room status before entering the Pre-Join Lobby.",
+  "Tempel link atau ketik kode Kelas Online (MV-...)": "Paste link or type Online Class code (MV-...)",
+  "Masukkan Room ID (contoh: MV-ABCD-1234) atau tempel tautan Kelas Online.":
+    "Enter Room ID (e.g., MV-ABCD-1234) or paste the Online Class link.",
+  "Masukkan Room ID (contoh: MV-ABCD-1234) atau tempel tautan Kelas Online yang valid.":
+    "Enter a valid Room ID (e.g., MV-ABCD-1234) or paste an Online Class link.",
+  "Masukkan Room ID atau tautan undangan dari Trainer/Admin untuk bergabung ke sesi Kelas Online.":
+    "Enter the Room ID or invite link from your Trainer/Admin to join the Online Class.",
+  "Masukkan Room ID unik atau tempel tautan undangan Kelas Online untuk memeriksa status ruang sebelum masuk ke Pre-Join Lobby.":
+    "Enter a unique Room ID or paste an Online Class invite link to verify room status before entering the Pre-Join Lobby.",
   "Ikuti kelas atau rapat video langsung dari browser Anda.":
     "Join live classes or video meetings directly from your browser.",
   "Hubungi admin jika Anda mengalami kendala saat masuk ke sesi video.":
@@ -951,14 +950,14 @@ export const PHRASES_EVAL_MEET: Record<string, string> = {
   "(Default Sistem)": "(System Default)",
   "(Ikuti Sistem)": "(Follow System)",
   "Judul Sesi & Nama Room Baru": "Session Title & New Room Name",
-  "Buat Virtual Meeting Room pertama untuk memulai sesi pelatihan online, briefing, atau kelas interaktif.":
-    "Create your first Virtual Meeting Room to start an online training session, briefing, or interactive class.",
-  "Halaman pengelolaan daftar Meeting Room hanya tersedia untuk Host, Trainer, Admin Operasional, dan Kepala Admin.":
-    "The Meeting Room management page is available only to Host, Trainer, Operations Admin, and Head Admin.",
+  "Buat Kelas Online pertama untuk memulai sesi pelatihan online, briefing, atau kelas interaktif.":
+    "Create your first Online Class to start an online training session, briefing, or interactive class.",
+  "Halaman pengelolaan daftar Kelas Online hanya tersedia untuk Host, Trainer, Admin Operasional, dan Kepala Admin.":
+    "The Online Class management page is available only to Host, Trainer, Operations Admin, and Head Admin.",
   "Memverifikasi token keamanan & membuka jalur WebRTC LiveKit untuk":
     "Verifying security token & opening LiveKit WebRTC channel for",
-  "Koneksi internet terputus. Meeting akan otomatis menyambung ulang begitu jaringan tersedia.":
-    "Internet connection lost. Meeting will reconnect automatically when network resumes.",
+  "Koneksi internet terputus. Kelas Online akan otomatis menyambung ulang begitu jaringan tersedia.":
+    "Internet connection lost. Online Class will reconnect automatically when network resumes.",
   "Terhubung Kembali": "Reconnected",
   "Perbarui status ruang": "Refresh room status",
   "Gagal memperbarui pengaturan ruang.": "Failed to update room settings.",
@@ -1028,4 +1027,73 @@ export const PHRASES_EVAL_MEET: Record<string, string> = {
   "Pertanyaan Pertama": "First Question",
   "Pilihan Jawaban (A–E) & Kunci Jawaban:":
     "Answer Choices (A–E) & Answer Key:",
+  "Detail & Absensi": "Details & Attendance",
+  "Detail Sesi & History Absensi": "Session Details & Attendance History",
+  "Lihat Detail Sesi & History Absensi": "View Session Details & Attendance History",
+  "Detail Sesi Tidak Dapat Dibuka": "Unable to Open Session Details",
+  "Memuat detail sesi & history absensi...": "Loading session details & attendance history...",
+  "History Absensi": "Attendance History",
+  "Lama Kelas Online": "Online Class Duration",
+  "Jam Masuk / Mulai Kelas": "Class Start Time",
+  "Jam Selesai Kelas": "Class End Time",
+  "Jadwal Sesi": "Session Schedule",
+  "Langsung / Fleksibel": "Instant / Flexible",
+  "Belum Dimulai": "Not Started Yet",
+  "Sedang Berjalan": "In Progress",
+  "Kehadiran Peserta": "Participant Attendance",
+  "Total Peserta Masuk": "Total Entered Participants",
+  "Rata-rata Durasi Masuk": "Average Attendance Duration",
+  "Log Masuk / Keluar": "Join / Leave Logs",
+  "Log Keluar Masuk & Aktivitas": "Join/Leave & Activity Logs",
+  "Pesan Riwayat Chat": "Chat History Messages",
+  "Ekspor CSV": "Export CSV",
+  "Masih di Kelas": "Still in Class",
+  "Masih di kelas": "Still in class",
+  "Sudah Keluar": "Already Left",
+  "Terlambat": "Late",
+  "Tepat waktu": "On time",
+  "Dimulai tepat sesuai jadwal": "Started right on schedule",
+  "Jam Masuk & Ketepatan": "Entry Time & Punctuality",
+  "Jam Keluar": "Exit Time",
+  "Frekuensi": "Frequency",
+  "Durasi Masuk": "Duration Inside",
+  "Kehadiran": "Attendance",
+  "Detail Sesi": "Session Details",
+  "Rincian": "Details",
+  "Urut: Pertama Masuk": "Sort: First Entry",
+  "Urut: Durasi Terlama": "Sort: Longest Duration",
+  "Urut: % Kehadiran": "Sort: % Attendance",
+  "Urut: Nama A-Z": "Sort: Name A-Z",
+  "Cari nama peserta, email, atau peran...": "Search participant name, email, or role...",
+  "Belum ada catatan absensi peserta": "No participant attendance records yet",
+  "Semua Aktivitas": "All Activities",
+  "Keluar / Masuk": "Join / Leave",
+  "Sistem & Moderasi": "System & Moderation",
+  "Belum ada log aktivitas sesi": "No session activity logs yet",
+  "Muat Ulang Chat": "Reload Chat",
+  "Muat Pesan Lebih Lama": "Load Older Messages",
+  "Belum ada pesan chat": "No chat messages yet",
+  "Masuk ke Ruangan": "Enter Room",
+  "Kelola Semua Sesi": "Manage All Sessions",
+  "Daftar Kelas Online": "Online Classes List",
+  "Kelas Online Telah Berakhir": "Online Class Has Ended",
+  "Segarkan": "Refresh",
+  "Isi Materi": "Material Content",
+  "Kelas Online Local": "Local Online Class",
+  "Buat Kelas Local": "Create Local Class",
+  "Gabung via Kode": "Join via Code",
+  "Background Kamera Virtual": "Virtual Camera Background",
+  "Data Absensi & Log": "Attendance & Logs",
+  "Lihat Absensi & Log": "View Attendance & Logs",
+  "Upload Gambar": "Upload Image",
+  "Mic On": "Mic On",
+  "Mic Off": "Mic Off",
+  "Cam On": "Cam On",
+  "Cam Off": "Cam Off",
+  "Background": "Background",
+  "Stop Share": "Stop Share",
+  "Share Screen": "Share Screen",
+  "Kontrol Host": "Host Controls",
+  "Akhiri Semua": "End for All",
+  "Peserta Tertentu": "Invited Only",
 };

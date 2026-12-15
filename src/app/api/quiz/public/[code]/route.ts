@@ -31,12 +31,9 @@ import {
   readJsonBodyBounded,
 } from "@/lib/server-security";
 import {
-  attachQuizGuestCookie,
-  createNewQuizGuestKey,
   getPublicQuizAttemptStatus,
   markLiveQuizParticipantFinished,
   readLiveQuizSession,
-  readQuizGuestCookieFromRequest,
   recordPublicQuizAttemptUsage,
 } from "@/lib/server-live-quiz-service";
 
@@ -93,6 +90,18 @@ export async function GET(
     );
   }
 
+  const authUser = await resolveAuthenticatedUserFromRequest(request);
+  if (!authUser) {
+    return NextResponse.json(
+      {
+        ok: false,
+        requiresLogin: true,
+        error: "Sesi login diperlukan untuk mengerjakan Quiz / Games / TTS.",
+      },
+      { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const { code } = await context.params;
   const snap = await readFullSnapshotFromDb();
   const pkg = resolvePackageByCode(snap.quizPackages, code);
@@ -117,19 +126,29 @@ export async function GET(
   const wCfg: ModuleArenaWeightConfig =
     snap.moduleWeightModes[modId] || DEFAULT_MODULE_WEIGHT_CONFIG;
 
-  const guest = readQuizGuestCookieFromRequest(request);
+  const participantKey = `usr_${authUser.id}`;
+  const participantDept =
+    snap.jobPositions.find((jp) => jp.id === authUser.jobPositionId)?.department ||
+    authUser.division ||
+    "";
+  const participantPlacement =
+    snap.placements.find((p) => p.id === authUser.placementId)?.placementName || "";
+  const defaultUnit =
+    [participantDept, participantPlacement].filter(Boolean).join(" / ") ||
+    "Peserta Terdaftar";
   const [liveSession, attemptStatus] = await Promise.all([
     readLiveQuizSession(pkg.id),
     getPublicQuizAttemptStatus({
       quizPackageId: pkg.id,
       attemptLimit: pkg.attemptLimit || 0,
-      guestKey: guest?.guestKey,
-      participantName: guest?.displayName,
+      guestKey: participantKey,
+      participantName: authUser.fullName,
+      participantUnit: defaultUnit,
     }),
   ]);
   const myLivePart =
-    guest && liveSession
-      ? liveSession.participants.find((p) => p.participantKey === guest.guestKey) || null
+    liveSession
+      ? liveSession.participants.find((p) => p.participantKey === participantKey) || null
       : null;
 
   const basePayload = {
@@ -168,7 +187,13 @@ export async function GET(
     quiz: basePayload,
     liveSession: liveSessionSummary,
     attemptStatus,
-    guestName: guest?.displayName || null,
+    guestName: authUser.fullName,
+    participant: {
+      id: authUser.id,
+      fullName: authUser.fullName,
+      role: authUser.role,
+      defaultUnit,
+    },
   };
 
   if (pkg.category === "Pilihan Ganda") {
@@ -315,6 +340,18 @@ export async function POST(
     );
   }
 
+  const authUser = await resolveAuthenticatedUserFromRequest(request);
+  if (!authUser) {
+    return NextResponse.json(
+      {
+        ok: false,
+        requiresLogin: true,
+        error: "Sesi login diperlukan untuk mengirim jawaban Quiz / Games / TTS.",
+      },
+      { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const parsed = await readJsonBodyBounded(request, 64 * 1024);
   if (!parsed.ok) {
     return NextResponse.json(
@@ -324,10 +361,12 @@ export async function POST(
   }
 
   const body = parsed.data;
-  const participantName = sanitizePlainText(
+  const rawParticipantName = sanitizePlainText(
     typeof body.participantName === "string" ? body.participantName : "",
     100
   );
+  const participantName =
+    rawParticipantName.length >= 2 ? rawParticipantName : authUser.fullName;
   if (participantName.length < 2) {
     return NextResponse.json(
       { ok: false, error: "Nama lengkap peserta wajib diisi (minimal 2 karakter)." },
@@ -339,7 +378,6 @@ export async function POST(
     typeof body.participantUnit === "string" ? body.participantUnit : "",
     80
   );
-  const participantUnit = rawUnit || "Peserta Umum / Link QR";
 
   const durationSeconds =
     body.durationSeconds !== undefined && Number.isFinite(Number(body.durationSeconds))
@@ -348,13 +386,7 @@ export async function POST(
 
   const { code } = await context.params;
   const nowStr = formatDateTimeNow();
-  const existingGuest = readQuizGuestCookieFromRequest(request);
-  const authUser = existingGuest
-    ? null
-    : await resolveAuthenticatedUserFromRequest(request);
-  const guestKey =
-    existingGuest?.guestKey ||
-    (authUser ? `usr_${authUser.id}` : createNewQuizGuestKey());
+  const guestKey = `usr_${authUser.id}`;
 
   const txResult = await withDbTransaction(async () => {
     const snap = await readFullSnapshotFromDb({ forceFresh: true });
@@ -366,6 +398,17 @@ export async function POST(
         error: "Paket Quiz / Games / TTS tidak ditemukan.",
       };
     }
+
+    const participantDept =
+      snap.jobPositions.find((jp) => jp.id === authUser.jobPositionId)?.department ||
+      authUser.division ||
+      "";
+    const participantPlacement =
+      snap.placements.find((p) => p.id === authUser.placementId)?.placementName || "";
+    const participantUnit =
+      rawUnit ||
+      [participantDept, participantPlacement].filter(Boolean).join(" / ") ||
+      "Peserta Terdaftar";
 
     const attemptLimit = Math.max(0, Math.floor(Number(pkg.attemptLimit || 0)));
     const liveSession = await readLiveQuizSession(pkg.id);
@@ -446,7 +489,7 @@ export async function POST(
       answers = evaluated.answers;
       totalCount = questions.length;
       correctCount = evaluated.answers.filter((a) => a.isCorrect).length;
-      detailSummary = `[Akses Publik ${shareCode}] PG (${correctCount}/${totalCount} benar, KKM ${pkg.passingGrade}%)`;
+      detailSummary = `[Akses Kode ${shareCode}] PG (${correctCount}/${totalCount} benar, KKM ${pkg.passingGrade}%)`;
     } else if (pkg.category === "Teka Teki Silang") {
       const byPkg = snap.crosswordClues.filter((c) => c.quizPackageId === pkg.id);
       const clues =
@@ -483,7 +526,7 @@ export async function POST(
       answers = evaluated.answers;
       totalCount = clues.length;
       correctCount = evaluated.correctCluesCount;
-      detailSummary = `[Akses Publik ${shareCode}] TTS 2D (${correctCount}/${totalCount} kata tepat)`;
+      detailSummary = `[Akses Kode ${shareCode}] TTS 2D (${correctCount}/${totalCount} kata tepat)`;
     } else if (pkg.category === "Games") {
       const game =
         snap.sopGames.find((g) => g.quizPackageId === pkg.id) ||
@@ -511,7 +554,7 @@ export async function POST(
       answers = evaluated.answers;
       totalCount = game.orderedSteps.length;
       correctCount = evaluated.exactCount;
-      detailSummary = `[Akses Publik ${shareCode}] Games SOP (${correctCount}/${totalCount} posisi tepat)`;
+      detailSummary = `[Akses Kode ${shareCode}] Games SOP (${correctCount}/${totalCount} posisi tepat)`;
     } else if (pkg.category === "Esay") {
       const essayAnswer = sanitizePlainText(
         typeof body.essayAnswer === "string" ? body.essayAnswer : "",
@@ -535,7 +578,7 @@ export async function POST(
           isCorrect: true,
         },
       ];
-      detailSummary = `[Akses Publik ${shareCode}] Esay dikirim (Menunggu Penilaian Trainer)`;
+      detailSummary = `[Akses Kode ${shareCode}] Esay dikirim (Menunggu Penilaian Trainer)`;
     } else {
       const rawUrl = typeof body.taskUrl === "string" ? body.taskUrl.trim() : "";
       const notes = sanitizePlainText(
@@ -571,7 +614,7 @@ export async function POST(
           isCorrect: true,
         },
       ];
-      detailSummary = `[Akses Publik ${shareCode}] Tugas dikirim (Menunggu Koreksi Trainer)`;
+      detailSummary = `[Akses Kode ${shareCode}] Tugas dikirim (Menunggu Koreksi Trainer)`;
     }
 
     const newSubId =
@@ -635,9 +678,9 @@ export async function POST(
     try {
       await appendSingleAuditEntryInDb({
         id: Date.now(),
-        userId: "public-guest",
+        userId: authUser.id,
         userName: participantName,
-        userRole: "trainee",
+        userRole: authUser.role,
         actionType: "SUBMIT_PUBLIC_QUIZ",
         targetTable: "assessment_submissions",
         entityId: String(newSubId),
@@ -682,10 +725,8 @@ export async function POST(
     );
   }
 
-  const res = NextResponse.json(txResult, {
+  return NextResponse.json(txResult, {
     status: 201,
     headers: { "Cache-Control": "no-store" },
   });
-  attachQuizGuestCookie(res, guestKey, participantName);
-  return res;
 }

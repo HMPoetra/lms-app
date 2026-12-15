@@ -588,7 +588,7 @@ export default function TraineeModuleDocumentDetailPage() {
                   <strong className="text-slate-900">{positionName}</strong>
                 </div>
                 <div className="flex justify-between border-b border-slate-200/70 pb-1">
-                  <span className="text-slate-500">Unit Penempatan:</span>
+                  <span className="text-slate-500">System Operasi:</span>
                   <strong className="text-slate-900">{placementName}</strong>
                 </div>
                 <div className="flex justify-between">

@@ -19,7 +19,7 @@ export async function POST(
   const resolved = await resolveMeetingActorFromRequest(request);
   if (!resolved) {
     return NextResponse.json(
-      { ok: false, error: "Sesi meeting tidak ditemukan." },
+      { ok: false, error: "Sesi Kelas Online tidak ditemukan." },
       { status: 401 }
     );
   }

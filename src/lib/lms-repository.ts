@@ -49,7 +49,7 @@ export const REPOSITORY_GROUPS: RepositoryGroupMeta[] = [
     label: "Master Data",
     shortLabel: "Master Data",
     description:
-      "Data referensi inti: Perusahaan, Lokasi Penempatan, Jabatan, Level Jabatan, dan Program Pelatihan.",
+      "Data referensi inti: Perusahaan, System Operasi, Jabatan, Level Jabatan, dan Program Pelatihan.",
     requiredPermissions: ["manage_master_data", "manage_training_programs"],
     accentClass: "text-purple-700 bg-purple-50 border-purple-200",
   },
@@ -59,7 +59,7 @@ export const REPOSITORY_GROUPS: RepositoryGroupMeta[] = [
     label: "Kelola Data User",
     shortLabel: "Kelola User",
     description:
-      "Kelola akun Kepala Admin, Admin, Trainer, Trainee, aktivasi/nonaktif, input manual atau bulk CSV, penempatan, dan relasi batch.",
+      "Kelola akun Kepala Admin, Admin, Trainer, Trainee, aktivasi/nonaktif, input manual atau bulk CSV, System Operasi, dan relasi batch.",
     requiredPermissions: ["manage_users"],
     accentClass: "text-indigo-700 bg-indigo-50 border-indigo-200",
   },
@@ -69,7 +69,7 @@ export const REPOSITORY_GROUPS: RepositoryGroupMeta[] = [
     label: "Kurikulum & Pembelajaran",
     shortLabel: "Kurikulum",
     description:
-      "Modul pelatihan, materi pembelajaran, sekolah berjenjang, bobot kategori penilaian, dan lifecycle verifikasi.",
+      "Modul pelatihan, materi pembelajaran, Megavision Future Leader, bobot kategori penilaian, dan lifecycle verifikasi.",
     requiredPermissions: ["manage_module", "approve_module"],
     accentClass: "text-sky-700 bg-sky-50 border-sky-200",
   },
@@ -131,8 +131,8 @@ export const MASTER_CATEGORIES: MasterCategoryMeta[] = [
   {
     slug: "placements",
     href: "/repository/master/placements",
-    label: "Lokasi & Penempatan",
-    singularLabel: "Lokasi",
+    label: "System Operasi",
+    singularLabel: "System Operasi",
     description:
       "Wilayah Training Center & area operasional lapangan yang terhubung dengan pengguna, batch, dan laporan.",
     trainerAllowed: false,
@@ -143,7 +143,7 @@ export const MASTER_CATEGORIES: MasterCategoryMeta[] = [
     label: "Jabatan",
     singularLabel: "Jabatan",
     description:
-      "Katalog posisi fungsional & departemen untuk pemetaan kompetensi peserta serta target pelatihan.",
+      "Katalog posisi fungsional & department untuk pemetaan kompetensi peserta serta target pelatihan.",
     trainerAllowed: false,
   },
   {
@@ -337,7 +337,7 @@ export function buildRepositoryGlobalIndex(
         uid: `placement:${p.id}`,
         groupId: "master",
         entityType: "placements",
-        entityLabel: "Lokasi Penempatan",
+        entityLabel: "System Operasi",
         recordId: String(p.id),
         codeOrKey: p.region,
         name: p.placementName,
@@ -485,7 +485,7 @@ export function buildRepositoryGlobalIndex(
         uid: `tiered:${prog.id}`,
         groupId: "curriculum",
         entityType: "tieredPrograms",
-        entityLabel: "Program Sekolah Berjenjang",
+        entityLabel: "Megavision Future Leader",
         recordId: String(prog.id),
         codeOrKey: prog.programCode,
         name: prog.title,
@@ -726,7 +726,7 @@ export function computeRepositoryMetrics(
         ? [
           {
             key: "placements",
-            label: "Lokasi",
+            label: "System Operasi",
             count: snapshot.placements.length,
             href: "/repository/master/placements",
           },
@@ -839,7 +839,7 @@ export function computeRepositoryMetrics(
       },
       {
         key: "programs",
-        label: "Sekolah Berjenjang",
+        label: "Megavision Future Leader",
         count: tieredList.length,
         href: "/repository/curriculum?tab=programs",
       },
@@ -1175,7 +1175,7 @@ export function getEntityRelationSummary(
           href: `/quiz?moduleId=${numId}`,
         },
         {
-          label: "Program Sekolah Berjenjang",
+          label: "Megavision Future Leader",
           count: progCount,
           href: "/modules?section=programs",
         },

@@ -24,7 +24,7 @@ export async function POST(
   const resolved = await resolveMeetingActorFromRequest(request);
   if (!resolved) {
     return NextResponse.json(
-      { ok: false, error: "Bergabung ke ruang meeting terlebih dahulu." },
+      { ok: false, error: "Sesi login diperlukan untuk mengakses Kelas Online." },
       { status: 401 }
     );
   }
@@ -51,7 +51,7 @@ export async function POST(
     eventType !== "reaction_sent"
   ) {
     return NextResponse.json(
-      { ok: false, error: "Tipe event meeting tidak valid." },
+      { ok: false, error: "Tipe event Kelas Online tidak valid." },
       { status: 400 }
     );
   }

@@ -416,7 +416,7 @@ export const MeetingControlBar: React.FC<MeetingControlBarProps> = ({
                   className="w-full py-2.5 px-3 rounded-xl bg-rose-600/20 hover:bg-rose-600 border border-rose-500/50 text-rose-200 hover:text-white font-semibold inline-flex items-center justify-center gap-2 transition"
                 >
                   <Power className="w-3.5 h-3.5" />
-                  Akhiri Meeting untuk Semua
+                  Akhiri Kelas Online untuk Semua
                 </button>
               )}
             </div>
