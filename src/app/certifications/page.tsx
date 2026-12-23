@@ -89,15 +89,13 @@ export default function TrainerCertificationsPage() {
   const [formMaterialTitle, setFormMaterialTitle] = useState("");
   const [formTrainingDate, setFormTrainingDate] = useState("");
   const [formIssuedAt, setFormIssuedAt] = useState("");
-  const [formDurationHours, setFormDurationHours] = useState<number>(2);
   const [formCertNumber, setFormCertNumber] = useState("");
-  const [isAutoCertNumber, setIsAutoCertNumber] = useState(true);
-  const [formCertSubtitle, setFormCertSubtitle] = useState(CERT_DEFAULT_SUBTITLE);
-  const [formOrgName, setFormOrgName] = useState(CERT_DEFAULT_ORGANIZATION);
-  const [formOrganizerText, setFormOrganizerText] = useState(CERT_DEFAULT_ORGANIZER);
-  const [formRoleStatement, setFormRoleStatement] = useState(CERT_DEFAULT_ROLE_STATEMENT);
-  const [formSignerName, setFormSignerName] = useState(CERT_DEFAULT_SIGNER_NAME);
-  const [formSignerTitle, setFormSignerTitle] = useState(CERT_DEFAULT_SIGNER_TITLE);
+  const [formCertSubtitle, setFormCertSubtitle] = useState("");
+  const [formOrgName, setFormOrgName] = useState("");
+  const [formOrganizerText, setFormOrganizerText] = useState("");
+  const [formRoleStatement, setFormRoleStatement] = useState("");
+  const [formSignerName, setFormSignerName] = useState("");
+  const [formSignerTitle, setFormSignerTitle] = useState("");
 
   const [revokeModalCert, setRevokeModalCert] =
     useState<TrainerCertificationRecord | null>(null);
@@ -116,12 +114,6 @@ export default function TrainerCertificationsPage() {
     () => computeNextTrainerCertSerial(certificates),
     [certificates]
   );
-
-  useEffect(() => {
-    if (certModalOpen && !editingCertId && isAutoCertNumber) {
-      setFormCertNumber(nextAutoCertNumber);
-    }
-  }, [certModalOpen, editingCertId, isAutoCertNumber, nextAutoCertNumber]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -173,8 +165,6 @@ export default function TrainerCertificationsPage() {
     });
   }, [certificates, statusFilter, searchQuery]);
 
-  const todayDateStr = new Date().toISOString().slice(0, 10);
-
   const applyProgramCatalogSelection = (key: string) => {
     setSelectedProgramKey(key);
     const item = catalog.programs.find((p) => p.key === key);
@@ -183,7 +173,6 @@ export default function TrainerCertificationsPage() {
     setFormProgramId(item.programId || "");
     setFormProgramTitle(item.title);
     if (item.materialTitle) setFormMaterialTitle(item.materialTitle);
-    if (item.durationHours) setFormDurationHours(item.durationHours);
   };
 
   const openCustomIssueModal = () => {
@@ -191,31 +180,23 @@ export default function TrainerCertificationsPage() {
     setSpeakerMode("custom");
     setSelectedTrainerId("");
     setFormTrainerName("");
-    setFormPositionTitle("Keynote Speaker / Trainer");
-    const defaultProg = catalog.programs[0];
-    if (defaultProg) {
-      setProgramMode("link");
-      applyProgramCatalogSelection(defaultProg.key);
-    } else {
-      setProgramMode("custom");
-      setSelectedProgramKey("");
-      setFormModuleId("");
-      setFormProgramId("");
-      setFormProgramTitle("THE LEVEL SCHOOL: SM, ASM, SPV.");
-      setFormProgramUrl("");
-      setFormMaterialTitle("PROBLEM SOLVING & DECISION MAKING");
-    }
-    setFormTrainingDate(todayDateStr);
-    setFormIssuedAt(todayDateStr);
-    setFormDurationHours(2);
-    setIsAutoCertNumber(true);
-    setFormCertNumber(nextAutoCertNumber);
-    setFormCertSubtitle(CERT_DEFAULT_SUBTITLE);
-    setFormOrgName(CERT_DEFAULT_ORGANIZATION);
-    setFormOrganizerText(CERT_DEFAULT_ORGANIZER);
-    setFormRoleStatement(CERT_DEFAULT_ROLE_STATEMENT);
-    setFormSignerName(CERT_DEFAULT_SIGNER_NAME);
-    setFormSignerTitle(CERT_DEFAULT_SIGNER_TITLE);
+    setFormPositionTitle("");
+    setProgramMode(catalog.programs.length > 0 ? "link" : "custom");
+    setSelectedProgramKey("");
+    setFormModuleId("");
+    setFormProgramId("");
+    setFormProgramTitle("");
+    setFormProgramUrl("");
+    setFormMaterialTitle("");
+    setFormTrainingDate("");
+    setFormIssuedAt("");
+    setFormCertNumber("");
+    setFormCertSubtitle("");
+    setFormOrgName("");
+    setFormOrganizerText("");
+    setFormRoleStatement("");
+    setFormSignerName("");
+    setFormSignerTitle("");
     setCertModalOpen(true);
   };
 
@@ -236,22 +217,18 @@ export default function TrainerCertificationsPage() {
     setSelectedProgramKey(preferredKey);
     setFormModuleId(firstMod?.id || "");
     setFormProgramId(firstProg?.id || "");
-    setFormProgramTitle(
-      firstProg?.title || "THE LEVEL SCHOOL: SM, ASM, SPV."
-    );
+    setFormProgramTitle(firstProg?.title || "");
     setFormProgramUrl("");
     setFormMaterialTitle(firstMod?.title || "");
-    setFormTrainingDate(elig.latestTrainingDate || todayDateStr);
-    setFormIssuedAt(todayDateStr);
-    setFormDurationHours(Math.max(1, elig.summary.totalHoursDelivered || firstMod?.hours || 2));
-    setIsAutoCertNumber(true);
-    setFormCertNumber(nextAutoCertNumber);
-    setFormCertSubtitle(CERT_DEFAULT_SUBTITLE);
-    setFormOrgName(CERT_DEFAULT_ORGANIZATION);
-    setFormOrganizerText(CERT_DEFAULT_ORGANIZER);
-    setFormRoleStatement(CERT_DEFAULT_ROLE_STATEMENT);
-    setFormSignerName(CERT_DEFAULT_SIGNER_NAME);
-    setFormSignerTitle(CERT_DEFAULT_SIGNER_TITLE);
+    setFormTrainingDate(elig.latestTrainingDate || "");
+    setFormIssuedAt("");
+    setFormCertNumber("");
+    setFormCertSubtitle("");
+    setFormOrgName("");
+    setFormOrganizerText("");
+    setFormRoleStatement("");
+    setFormSignerName("");
+    setFormSignerTitle("");
     setCertModalOpen(true);
   };
 
@@ -275,8 +252,6 @@ export default function TrainerCertificationsPage() {
     setFormMaterialTitle(cert.materialTitle);
     setFormTrainingDate(cert.trainingDate.slice(0, 10));
     setFormIssuedAt(cert.issuedAt.slice(0, 10));
-    setFormDurationHours(Math.max(1, cert.durationHours || 2));
-    setIsAutoCertNumber(false);
     setFormCertNumber(cert.certificateNumber);
     setFormCertSubtitle(cert.certificateSubtitle || CERT_DEFAULT_SUBTITLE);
     setFormOrgName(cert.organizationName || CERT_DEFAULT_ORGANIZATION);
@@ -304,8 +279,7 @@ export default function TrainerCertificationsPage() {
             materialTitle: formMaterialTitle.trim(),
             trainingDate: formTrainingDate || undefined,
             issuedAt: formIssuedAt || undefined,
-            durationHours: formDurationHours,
-            certificateNumber: isAutoCertNumber ? undefined : formCertNumber.trim() || undefined,
+            certificateNumber: formCertNumber.trim() || undefined,
             certificateSubtitle: formCertSubtitle.trim() || undefined,
             organizationName: formOrgName.trim() || undefined,
             organizerText: formOrganizerText.trim() || undefined,
@@ -326,8 +300,7 @@ export default function TrainerCertificationsPage() {
             materialTitle: formMaterialTitle.trim() || undefined,
             trainingDate: formTrainingDate || undefined,
             issuedAt: formIssuedAt || undefined,
-            durationHours: formDurationHours,
-            certificateNumber: isAutoCertNumber ? undefined : formCertNumber.trim() || undefined,
+            certificateNumber: formCertNumber.trim() || undefined,
             certificateSubtitle: formCertSubtitle.trim() || undefined,
             organizationName: formOrgName.trim() || undefined,
             organizerText: formOrganizerText.trim() || undefined,
@@ -736,9 +709,11 @@ export default function TrainerCertificationsPage() {
 
                     <h3 className="text-base font-bold text-slate-900">
                       {cert.trainerName}{" "}
-                      <span className="text-xs font-medium text-slate-500">
-                        ({cert.positionTitle})
-                      </span>
+                      {cert.positionTitle ? (
+                        <span className="text-xs font-medium text-slate-500">
+                          ({cert.positionTitle})
+                        </span>
+                      ) : null}
                     </h3>
 
                     <p className="text-xs text-slate-600 flex flex-wrap items-center gap-1.5">
@@ -760,7 +735,7 @@ export default function TrainerCertificationsPage() {
                       <strong className="text-slate-800">{cert.materialTitle}</strong>
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      Pematerian: {formatCertDateId(cert.trainingDate)} · Durasi: {cert.durationHours} Jam ·
+                      Pematerian: {formatCertDateId(cert.trainingDate)} ·
                       Penandatangan: {normalizeTrainerCertSignerName(cert.signerName)} · Terbit:{" "}
                       {formatCertDateId(cert.issuedAt)}
                     </p>
@@ -927,7 +902,7 @@ export default function TrainerCertificationsPage() {
               type="text"
               value={verifyInput}
               onChange={(e) => setVerifyInput(e.target.value)}
-              placeholder="Contoh: 064/SER-TCD/11/2026 atau TC-..."
+              placeholder="Masukkan nomor sertifikat atau kode verifikasi QR"
               className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20"
             />
             <button
@@ -1157,20 +1132,19 @@ export default function TrainerCertificationsPage() {
                         required
                         value={formTrainerName}
                         onChange={(e) => setFormTrainerName(e.target.value)}
-                        placeholder="Contoh: Ida Hidayati"
+                        placeholder="Masukkan nama lengkap pemateri"
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
                       />
                     </div>
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">
-                        Jabatan / Posisi Pemateri *
+                        Jabatan / Posisi Pemateri (Opsional)
                       </label>
                       <input
                         type="text"
-                        required
                         value={formPositionTitle}
                         onChange={(e) => setFormPositionTitle(e.target.value)}
-                        placeholder="Contoh: Keynote Speaker / Senior Trainer"
+                        placeholder="Masukkan jabatan atau posisi pemateri jika diperlukan"
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
                       />
                     </div>
@@ -1242,7 +1216,7 @@ export default function TrainerCertificationsPage() {
                         required
                         value={formProgramTitle}
                         onChange={(e) => setFormProgramTitle(e.target.value)}
-                        placeholder="Contoh: THE LEVEL SCHOOL: SM, ASM, SPV."
+                        placeholder="Masukkan nama program atau acara pelatihan"
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
                       />
                     </div>
@@ -1255,7 +1229,7 @@ export default function TrainerCertificationsPage() {
                         required
                         value={formMaterialTitle}
                         onChange={(e) => setFormMaterialTitle(e.target.value)}
-                        placeholder="Contoh: PROBLEM SOLVING & DECISION MAKING"
+                        placeholder="Masukkan judul materi yang disampaikan"
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
                       />
                     </div>
@@ -1269,14 +1243,14 @@ export default function TrainerCertificationsPage() {
                       type="text"
                       value={formProgramUrl}
                       onChange={(e) => setFormProgramUrl(e.target.value)}
-                      placeholder="Kosongkan jika tidak perlu tautan (/modules/... atau https://...)"
+                      placeholder="Masukkan tautan program LMS atau URL eksternal (opsional)"
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono text-[11px]"
                     />
                   </div>
                 </div>
 
-                {/* 3. Custom Dates (Pematerian & Terbit) + Duration */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {/* 3. Custom Dates (Pematerian & Terbit) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
                       Tanggal Pematerian *
@@ -1291,37 +1265,30 @@ export default function TrainerCertificationsPage() {
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      Tanggal Terbit Sertifikat *
+                      Tanggal Terbit Sertifikat
                     </label>
                     <input
                       type="date"
-                      required
                       value={formIssuedAt}
                       onChange={(e) => setFormIssuedAt(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200"
                     />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Durasi Pelatihan (Jam) *
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={500}
-                      required
-                      value={formDurationHours}
-                      onChange={(e) => setFormDurationHours(Math.max(1, Number(e.target.value || 1)))}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                    />
+                    <p className="text-[10px] text-slate-400 mt-1">
+                      Kosongkan jika menggunakan tanggal terbit hari ini
+                    </p>
                   </div>
                 </div>
 
                 {/* 4. Corporate Template Text Customization */}
                 <div className="rounded-xl border border-slate-200 p-3.5 space-y-3">
-                  <p className="font-bold text-slate-800">
-                    4. Detail Nomor &amp; Penandatangan Sertifikat
-                  </p>
+                  <div>
+                    <p className="font-bold text-slate-800">
+                      4. Detail Nomor &amp; Penandatangan Sertifikat
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Boleh dikosongkan untuk menggunakan template standar (nomor seri otomatis mulai seri 064).
+                    </p>
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-1">
@@ -1329,37 +1296,18 @@ export default function TrainerCertificationsPage() {
                           Nomor Sertifikat
                         </label>
                         {!editingCertId && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsAutoCertNumber(true);
-                              setFormCertNumber(nextAutoCertNumber);
-                            }}
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition ${
-                              isAutoCertNumber
-                                ? "bg-blue-50 text-blue-700 border border-blue-200"
-                                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                            }`}
-                          >
-                            Auto ({nextAutoCertNumber.split("/")[0]})
-                          </button>
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Auto: {nextAutoCertNumber.split("/")[0]}
+                          </span>
                         )}
                       </div>
                       <input
                         type="text"
                         value={formCertNumber}
-                        onChange={(e) => {
-                          setIsAutoCertNumber(false);
-                          setFormCertNumber(e.target.value);
-                        }}
-                        placeholder={nextAutoCertNumber}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono text-[11px] bg-slate-50 focus:bg-white"
+                        onChange={(e) => setFormCertNumber(e.target.value)}
+                        placeholder="Kosongkan agar nomor seri dibuat otomatis"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono text-[11px] bg-white placeholder:text-slate-400"
                       />
-                      {!editingCertId && isAutoCertNumber && (
-                        <p className="text-[10px] text-emerald-700 font-medium mt-1">
-                          Otomatis seri 063/SER-TCD/11/2026 (mulai dari 064)
-                        </p>
-                      )}
                     </div>
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">
@@ -1369,7 +1317,8 @@ export default function TrainerCertificationsPage() {
                         type="text"
                         value={formCertSubtitle}
                         onChange={(e) => setFormCertSubtitle(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                        placeholder="Masukkan subjudul sertifikat kanan atas"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 placeholder:text-slate-400"
                       />
                     </div>
                     <div>
@@ -1380,7 +1329,8 @@ export default function TrainerCertificationsPage() {
                         type="text"
                         value={formRoleStatement}
                         onChange={(e) => setFormRoleStatement(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                        placeholder="Masukkan kalimat peran sebelum nama program"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 placeholder:text-slate-400"
                       />
                     </div>
                   </div>
@@ -1393,7 +1343,8 @@ export default function TrainerCertificationsPage() {
                         type="text"
                         value={formOrgName}
                         onChange={(e) => setFormOrgName(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                        placeholder="Masukkan nama perusahaan / organisasi"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 placeholder:text-slate-400"
                       />
                     </div>
                     <div>
@@ -1404,31 +1355,32 @@ export default function TrainerCertificationsPage() {
                         type="text"
                         value={formOrganizerText}
                         onChange={(e) => setFormOrganizerText(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                        placeholder="Masukkan departemen atau unit penyelenggara"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 placeholder:text-slate-400"
                       />
                     </div>
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">
-                        Nama Penandatangan *
+                        Nama Penandatangan
                       </label>
                       <input
                         type="text"
-                        required
                         value={formSignerName}
                         onChange={(e) => setFormSignerName(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                        placeholder="Masukkan nama pejabat penandatangan"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 placeholder:text-slate-400"
                       />
                     </div>
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">
-                        Jabatan Penandatangan *
+                        Jabatan Penandatangan
                       </label>
                       <input
                         type="text"
-                        required
                         value={formSignerTitle}
                         onChange={(e) => setFormSignerTitle(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                        placeholder="Masukkan jabatan penandatangan sertifikat"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 placeholder:text-slate-400"
                       />
                     </div>
                   </div>

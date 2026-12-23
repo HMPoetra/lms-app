@@ -98,13 +98,14 @@ export async function renderTrainerCertificateToPngDataUrl(
   ctx.textAlign = "left";
   ctx.fillText(d.organizationName, orgTextX, 70);
 
-  // 3. Top-Right Subtitle & Certificate Number
-  ctx.textAlign = "right";
+  // 3. Top-Right Subtitle & Certificate Number (centered italic)
+  const rightCenterX = CERT_CANVAS_WIDTH - 220;
+  ctx.textAlign = "center";
   ctx.fillStyle = "#0F172A";
-  ctx.font = "italic 500 19px Inter, Arial, sans-serif";
-  ctx.fillText(d.certificateSubtitle, CERT_CANVAS_WIDTH - 58, 56);
-  ctx.font = "italic 600 18px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillText(d.certificateNumber, CERT_CANVAS_WIDTH - 58, 84);
+  ctx.font = "italic 500 20px Inter, Arial, sans-serif";
+  ctx.fillText(d.certificateSubtitle, rightCenterX, 54);
+  ctx.font = "italic 500 18px Inter, Arial, sans-serif";
+  ctx.fillText(d.certificateNumberParenthesized, rightCenterX, 82);
 
   // 4. Center Hero: CERTIFICATE
   ctx.textAlign = "center";
@@ -143,7 +144,7 @@ export async function renderTrainerCertificateToPngDataUrl(
   drawDiamond(ruleCenter - 315, ruleY, 18, 4.5);
   drawDiamond(ruleCenter + 315, ruleY, 18, 4.5);
 
-  // 7. Headline + Role + Program + Jabatan/Durasi
+  // 7. Headline + Role + Program
   ctx.fillStyle = "#020617";
   ctx.font = "700 22px 'Plus Jakarta Sans', Inter, Arial, sans-serif";
   const headlineLines = wrapCanvasLines(ctx, d.materialAndDateLine, 1140).slice(0, 2);
@@ -160,14 +161,6 @@ export async function renderTrainerCertificateToPngDataUrl(
     ctx.fillText(line, CERT_CANVAS_WIDTH / 2, textY);
     textY += 28;
   }
-
-  ctx.fillStyle = "#475569";
-  ctx.font = "600 15px Inter, Arial, sans-serif";
-  ctx.fillText(
-    `${d.positionTitle}  •  Durasi Pelatihan: ${d.durationHours} Jam`,
-    CERT_CANVAS_WIDTH / 2,
-    textY + 8
-  );
 
   // 8. Organizer + Issued Date + Signer Signature Block
   ctx.fillStyle = "#0F172A";
@@ -191,10 +184,10 @@ export async function renderTrainerCertificateToPngDataUrl(
   ctx.font = "italic 500 18px Inter, Arial, sans-serif";
   ctx.fillText(d.signerTitle, CERT_CANVAS_WIDTH / 2, 836);
 
-  // 9. Bottom-Right QR Verification Card (clear of right chevron x >= 1446)
+  // 9. Bottom-Right QR Verification Card (clear of mirrored right chevron x >= 1405)
   const qr = generateQrMatrix(verifyUrl);
   const qrDrawSize = 110;
-  const qrOriginX = 1304;
+  const qrOriginX = 1258;
   const qrOriginY = 708;
   const boxPadX = 10;
   const boxX = qrOriginX - boxPadX;

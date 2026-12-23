@@ -1,7 +1,6 @@
 "use client";
 
 import React from "react";
-import { ExternalLink } from "lucide-react";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
 import type { TrainerCertificationRecord } from "@/lib/lms-types";
 import {
@@ -28,8 +27,6 @@ export const TrainerCertificateCardPreview: React.FC<TrainerCertificateCardPrevi
     typeof window !== "undefined"
       ? `${window.location.origin}/certifications/verify?code=${encodeURIComponent(cert.verificationCode)}`
       : `/certifications/verify?code=${encodeURIComponent(cert.verificationCode)}`;
-
-  const resolvedProgramHref = d.programUrl || undefined;
 
   return (
     <div
@@ -81,15 +78,15 @@ export const TrainerCertificateCardPreview: React.FC<TrainerCertificateCardPrevi
           </div>
 
           {/* Right: Italic Certificate Subtitle + Serial Number */}
-          <div className="text-right shrink-0 leading-snug pt-[0.25em]">
+          <div className="text-center shrink-0 leading-snug pt-[0.25em] pr-[1.2%]">
             <p
               className="text-[1.08em] italic font-normal text-slate-900"
               style={{ fontFamily: "var(--font-display)" }}
             >
               {d.certificateSubtitle}
             </p>
-            <p className="text-[1.02em] italic font-medium text-slate-900 font-mono tracking-tight">
-              {d.certificateNumber}
+            <p className="text-[1.02em] italic font-normal text-slate-900 tracking-tight">
+              {d.certificateNumberParenthesized}
             </p>
           </div>
         </div>
@@ -148,24 +145,6 @@ export const TrainerCertificateCardPreview: React.FC<TrainerCertificateCardPrevi
           <p className="text-[1.06em] font-medium uppercase tracking-wide text-slate-900 leading-snug">
             {d.roleAndProgramLine}
           </p>
-
-          {/* Supplemental Spec Details: Jabatan & Durasi */}
-          <div className="flex flex-wrap items-center justify-center gap-x-[0.8em] gap-y-[0.2em] text-[0.78em] font-medium text-slate-600 pt-[0.15em]">
-            <span>{d.positionTitle}</span>
-            <span aria-hidden="true">•</span>
-            <span>Durasi Pelatihan: {d.durationHours} Jam</span>
-            {resolvedProgramHref && (
-              <a
-                href={resolvedProgramHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="no-print inline-flex items-center gap-[0.25em] text-blue-700 hover:underline font-semibold"
-              >
-                <ExternalLink className="w-[0.9em] h-[0.9em]" />
-                <span>Tautan Program</span>
-              </a>
-            )}
-          </div>
         </div>
 
         {/* Bottom Section: Centered Organizer + Signer, Bottom-Right QR safe from chevron */}
@@ -190,8 +169,8 @@ export const TrainerCertificateCardPreview: React.FC<TrainerCertificateCardPrevi
             </div>
           </div>
 
-          {/* Bottom-Right: QR Verification Block tucked neatly inside chevron clearance */}
-          <div className="absolute right-[10.4%] bottom-[2.2em] flex flex-col items-center text-center">
+          {/* Bottom-Right: QR Verification Block tucked cleanly inside chevron clearance */}
+          <div className="absolute right-[13.5%] bottom-[2em] flex flex-col items-center text-center">
             <div className="inline-flex flex-col items-center bg-white/95 border border-slate-200 rounded-lg p-[0.42em] shadow-sm">
               <QrCodeSvg value={verifyUrl} size={compact ? 64 : 76} className="w-[4.7em] h-[4.7em]" />
               <span className="mt-[0.28em] font-mono text-[0.55em] font-bold text-slate-800 tracking-tight">

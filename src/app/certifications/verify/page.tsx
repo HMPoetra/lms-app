@@ -211,7 +211,9 @@ function VerifyContent() {
                     </div>
                     <div>
                       <span className="text-slate-500 block">Jabatan / Posisi</span>
-                      <strong className="text-slate-900">{result.certificate.positionTitle}</strong>
+                      <strong className="text-slate-900">
+                        {result.certificate.positionTitle || "-"}
+                      </strong>
                     </div>
                     <div>
                       <span className="text-slate-500 block">Nama Program</span>
@@ -232,9 +234,9 @@ function VerifyContent() {
                       <strong className="text-slate-900">{result.certificate.materialTitle}</strong>
                     </div>
                     <div>
-                      <span className="text-slate-500 block">Tanggal Pematerian &amp; Durasi</span>
+                      <span className="text-slate-500 block">Tanggal Pematerian</span>
                       <strong className="text-slate-900">
-                        {formatCertDateId(result.certificate.trainingDate)} ({result.certificate.durationHours} Jam)
+                        {formatCertDateId(result.certificate.trainingDate)}
                       </strong>
                     </div>
                     <div>

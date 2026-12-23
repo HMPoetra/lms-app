@@ -133,21 +133,22 @@ export async function generateTrainerCertificationPdfBytes(params: {
     color: slate900,
   });
 
-  // Header Right: Italic Subtitle + Serial Number
+  // Header Right: Centered Italic Subtitle + Parenthesized Serial Number
+  const rightColCenterX = pageWidth - 130;
   const subtitleSafe = toWinAnsiSafe(d.certificateSubtitle);
   const subtitleW = fontSansOblique.widthOfTextAtSize(subtitleSafe, 11.5);
   page.drawText(subtitleSafe, {
-    x: pageWidth - 36 - subtitleW,
+    x: Math.min(pageWidth - 28 - subtitleW, rightColCenterX - subtitleW / 2),
     y: pageHeight - 34,
     size: 11.5,
     font: fontSansOblique,
     color: slate900,
   });
 
-  const certNumSafe = toWinAnsiSafe(d.certificateNumber);
+  const certNumSafe = toWinAnsiSafe(d.certificateNumberParenthesized);
   const certNumW = fontSansOblique.widthOfTextAtSize(certNumSafe, 11);
   page.drawText(certNumSafe, {
-    x: pageWidth - 36 - certNumW,
+    x: Math.min(pageWidth - 28 - certNumW, rightColCenterX - certNumW / 2),
     y: pageHeight - 50,
     size: 11,
     font: fontSansOblique,
@@ -218,14 +219,6 @@ export async function generateTrainerCertificationPdfBytes(params: {
     cursorY -= 15;
   }
 
-  drawCentered(
-    `${d.positionTitle}  *  Durasi Pelatihan: ${d.durationHours} Jam`,
-    cursorY - 2,
-    8.8,
-    fontSansBold,
-    slate600
-  );
-
   // Organizer & Issue Date Block
   drawCentered(d.organizerLabel, 174, 10, fontSans, slate900);
   drawCentered(d.organizerText, 159, 10.5, fontSansBold, slate900);
@@ -241,10 +234,10 @@ export async function generateTrainerCertificationPdfBytes(params: {
   });
   drawCentered(d.signerTitle, 42, 10.5, fontSansOblique, slate700);
 
-  // Bottom-Right Safe Zone: Vector QR Verification Frame tucked inside right chevron clearance (x < 868)
+  // Bottom-Right Safe Zone: Vector QR Verification Frame tucked inside mirrored right chevron clearance (x < 840)
   const qr = generateQrMatrix(verifyUrl);
   const qrDrawSize = 66;
-  const qrOriginX = 782;
+  const qrOriginX = 760;
   const qrOriginY = 38;
   const totalCells = qr.size + 4;
   const cellSize = qrDrawSize / totalCells;

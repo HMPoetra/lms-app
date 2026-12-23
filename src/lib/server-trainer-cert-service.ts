@@ -238,7 +238,6 @@ export async function evaluateAllTrainersEligibility(params: {
     const reqApprovedContent = approvedMods.length + approvedProgs.length >= 1;
     const reqDelivery =
       completedScheds.length + completedMeetings.length + trainerHistories.length >= 1;
-    const reqHours = totalHoursDelivered >= 1;
 
     const requirements: TrainerRequirementCheck[] = [
       {
@@ -262,13 +261,6 @@ export async function evaluateAllTrainersEligibility(params: {
         required: "Min. 1 Sesi Terlaksana",
         met: reqDelivery,
       },
-      {
-        key: "duration_hours",
-        label: "Akumulasi Durasi Penyampaian Materi",
-        current: `${totalHoursDelivered} Jam`,
-        required: "Min. 1 Jam",
-        met: reqHours,
-      },
     ];
 
     const dates = [
@@ -289,7 +281,7 @@ export async function evaluateAllTrainersEligibility(params: {
       positionTitle: resolveTrainerPositionTitle(trainer, snap),
       role: trainer.role,
       isActive: trainer.isActive,
-      eligible: reqActive && reqApprovedContent && reqDelivery && reqHours,
+      eligible: reqActive && reqApprovedContent && reqDelivery,
       summary,
       requirements,
       suggestedModules: approvedMods.map((m) => ({
@@ -439,7 +431,7 @@ export async function issueTrainerCertificate(params: {
   const resolvedPositionTitle =
     sanitizePlainText(params.positionTitle, 160) ||
     matchedElig?.positionTitle ||
-    (matchedUser ? resolveTrainerPositionTitle(matchedUser, snap) : "Keynote Speaker / Pemateri");
+    (matchedUser ? resolveTrainerPositionTitle(matchedUser, snap) : "");
 
   const targetMod = params.moduleId
     ? snap.modules.find((m) => m.id === Number(params.moduleId))
@@ -460,12 +452,20 @@ export async function issueTrainerCertificate(params: {
     sanitizePlainText(params.programTitle, 200) ||
     targetProg?.title ||
     trainingName ||
-    "THE LEVEL SCHOOL: SM, ASM, SPV.";
+    "";
   const materialTitle =
     sanitizePlainText(params.materialTitle, 200) ||
     targetMod?.moduleTitle ||
     matchedElig?.suggestedModules[0]?.title ||
-    programTitle;
+    "";
+
+  if (!programTitle || !materialTitle) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Nama program dan judul materi pematerian wajib diisi.",
+    };
+  }
 
   let cleanProgramUrl: string | undefined;
   if (typeof params.programUrl === "string" && params.programUrl.trim()) {
@@ -483,10 +483,10 @@ export async function issueTrainerCertificate(params: {
     matchedElig?.latestTrainingDate || todayIso
   );
   const issuedAt = normalizeCustomCertDate(params.issuedAt, todayIso);
-  const durationHours = Math.max(
-    1,
-    Math.round(Number(params.durationHours || matchedElig?.summary.totalHoursDelivered || 2))
-  );
+  const durationHours =
+    params.durationHours !== undefined && Number.isFinite(Number(params.durationHours))
+      ? Math.max(0, Math.round(Number(params.durationHours)))
+      : 0;
 
   let certificateNumber = sanitizePlainText(params.certificateNumber, 64);
   if (certificateNumber) {
@@ -721,7 +721,7 @@ export async function updateTrainerCertificate(params: {
     trainerName: nextTrainerName,
     positionTitle:
       params.positionTitle !== undefined
-        ? sanitizePlainText(params.positionTitle, 160) || existing.positionTitle
+        ? sanitizePlainText(params.positionTitle, 160)
         : existing.positionTitle,
     programId: params.programId === null ? undefined : params.programId ?? existing.programId,
     moduleId: params.moduleId === null ? undefined : params.moduleId ?? existing.moduleId,
@@ -738,7 +738,7 @@ export async function updateTrainerCertificate(params: {
         : existing.issuedAt,
     durationHours:
       params.durationHours !== undefined
-        ? Math.max(1, Math.round(Number(params.durationHours)))
+        ? Math.max(0, Math.round(Number(params.durationHours)))
         : existing.durationHours,
     certificateSubtitle:
       params.certificateSubtitle !== undefined

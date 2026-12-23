@@ -51,7 +51,7 @@ export function computeNextTrainerCertSerial(
 
 /**
  * 1600x900 widescreen background corner polygon layers calibrated
- * to match the official Megavision / PT. Cemerlang Multimedia design.
+ * symmetrically to match the official Megavision / PT. Cemerlang Multimedia design.
  */
 export const CERT_BG_POLYGONS: ReadonlyArray<{
   id: string;
@@ -65,71 +65,71 @@ export const CERT_BG_POLYGONS: ReadonlyArray<{
       points: [
         [0, 570],
         [90, 570],
-        [196, 805],
-        [142, 900],
+        [195, 802],
+        [140, 900],
         [0, 900],
       ],
-      svgPath: "M 0 570 L 90 570 L 196 805 L 142 900 L 0 900 Z",
-      colorHex: "#073E4B",
+      svgPath: "M 0 570 L 90 570 L 195 802 L 140 900 L 0 900 Z",
+      colorHex: "#004650",
     },
     {
       id: "left-teal",
       points: [
         [0, 405],
-        [46, 405],
-        [148, 582],
+        [47, 405],
+        [149, 583],
         [0, 835],
       ],
-      svgPath: "M 0 405 L 46 405 L 148 582 L 0 835 Z",
-      colorHex: "#009975",
+      svgPath: "M 0 405 L 47 405 L 149 583 L 0 835 Z",
+      colorHex: "#00A282",
     },
     {
       id: "left-lime",
       points: [
-        [0, 662],
-        [84, 662],
-        [162, 818],
-        [114, 900],
+        [0, 663],
+        [74, 663],
+        [160, 815],
+        [113, 900],
         [0, 900],
       ],
-      svgPath: "M 0 662 L 84 662 L 162 818 L 114 900 L 0 900 Z",
-      colorHex: "#A2D45E",
+      svgPath: "M 0 663 L 74 663 L 160 815 L 113 900 L 0 900 Z",
+      colorHex: "#A4E473",
     },
-    // Right side (back-to-front order)
+    // Right side (mirrored symmetrically in back-to-front order)
     {
       id: "right-navy",
       points: [
-        [1600, 635],
-        [1525, 635],
-        [1460, 805],
-        [1515, 900],
+        [1600, 570],
+        [1510, 570],
+        [1405, 802],
+        [1460, 900],
         [1600, 900],
       ],
-      svgPath: "M 1600 635 L 1525 635 L 1460 805 L 1515 900 L 1600 900 Z",
-      colorHex: "#073E4B",
+      svgPath: "M 1600 570 L 1510 570 L 1405 802 L 1460 900 L 1600 900 Z",
+      colorHex: "#004650",
     },
     {
       id: "right-teal",
       points: [
         [1600, 405],
-        [1554, 405],
-        [1446, 582],
-        [1562, 778],
-        [1600, 762],
+        [1553, 405],
+        [1451, 583],
+        [1600, 835],
       ],
-      svgPath: "M 1600 405 L 1554 405 L 1446 582 L 1562 778 L 1600 762 Z",
-      colorHex: "#009975",
+      svgPath: "M 1600 405 L 1553 405 L 1451 583 L 1600 835 Z",
+      colorHex: "#00A282",
     },
     {
       id: "right-lime",
       points: [
-        [1600, 680],
-        [1492, 872],
-        [1508, 900],
+        [1600, 663],
+        [1526, 663],
+        [1440, 815],
+        [1487, 900],
         [1600, 900],
       ],
-      svgPath: "M 1600 680 L 1492 872 L 1508 900 L 1600 900 Z",
-      colorHex: "#A2D45E",
+      svgPath: "M 1600 663 L 1526 663 L 1440 815 L 1487 900 L 1600 900 Z",
+      colorHex: "#A4E473",
     },
   ];
 
@@ -175,6 +175,7 @@ export interface ResolvedTrainerCertDisplay {
   organizationName: string;
   certificateSubtitle: string;
   certificateNumber: string;
+  certificateNumberParenthesized: string;
   recipientName: string;
   positionTitle: string;
   materialUpper: string;
@@ -215,13 +216,21 @@ export function resolveTrainerCertDisplay(
     cert.organizerText?.trim() || CERT_DEFAULT_ORGANIZER;
   const signerName = normalizeTrainerCertSignerName(cert.signerName);
   const signerTitle = cert.signerTitle?.trim() || CERT_DEFAULT_SIGNER_TITLE;
+  const rawNumber = String(cert.certificateNumber || "").trim();
+  const certificateNumberParenthesized =
+    rawNumber.startsWith("(") && rawNumber.endsWith(")")
+      ? rawNumber
+      : rawNumber
+        ? `(${rawNumber})`
+        : "";
 
   return {
     organizationName,
     certificateSubtitle,
     certificateNumber: cert.certificateNumber,
+    certificateNumberParenthesized,
     recipientName: cert.trainerName,
-    positionTitle: cert.positionTitle || "Trainer / Pemateri",
+    positionTitle: cert.positionTitle || "",
     materialUpper,
     trainingDateUpper,
     trainingDateFormatted,
@@ -234,7 +243,7 @@ export function resolveTrainerCertDisplay(
     organizerText,
     signerName,
     signerTitle,
-    durationHours: Math.max(1, Number(cert.durationHours || 1)),
+    durationHours: Math.max(0, Number(cert.durationHours || 0)),
     programUrl: cert.programUrl,
   };
 }
