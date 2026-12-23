@@ -29,18 +29,8 @@ import { withCsrfHeaders } from "@/lib/client-csrf";
 import { useLMS } from "@/context/LMSContext";
 import { useFeedback } from "@/context/FeedbackContext";
 import type { TrainerCertificationRecord } from "@/lib/lms-types";
-import type {
-  TrainerCertificationCatalogDTO,
-  TrainerCertificationEligibilityDTO,
-} from "@/lib/server-trainer-cert-service";
+import type { TrainerCertificationEligibilityDTO } from "@/lib/server-trainer-cert-service";
 import {
-  CERT_DEFAULT_ORGANIZATION,
-  CERT_DEFAULT_ORGANIZER,
-  CERT_DEFAULT_ROLE_STATEMENT,
-  CERT_DEFAULT_SIGNER_NAME,
-  CERT_DEFAULT_SIGNER_TITLE,
-  CERT_DEFAULT_SUBTITLE,
-  computeNextTrainerCertSerial,
   formatCertDateId,
   normalizeTrainerCertSignerName,
 } from "@/lib/certificate-format";
@@ -57,10 +47,6 @@ export default function TrainerCertificationsPage() {
 
   const [certificates, setCertificates] = useState<TrainerCertificationRecord[]>([]);
   const [eligibility, setEligibility] = useState<TrainerCertificationEligibilityDTO[]>([]);
-  const [catalog, setCatalog] = useState<TrainerCertificationCatalogDTO>({
-    speakers: [],
-    programs: [],
-  });
   const [loading, setLoading] = useState(true);
   const [mutating, setMutating] = useState(false);
 
@@ -72,30 +58,6 @@ export default function TrainerCertificationsPage() {
 
   const [previewCert, setPreviewCert] = useState<TrainerCertificationRecord | null>(null);
   const [pngExportingId, setPngExportingId] = useState<string | null>(null);
-
-  // Unified Custom/Linked Create & Edit Certificate Modal State
-  const [certModalOpen, setCertModalOpen] = useState(false);
-  const [editingCertId, setEditingCertId] = useState<string | null>(null);
-  const [speakerMode, setSpeakerMode] = useState<"lms" | "custom">("lms");
-  const [selectedTrainerId, setSelectedTrainerId] = useState<string>("");
-  const [formTrainerName, setFormTrainerName] = useState("");
-  const [formPositionTitle, setFormPositionTitle] = useState("");
-  const [programMode, setProgramMode] = useState<"link" | "custom">("link");
-  const [selectedProgramKey, setSelectedProgramKey] = useState("");
-  const [formModuleId, setFormModuleId] = useState<number | "">("");
-  const [formProgramId, setFormProgramId] = useState<number | "">("");
-  const [formProgramTitle, setFormProgramTitle] = useState("");
-  const [formProgramUrl, setFormProgramUrl] = useState("");
-  const [formMaterialTitle, setFormMaterialTitle] = useState("");
-  const [formTrainingDate, setFormTrainingDate] = useState("");
-  const [formIssuedAt, setFormIssuedAt] = useState("");
-  const [formCertNumber, setFormCertNumber] = useState("");
-  const [formCertSubtitle, setFormCertSubtitle] = useState("");
-  const [formOrgName, setFormOrgName] = useState("");
-  const [formOrganizerText, setFormOrganizerText] = useState("");
-  const [formRoleStatement, setFormRoleStatement] = useState("");
-  const [formSignerName, setFormSignerName] = useState("");
-  const [formSignerTitle, setFormSignerTitle] = useState("");
 
   const [revokeModalCert, setRevokeModalCert] =
     useState<TrainerCertificationRecord | null>(null);
@@ -110,11 +72,6 @@ export default function TrainerCertificationsPage() {
     certificate?: TrainerCertificationRecord;
   } | null>(null);
 
-  const nextAutoCertNumber = useMemo(
-    () => computeNextTrainerCertSerial(certificates),
-    [certificates]
-  );
-
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
@@ -128,7 +85,6 @@ export default function TrainerCertificationsPage() {
         error?: string;
         certificates?: TrainerCertificationRecord[];
         eligibility?: TrainerCertificationEligibilityDTO[];
-        catalog?: TrainerCertificationCatalogDTO;
       };
       if (!res.ok || !json.ok) {
         notify({
@@ -140,7 +96,6 @@ export default function TrainerCertificationsPage() {
       }
       setCertificates(json.certificates || []);
       setEligibility(json.eligibility || []);
-      if (json.catalog) setCatalog(json.catalog);
     } finally {
       setLoading(false);
     }
@@ -164,201 +119,6 @@ export default function TrainerCertificationsPage() {
       return true;
     });
   }, [certificates, statusFilter, searchQuery]);
-
-  const applyProgramCatalogSelection = (key: string) => {
-    setSelectedProgramKey(key);
-    const item = catalog.programs.find((p) => p.key === key);
-    if (!item) return;
-    setFormModuleId(item.moduleId || "");
-    setFormProgramId(item.programId || "");
-    setFormProgramTitle(item.title);
-    if (item.materialTitle) setFormMaterialTitle(item.materialTitle);
-  };
-
-  const openCustomIssueModal = () => {
-    setEditingCertId(null);
-    setSpeakerMode("custom");
-    setSelectedTrainerId("");
-    setFormTrainerName("");
-    setFormPositionTitle("");
-    setProgramMode(catalog.programs.length > 0 ? "link" : "custom");
-    setSelectedProgramKey("");
-    setFormModuleId("");
-    setFormProgramId("");
-    setFormProgramTitle("");
-    setFormProgramUrl("");
-    setFormMaterialTitle("");
-    setFormTrainingDate("");
-    setFormIssuedAt("");
-    setFormCertNumber("");
-    setFormCertSubtitle("");
-    setFormOrgName("");
-    setFormOrganizerText("");
-    setFormRoleStatement("");
-    setFormSignerName("");
-    setFormSignerTitle("");
-    setCertModalOpen(true);
-  };
-
-  const openIssueModal = (elig: TrainerCertificationEligibilityDTO) => {
-    const firstMod = elig.suggestedModules[0];
-    const firstProg = elig.suggestedPrograms[0];
-    setEditingCertId(null);
-    setSpeakerMode("lms");
-    setSelectedTrainerId(elig.trainerId);
-    setFormTrainerName(elig.trainerName);
-    setFormPositionTitle(elig.positionTitle);
-    const preferredKey = firstProg
-      ? `fl:${firstProg.id}`
-      : firstMod
-        ? `mod:${firstMod.id}`
-        : "";
-    setProgramMode(preferredKey ? "link" : "custom");
-    setSelectedProgramKey(preferredKey);
-    setFormModuleId(firstMod?.id || "");
-    setFormProgramId(firstProg?.id || "");
-    setFormProgramTitle(firstProg?.title || "");
-    setFormProgramUrl("");
-    setFormMaterialTitle(firstMod?.title || "");
-    setFormTrainingDate(elig.latestTrainingDate || "");
-    setFormIssuedAt("");
-    setFormCertNumber("");
-    setFormCertSubtitle("");
-    setFormOrgName("");
-    setFormOrganizerText("");
-    setFormRoleStatement("");
-    setFormSignerName("");
-    setFormSignerTitle("");
-    setCertModalOpen(true);
-  };
-
-  const openEditCertModal = (cert: TrainerCertificationRecord) => {
-    setEditingCertId(cert.id);
-    setSpeakerMode(cert.isCustomSpeaker ? "custom" : "lms");
-    setSelectedTrainerId(cert.trainerId);
-    setFormTrainerName(cert.trainerName);
-    setFormPositionTitle(cert.positionTitle);
-    const matchedKey = cert.programId
-      ? `fl:${cert.programId}`
-      : cert.moduleId
-        ? `mod:${cert.moduleId}`
-        : "";
-    setProgramMode(matchedKey ? "link" : "custom");
-    setSelectedProgramKey(matchedKey);
-    setFormModuleId(cert.moduleId || "");
-    setFormProgramId(cert.programId || "");
-    setFormProgramTitle(cert.programTitle);
-    setFormProgramUrl(cert.programUrl || "");
-    setFormMaterialTitle(cert.materialTitle);
-    setFormTrainingDate(cert.trainingDate.slice(0, 10));
-    setFormIssuedAt(cert.issuedAt.slice(0, 10));
-    setFormCertNumber(cert.certificateNumber);
-    setFormCertSubtitle(cert.certificateSubtitle || CERT_DEFAULT_SUBTITLE);
-    setFormOrgName(cert.organizationName || CERT_DEFAULT_ORGANIZATION);
-    setFormOrganizerText(cert.organizerText || CERT_DEFAULT_ORGANIZER);
-    setFormRoleStatement(cert.roleStatement || CERT_DEFAULT_ROLE_STATEMENT);
-    setFormSignerName(normalizeTrainerCertSignerName(cert.signerName));
-    setFormSignerTitle(cert.signerTitle || CERT_DEFAULT_SIGNER_TITLE);
-    setCertModalOpen(true);
-  };
-
-  const handleIssueOrUpdateSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMutating(true);
-    try {
-      const payload = editingCertId
-        ? {
-            operation: "update",
-            certId: editingCertId,
-            trainerName: formTrainerName.trim(),
-            positionTitle: formPositionTitle.trim(),
-            moduleId: formModuleId || null,
-            programId: formProgramId || null,
-            programTitle: formProgramTitle.trim(),
-            programUrl: formProgramUrl.trim(),
-            materialTitle: formMaterialTitle.trim(),
-            trainingDate: formTrainingDate || undefined,
-            issuedAt: formIssuedAt || undefined,
-            certificateNumber: formCertNumber.trim() || undefined,
-            certificateSubtitle: formCertSubtitle.trim() || undefined,
-            organizationName: formOrgName.trim() || undefined,
-            organizerText: formOrganizerText.trim() || undefined,
-            roleStatement: formRoleStatement.trim() || undefined,
-            signerName: formSignerName.trim() || undefined,
-            signerTitle: formSignerTitle.trim() || undefined,
-          }
-        : {
-            operation: "issue",
-            speakerMode,
-            trainerId: speakerMode === "lms" ? selectedTrainerId : undefined,
-            trainerName: formTrainerName.trim() || undefined,
-            positionTitle: formPositionTitle.trim() || undefined,
-            moduleId: formModuleId || undefined,
-            programId: formProgramId || undefined,
-            programTitle: formProgramTitle.trim() || undefined,
-            programUrl: formProgramUrl.trim() || undefined,
-            materialTitle: formMaterialTitle.trim() || undefined,
-            trainingDate: formTrainingDate || undefined,
-            issuedAt: formIssuedAt || undefined,
-            certificateNumber: formCertNumber.trim() || undefined,
-            certificateSubtitle: formCertSubtitle.trim() || undefined,
-            organizationName: formOrgName.trim() || undefined,
-            organizerText: formOrganizerText.trim() || undefined,
-            roleStatement: formRoleStatement.trim() || undefined,
-            signerName: formSignerName.trim() || undefined,
-            signerTitle: formSignerTitle.trim() || undefined,
-          };
-
-      const res = await fetch("/api/trainer-certificates", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify(payload),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        error?: string;
-        certificate?: TrainerCertificationRecord;
-      };
-      if (!res.ok || !json.ok || !json.certificate) {
-        notify({
-          type: "error",
-          title: editingCertId ? "Pembaruan Gagal" : "Penerbitan Gagal",
-          message: json.error || "Persyaratan belum terpenuhi atau terjadi galat server.",
-        });
-        return;
-      }
-      // Best-effort auto-persist rendered 16:9 PNG snapshot to database
-      try {
-        const rendered = await renderTrainerCertificateToPngDataUrl(json.certificate);
-        await fetch("/api/trainer-certificates", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: withCsrfHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify({
-            operation: "save_image",
-            certId: json.certificate.id,
-            imageDataUrl: rendered.dataUrl,
-            width: rendered.width,
-            height: rendered.height,
-          }),
-        });
-      } catch {
-        // Non-blocking fallback: user can also click Unduh PNG 16:9 anytime
-      }
-      notify({
-        type: "success",
-        title: editingCertId ? "Sertifikat Diperbarui" : "Sertifikat Pemateri Terbit",
-        message: `Nomor ${json.certificate.certificateNumber} untuk ${json.certificate.trainerName} tersimpan.`,
-      });
-      setCertModalOpen(false);
-      setEditingCertId(null);
-      setActiveTab("certificates");
-      await Promise.all([loadData(), refreshStateFromServer({ silent: true })]);
-    } finally {
-      setMutating(false);
-    }
-  };
 
   const handleDownloadAndSavePng = async (cert: TrainerCertificationRecord) => {
     setPngExportingId(cert.id);
@@ -551,15 +311,13 @@ export default function TrainerCertificationsPage() {
           </button>
           {canIssue && (
             <>
-              <button
-                type="button"
-                onClick={openCustomIssueModal}
-                disabled={mutating}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition disabled:opacity-50"
+              <Link
+                href="/certifications/create"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Buat Sertifikat Custom / Link
-              </button>
+              </Link>
               <button
                 type="button"
                 onClick={() => void handleAutoGenerate()}
@@ -780,14 +538,13 @@ export default function TrainerCertificationsPage() {
                       Cetak
                     </Link>
                     {canIssue && cert.status === "valid" && (
-                      <button
-                        type="button"
-                        onClick={() => openEditCertModal(cert)}
+                      <Link
+                        href={`/certifications/${encodeURIComponent(cert.id)}/edit`}
                         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                         Edit
-                      </button>
+                      </Link>
                     )}
                     {canRevoke && cert.status === "valid" && (
                       <button
@@ -860,16 +617,22 @@ export default function TrainerCertificationsPage() {
               </div>
 
               {canIssue && (
-                <button
-                  type="button"
-                  disabled={!elig.eligible}
-                  onClick={() => openIssueModal(elig)}
-                  className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition disabled:opacity-40"
-                >
-                  {elig.eligible
-                    ? "Terbitkan Sertifikat Pemateri"
-                    : "Lengkapi Modul Approved & Pelaksanaan Sesi"}
-                </button>
+                elig.eligible ? (
+                  <Link
+                    href={`/certifications/create?trainerId=${encodeURIComponent(elig.trainerId)}`}
+                    className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition text-center block"
+                  >
+                    Terbitkan Sertifikat Pemateri
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold opacity-40 cursor-not-allowed"
+                  >
+                    Lengkapi Modul Approved &amp; Pelaksanaan Sesi
+                  </button>
+                )
               )}
             </div>
           ))}
@@ -1017,398 +780,6 @@ export default function TrainerCertificationsPage() {
             <div className="p-4 sm:p-6 overflow-y-auto">
               <TrainerCertificateCardPreview cert={previewCert} compact />
             </div>
-          </div>
-        </ModalPortal>
-      )}
-
-      {/* Custom / Linked Create & Edit Certificate Modal */}
-      {certModalOpen && (
-        <ModalPortal onClick={() => !mutating && setCertModalOpen(false)} zIndex={140}>
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
-          >
-            <form onSubmit={handleIssueOrUpdateSubmit} className="flex flex-col max-h-[92vh]">
-              <div className="p-5 border-b border-slate-200 flex items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    {editingCertId
-                      ? "Edit Detail Sertifikat Pemateri"
-                      : "Terbitkan Sertifikat Pemateri (Custom / Terhubung LMS)"}
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Layout 16:9 PT. Cemerlang Multimedia • QR Verifikasi Otomatis • Tanggal Pematerian &amp; Terbit Kustom
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={mutating}
-                  onClick={() => setCertModalOpen(false)}
-                  className="p-1.5 rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-50"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="p-5 space-y-4 text-xs overflow-y-auto">
-                {/* 1. Speaker Source & Custom Name */}
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-slate-800">1. Identitas Pemateri</span>
-                    {!editingCertId && (
-                      <div className="inline-flex rounded-lg bg-white border border-slate-200 p-0.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSpeakerMode("lms");
-                            const firstElig = eligibility.find((x) => x.eligible) || eligibility[0];
-                            if (firstElig) {
-                              setSelectedTrainerId(firstElig.trainerId);
-                              setFormTrainerName(firstElig.trainerName);
-                              setFormPositionTitle(firstElig.positionTitle);
-                            }
-                          }}
-                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold ${
-                            speakerMode === "lms"
-                              ? "bg-blue-600 text-white"
-                              : "text-slate-600 hover:text-slate-900"
-                          }`}
-                        >
-                          Akun LMS Eligible
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSpeakerMode("custom");
-                            setSelectedTrainerId("");
-                          }}
-                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold ${
-                            speakerMode === "custom"
-                              ? "bg-blue-600 text-white"
-                              : "text-slate-600 hover:text-slate-900"
-                          }`}
-                        >
-                          Custom Manual Pemateri
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {!editingCertId && speakerMode === "lms" && (
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Pilih Pemateri Terdaftar di LMS
-                      </label>
-                      <select
-                        value={selectedTrainerId}
-                        onChange={(e) => {
-                          const id = e.target.value;
-                          setSelectedTrainerId(id);
-                          const elig = eligibility.find((x) => x.trainerId === id);
-                          if (elig) {
-                            setFormTrainerName(elig.trainerName);
-                            setFormPositionTitle(elig.positionTitle);
-                          }
-                        }}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
-                      >
-                        <option value="">-- Pilih Pemateri LMS --</option>
-                        {eligibility.map((e) => (
-                          <option key={e.trainerId} value={e.trainerId} disabled={!e.eligible}>
-                            {e.trainerName} ({e.positionTitle}) — {e.eligible ? "Eligible" : "Belum Eligible"}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Nama Pemateri pada Sertifikat *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={formTrainerName}
-                        onChange={(e) => setFormTrainerName(e.target.value)}
-                        placeholder="Masukkan nama lengkap pemateri"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Jabatan / Posisi Pemateri (Opsional)
-                      </label>
-                      <input
-                        type="text"
-                        value={formPositionTitle}
-                        onChange={(e) => setFormPositionTitle(e.target.value)}
-                        placeholder="Masukkan jabatan atau posisi pemateri jika diperlukan"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. Program & Material (Linked or Manual + Optional URL) */}
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-slate-800">2. Program &amp; Materi Disampaikan</span>
-                    <div className="inline-flex rounded-lg bg-white border border-slate-200 p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setProgramMode("link")}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold ${
-                          programMode === "link"
-                            ? "bg-blue-600 text-white"
-                            : "text-slate-600 hover:text-slate-900"
-                        }`}
-                      >
-                        Link Program / Modul LMS
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProgramMode("custom");
-                          setSelectedProgramKey("");
-                          setFormModuleId("");
-                          setFormProgramId("");
-                        }}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold ${
-                          programMode === "custom"
-                            ? "bg-blue-600 text-white"
-                            : "text-slate-600 hover:text-slate-900"
-                        }`}
-                      >
-                        Input Manual
-                      </button>
-                    </div>
-                  </div>
-
-                  {programMode === "link" && catalog.programs.length > 0 && (
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Pilih Program / Future Leader / Modul LMS
-                      </label>
-                      <select
-                        value={selectedProgramKey}
-                        onChange={(e) => applyProgramCatalogSelection(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
-                      >
-                        <option value="">-- Pilih Program atau Modul LMS --</option>
-                        {catalog.programs.map((p) => (
-                          <option key={p.key} value={p.key}>
-                            [{p.sourceType === "future_leader" ? "Future Leader" : p.sourceType === "module" ? "Modul" : "Program"}] {p.code} — {p.title}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Nama Program / Acara *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={formProgramTitle}
-                        onChange={(e) => setFormProgramTitle(e.target.value)}
-                        placeholder="Masukkan nama program atau acara pelatihan"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Judul / Topik Pematerian *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={formMaterialTitle}
-                        onChange={(e) => setFormMaterialTitle(e.target.value)}
-                        placeholder="Masukkan judul materi yang disampaikan"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Tautan / Link Program (Opsional — boleh dikosongkan)
-                    </label>
-                    <input
-                      type="text"
-                      value={formProgramUrl}
-                      onChange={(e) => setFormProgramUrl(e.target.value)}
-                      placeholder="Masukkan tautan program LMS atau URL eksternal (opsional)"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono text-[11px]"
-                    />
-                  </div>
-                </div>
-
-                {/* 3. Custom Dates (Pematerian & Terbit) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Tanggal Pematerian *
-                    </label>
-                    <input
-                      type="date"
-                      required
-                      value={formTrainingDate}
-                      onChange={(e) => setFormTrainingDate(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Tanggal Terbit Sertifikat
-                    </label>
-                    <input
-                      type="date"
-                      value={formIssuedAt}
-                      onChange={(e) => setFormIssuedAt(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                    />
-                    <p className="text-[10px] text-slate-400 mt-1">
-                      Kosongkan jika menggunakan tanggal terbit hari ini
-                    </p>
-                  </div>
-                </div>
-
-                {/* 4. Corporate Template Text Customization */}
-                <div className="rounded-xl border border-slate-200 p-3.5 space-y-3">
-                  <div>
-                    <p className="font-bold text-slate-800">
-                      4. Detail Nomor &amp; Penandatangan Sertifikat
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      Boleh dikosongkan untuk menggunakan template standar (nomor seri otomatis mulai seri 064).
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-1">
-                        <label className="block font-semibold text-slate-700">
-                          Nomor Sertifikat
-                        </label>
-                        {!editingCertId && (
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            Auto: {nextAutoCertNumber.split("/")[0]}
-                          </span>
-                        )}
-                      </div>
-                      <input
-                        type="text"
-                        value={formCertNumber}
-                        onChange={(e) => setFormCertNumber(e.target.value)}
-                        placeholder="Kosongkan agar nomor seri dibuat otomatis"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono text-[11px] bg-white placeholder:text-slate-400"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Subjudul Kanan Atas
-                      </label>
-                      <input
-                        type="text"
-                        value={formCertSubtitle}
-                        onChange={(e) => setFormCertSubtitle(e.target.value)}
-                        placeholder="Masukkan subjudul sertifikat kanan atas"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 placeholder:text-slate-400"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Kalimat Peran
-                      </label>
-                      <input
-                        type="text"
-                        value={formRoleStatement}
-                        onChange={(e) => setFormRoleStatement(e.target.value)}
-                        placeholder="Masukkan kalimat peran sebelum nama program"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 placeholder:text-slate-400"
-                      />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Nama Organisasi (Header Kiri)
-                      </label>
-                      <input
-                        type="text"
-                        value={formOrgName}
-                        onChange={(e) => setFormOrgName(e.target.value)}
-                        placeholder="Masukkan nama perusahaan / organisasi"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 placeholder:text-slate-400"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Penyelenggara (Organized by)
-                      </label>
-                      <input
-                        type="text"
-                        value={formOrganizerText}
-                        onChange={(e) => setFormOrganizerText(e.target.value)}
-                        placeholder="Masukkan departemen atau unit penyelenggara"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 placeholder:text-slate-400"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Nama Penandatangan
-                      </label>
-                      <input
-                        type="text"
-                        value={formSignerName}
-                        onChange={(e) => setFormSignerName(e.target.value)}
-                        placeholder="Masukkan nama pejabat penandatangan"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 placeholder:text-slate-400"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Jabatan Penandatangan
-                      </label>
-                      <input
-                        type="text"
-                        value={formSignerTitle}
-                        onChange={(e) => setFormSignerTitle(e.target.value)}
-                        placeholder="Masukkan jabatan penandatangan sertifikat"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 placeholder:text-slate-400"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 shrink-0">
-                <button
-                  type="button"
-                  disabled={mutating}
-                  onClick={() => setCertModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={mutating}
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50"
-                >
-                  {mutating
-                    ? "Menyimpan..."
-                    : editingCertId
-                      ? "Simpan Perubahan Sertifikat"
-                      : "Terbitkan Sertifikat"}
-                </button>
-              </div>
-            </form>
           </div>
         </ModalPortal>
       )}
