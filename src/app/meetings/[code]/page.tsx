@@ -2,6 +2,7 @@
 
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { ContentLoading, OpenBookAnimation } from "@/components/loading";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
@@ -31,6 +32,7 @@ import {
   getInitials,
   VirtualRoomDTO,
 } from "@/lib/meeting-types";
+import { withCsrfHeaders } from "@/lib/client-csrf";
 import {
   buildMeetingInviteUrl,
   savePreJoinPreferences,
@@ -152,6 +154,25 @@ function PreJoinLobbyPageInner() {
     }
     fetchRoomInfo();
   }, [fetchRoomInfo, isAuthenticated, isStoreHydrated, roomCode, router]);
+
+  useEffect(() => {
+    if (!room || room.roomStatus === "ended" || room.canModerate) return;
+    if (room.hasActiveHost && !room.isLocked) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await fetch(`/api/meetings/${encodeURIComponent(roomCode)}`, {
+          cache: "no-store",
+        });
+        const data = await res.json();
+        if (res.ok && data.ok && data.room) {
+          setRoom(data.room);
+        }
+      } catch {
+        // ignore poll failure
+      }
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [room, roomCode]);
 
   const refreshDevices = useCallback(async () => {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) return;
@@ -493,7 +514,7 @@ function PreJoinLobbyPageInner() {
     try {
       const res = await fetch(`/api/meetings/${encodeURIComponent(room.roomCode)}/token`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           displayName: cleanName,
           passcode: passcode.trim() || undefined,
@@ -538,11 +559,13 @@ function PreJoinLobbyPageInner() {
   if (loadingRoom) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center p-4">
-        <div className="max-w-5xl w-full bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
-          <RefreshCw className="w-6 h-6 text-blue-600 animate-spin mx-auto" />
-          <p className="text-sm font-semibold text-slate-700">
-            Memuat ruang Kelas Online {roomCode}...
-          </p>
+        <div className="max-w-3xl w-full">
+          <ContentLoading
+            size="lg"
+            title={`Memuat ruang Kelas Online ${roomCode}...`}
+            subtitle="Memeriksa otorisasi peserta dan status sesi kelas..."
+            statusText="Menyiapkan ruang Kelas Online..."
+          />
         </div>
       </div>
     );
@@ -917,12 +940,15 @@ function PreJoinLobbyPageInner() {
             </div>
           ) : room.roomStatus === "ended" ? (
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-center space-y-3">
-              <CheckCircle2 className="w-8 h-8 text-slate-400 mx-auto" />
+              <Lock className="w-8 h-8 text-rose-500 mx-auto" />
               <div className="space-y-1">
-                <h3 className="text-sm font-bold text-slate-800">Kelas Online Telah Berakhir</h3>
+                <h3 className="text-sm font-bold text-slate-800">
+                  Kelas Online Telah Berakhir &amp; Terkunci
+                </h3>
                 <p className="text-xs text-slate-500">
-                  Sesi ini sudah ditutup oleh Host. Anda dapat melihat rekap absensi, durasi
-                  kehadiran, dan riwayat chat pada halaman detail sesi.
+                  Sesi ini sudah diakhiri oleh Trainer/Host dan otomatis dikunci sehingga peserta
+                  tidak dapat bergabung ulang. Anda tetap dapat meninjau rekap absensi pada halaman
+                  detail sesi.
                 </p>
               </div>
               <Link
@@ -930,7 +956,7 @@ function PreJoinLobbyPageInner() {
                 className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition"
               >
                 <ClipboardList className="w-4 h-4" />
-                <span>Lihat Detail Sesi & History Absensi</span>
+                <span>Lihat Detail Sesi &amp; History Absensi</span>
               </Link>
             </div>
           ) : (
@@ -974,10 +1000,14 @@ function PreJoinLobbyPageInner() {
                 </div>
               )}
 
-              {room.isLocked && !room.canModerate && (
+              {!room.canModerate && (room.isLocked || !room.hasActiveHost) && (
                 <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 flex items-center gap-2">
                   <Lock className="w-4 h-4 shrink-0" />
-                  <span>Ruangan sedang dikunci oleh Host.</span>
+                  <span>
+                    {room.isLocked
+                      ? "Sesi ruangan terkunci oleh Trainer/Host. Trainee tidak dapat masuk atau bergabung ulang."
+                      : "Sesi terkunci sementara karena belum ada Trainer/Host yang masuk. Anda tidak dapat masuk sendirian."}
+                  </span>
                 </div>
               )}
 
@@ -989,17 +1019,27 @@ function PreJoinLobbyPageInner() {
 
               <button
                 type="button"
-                disabled={joining || !browserSupported || (room.isLocked && !room.canModerate)}
+                disabled={
+                  joining ||
+                  !browserSupported ||
+                  (!room.canModerate && (room.isLocked || !room.hasActiveHost))
+                }
                 onClick={handleJoinMeeting}
                 className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition"
               >
-                <Video className="w-4 h-4" />
+                {(!room.canModerate && (room.isLocked || !room.hasActiveHost)) ? (
+                  <Lock className="w-4 h-4" />
+                ) : (
+                  <Video className="w-4 h-4" />
+                )}
                 <span>
                   {joining
                     ? "Menyiapkan Koneksi..."
-                    : room.waitingRoomEnabled && !room.canModerate
-                      ? "Minta Bergabung (Waiting Room)"
-                      : "Gabung Meeting Sekarang"}
+                    : !room.canModerate && (room.isLocked || !room.hasActiveHost)
+                      ? "Sesi Terkunci (Menunggu Trainer / Host)"
+                      : room.waitingRoomEnabled && !room.canModerate
+                        ? "Minta Bergabung (Waiting Room)"
+                        : "Gabung Meeting Sekarang"}
                 </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
@@ -1016,7 +1056,7 @@ export default function PreJoinLobbyPage() {
     <Suspense
       fallback={
         <div className="min-h-[60vh] flex items-center justify-center p-4">
-          <div className="w-8 h-8 rounded-full border-4 border-blue-600 border-t-transparent animate-spin" />
+          <OpenBookAnimation size="md" label="Memuat Lobi Kelas Online..." />
         </div>
       }
     >

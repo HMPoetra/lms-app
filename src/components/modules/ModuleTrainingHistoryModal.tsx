@@ -13,7 +13,6 @@ import {
   Gamepad2,
   History,
   Link2,
-  Loader2,
   Plus,
   Search,
   Trash2,
@@ -22,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { MaterialFileDropzone } from "@/components/MaterialFileDropzone";
+import { ActionLoading, OpenBookAnimation } from "@/components/loading";
 import { useFeedback } from "@/context/FeedbackContext";
 import { useLanguage } from "@/context/LanguageContext";
 import type { ModuleItem } from "@/lib/lms-types";
@@ -396,7 +396,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
         <div className="shrink-0 px-5 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
-              <History className="w-4.5 h-4.5" />
+              <History className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-bold text-slate-900 truncate">
@@ -421,7 +421,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
             onClick={onClose}
             className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition shrink-0"
           >
-            <X className="w-4.5 h-4.5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -576,7 +576,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
 
             {loadingSources && !sources ? (
               <div className="p-4 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                <OpenBookAnimation size="xs" />
                 <span>Memuat daftar Kelas Online dari Supabase...</span>
               </div>
             ) : visibleMeetings.length === 0 ? (
@@ -925,11 +925,11 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                         </div>
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex items-center justify-between gap-1 flex-wrap">
-                            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-blue-100 text-blue-800">
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-100 text-blue-800">
                               {resourceBadgeLabel(lib.category)}
                             </span>
                             {lib.viewCount > 0 && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800">
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
                                 Dibuka {lib.viewCount}×
                               </span>
                             )}
@@ -1011,11 +1011,11 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                         </div>
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex items-center justify-between gap-1 flex-wrap">
-                            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-slate-100 text-slate-700">
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
                               {mat.contentType}
                             </span>
                             {mat.completedByCount > 0 && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800">
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
                                 Tuntas {mat.completedByCount} peserta
                               </span>
                             )}
@@ -1192,20 +1192,20 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
             <button
               type="submit"
               disabled={saving}
-              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition"
+              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition"
             >
               {saving ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <ActionLoading inline tone="dark" label={tr("Menyimpan...", "Saving...")} />
               ) : (
-                <CheckCircle2 className="w-3.5 h-3.5" />
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>
+                    {mode === "edit"
+                      ? tr("Simpan Perubahan History", "Save History Changes")
+                      : tr("Tambahkan ke History Modul", "Add to Module History")}
+                  </span>
+                </>
               )}
-              <span>
-                {saving
-                  ? tr("Menyimpan...", "Saving...")
-                  : mode === "edit"
-                    ? tr("Simpan Perubahan History", "Save History Changes")
-                    : tr("Tambahkan ke History Modul", "Add to Module History")}
-              </span>
             </button>
           </div>
         </form>

@@ -11,6 +11,7 @@ import {
 } from "./meeting-types";
 import type { LocalSignalEnvelope, LocalSignalKind } from "./local-meeting-signal";
 import { acquireBackgroundTabLock, startBackgroundTicker } from "./background-keepalive";
+import { withCsrfHeaders } from "./client-csrf";
 import {
   CameraBackgroundPresetId,
   VirtualBackgroundSelection,
@@ -277,8 +278,7 @@ export function useLocalWebRtcRoom(params: {
       if (!code) return;
       try {
         await fetch(`/api/meetings/local/${encodeURIComponent(code)}/signal`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
+          method: "POST", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             kind,
             toUserId: toUserId || undefined,
@@ -451,8 +451,20 @@ export function useLocalWebRtcRoom(params: {
       const res = await fetch(`/api/meetings/${encodeURIComponent(code)}/participants`, {
         cache: "no-store",
       });
-      const data = await res.json();
-      if (!res.ok || !data.ok) return null;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        if (
+          (res.status === 423 || res.status === 410) &&
+          phaseRef.current === "connected"
+        ) {
+          teardownRoomConnections();
+          setPhase("ended");
+          setPhaseMessage(
+            data?.error || "Sesi Kelas Online Local telah diakhiri oleh Trainer/Host dan otomatis dikunci."
+          );
+        }
+        return null;
+      }
 
       const updatedRoom = data.room as VirtualRoomDTO;
       const participants = (data.participants || []) as VirtualParticipantDTO[];
@@ -477,10 +489,13 @@ export function useLocalWebRtcRoom(params: {
         }
       }
 
-      if (updatedRoom.roomStatus === "ended" && phaseRef.current === "connected") {
+      if (
+        (updatedRoom.roomStatus === "ended" && phaseRef.current === "connected") ||
+        (updatedRoom.isLocked && !updatedRoom.canModerate && phaseRef.current === "waiting")
+      ) {
         teardownRoomConnections();
         setPhase("ended");
-        setPhaseMessage("Sesi Kelas Online Local telah diakhiri oleh Host.");
+        setPhaseMessage("Sesi Kelas Online Local telah diakhiri oleh Trainer/Host dan otomatis dikunci.");
       }
 
       return { room: updatedRoom, participants, waiting };
@@ -1074,8 +1089,7 @@ export function useLocalWebRtcRoom(params: {
 
       try {
         const res = await fetch(`/api/meetings/${encodeURIComponent(cleanCode)}/token`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
+          method: "POST", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             displayName: opts.displayName?.trim() || undefined,
             passcode: opts.passcode || undefined,
@@ -1083,7 +1097,13 @@ export function useLocalWebRtcRoom(params: {
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
-          setPhase("error");
+          const isLockedOrEnded =
+            res.status === 410 ||
+            res.status === 423 ||
+            data.code === "ROOM_ENDED" ||
+            data.code === "ROOM_LOCKED" ||
+            data.code === "ROOM_NO_HOST_LOCKED";
+          setPhase(isLockedOrEnded ? "ended" : "error");
           setPhaseMessage(data.error || "Gagal bergabung ke ruang Kelas Online Local.");
           return { ok: false as const, code: data.code as string | undefined, error: String(data.error || "") };
         }
@@ -1572,8 +1592,7 @@ export function useLocalWebRtcRoom(params: {
     const code = roomCodeRef.current;
     if (code) {
       void fetch(`/api/meetings/${encodeURIComponent(code)}/events`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+        method: "POST", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ eventType: "screen_share_stopped" }),
       }).catch(() => undefined);
     }
@@ -1617,8 +1636,7 @@ export function useLocalWebRtcRoom(params: {
       const code = roomCodeRef.current;
       if (code) {
         void fetch(`/api/meetings/${encodeURIComponent(code)}/events`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
+          method: "POST", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ eventType: "screen_share_started" }),
         }).catch(() => undefined);
       }
@@ -1656,8 +1674,7 @@ export function useLocalWebRtcRoom(params: {
         fetch(
           `/api/meetings/${encodeURIComponent(code)}/participants/${encodeURIComponent(currentUserId)}`,
           {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
+            method: "POST", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
             body: JSON.stringify({ action: next ? "raise_hand" : "lower_hand" }),
           }
         ),
@@ -1702,8 +1719,7 @@ export function useLocalWebRtcRoom(params: {
         senderName,
       });
       void fetch(`/api/meetings/${encodeURIComponent(code)}/events`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+        method: "POST", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ eventType: "reaction_sent", reactionKey }),
       }).catch(() => undefined);
     } catch {
@@ -1742,8 +1758,7 @@ export function useLocalWebRtcRoom(params: {
       void (async () => {
         try {
           const res = await fetch(`/api/meetings/${encodeURIComponent(code)}/messages`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
+            method: "POST", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
             body: JSON.stringify({ content: trimmed }),
           });
           const data = await res.json();
@@ -1839,8 +1854,7 @@ export function useLocalWebRtcRoom(params: {
         const res = await fetch(
           `/api/meetings/${encodeURIComponent(code)}/participants/${encodeURIComponent(targetUserId)}`,
           {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
+            method: "POST", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
             body: JSON.stringify({ action, value }),
           }
         );
@@ -1866,6 +1880,8 @@ export function useLocalWebRtcRoom(params: {
     try {
       const res = await fetch(`/api/meetings/${encodeURIComponent(code)}/mute-all`, {
         method: "POST",
+        credentials: "same-origin",
+        headers: withCsrfHeaders(),
       });
       const data = await res.json();
       if (res.ok && data.ok) {
@@ -1890,8 +1906,7 @@ export function useLocalWebRtcRoom(params: {
       if (!code) return;
       try {
         const res = await fetch(`/api/meetings/${encodeURIComponent(code)}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
+          method: "PATCH", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify(patch),
         });
         const data = await res.json();
@@ -1907,13 +1922,14 @@ export function useLocalWebRtcRoom(params: {
     [notifySafe]
   );
 
-  const leaveRoom = useCallback(async () => {
+  const leaveRoom = useCallback(async (opts?: { lockOnLeave?: boolean }) => {
     const code = roomCodeRef.current;
     await postSignal("bye", null, {});
     teardownRoomConnections();
     if (code) {
       await fetch(`/api/meetings/${encodeURIComponent(code)}/leave`, {
-        method: "POST",
+        method: "POST", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ lockOnLeave: Boolean(opts?.lockOnLeave) }),
       }).catch(() => undefined);
     }
     setPhase("idle");
@@ -1926,6 +1942,8 @@ export function useLocalWebRtcRoom(params: {
     try {
       const res = await fetch(`/api/meetings/${encodeURIComponent(code)}/end`, {
         method: "POST",
+        credentials: "same-origin",
+        headers: withCsrfHeaders(),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {

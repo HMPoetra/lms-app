@@ -18,12 +18,12 @@ import {
   Lock,
   Plus,
   Printer,
-  QrCode,
   RotateCcw,
   ShieldCheck,
   SquarePen,
   Trash2,
 } from "lucide-react";
+import { QrCodeSvg } from "@/components/QrCodeSvg";
 import { useFeedback } from "@/context/FeedbackContext";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
 import {
@@ -291,7 +291,7 @@ export default function TraineeModuleDocumentDetailPage() {
                 onClick={() => setDocSection(tab.id)}
                 className={`flex-1 min-w-[130px] px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition ${
                   active
-                    ? "bg-white text-blue-700 shadow-xs"
+                    ? "bg-white text-blue-700 shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -428,11 +428,11 @@ export default function TraineeModuleDocumentDetailPage() {
                   <div>
                     <div className="h-10 flex items-center justify-center">
                       <div className="font-serif italic text-sm text-blue-900 font-bold border-b border-slate-300 px-3 pb-0.5">
-                        Ir. Hendra Wijaya, M.T.
+                        {kepalaAdminSigner}
                       </div>
                     </div>
                     <div className="font-bold text-slate-900 mt-1">
-                      Ir. Hendra Wijaya, M.T.
+                      {kepalaAdminSigner}
                     </div>
                     <div className="text-[10px] text-slate-500">
                       Kepala Admin LMS &amp; TC
@@ -440,8 +440,15 @@ export default function TraineeModuleDocumentDetailPage() {
                   </div>
 
                   <div className="flex flex-col items-center justify-center">
-                    <div className="w-12 h-12 p-1 bg-white border border-slate-200 rounded-lg flex items-center justify-center">
-                      <QrCode className="w-8 h-8 text-slate-800" />
+                    <div className="w-16 h-16 p-1 bg-white border border-slate-200 rounded-lg flex items-center justify-center">
+                      <QrCodeSvg
+                        value={
+                          typeof window !== "undefined"
+                            ? `${window.location.origin}/?serial=${encodeURIComponent(serialNumber)}`
+                            : serialNumber
+                        }
+                        size={56}
+                      />
                     </div>
                     <span className="text-[9px] font-mono text-slate-500 mt-1 uppercase">
                       {serialNumber}

@@ -14,6 +14,8 @@ import {
   Video,
   Volume2,
 } from "lucide-react";
+import { OpenBookAnimation, UnifiedProgressBar } from "@/components/loading";
+import { uploadWithRealProgress } from "@/lib/loading-manager";
 import type { ModuleMaterial } from "@/lib/lms-types";
 
 export interface UploadedMaterialFileInfo {
@@ -40,7 +42,7 @@ const MAX_DOC_BYTES = 20 * 1024 * 1024;
 const VIDEO_EXTS = new Set([".mp4", ".mov", ".avi", ".mkv", ".m4v", ".wmv", ".flv"]);
 const AUDIO_EXTS = new Set([".mp3", ".wav", ".m4a", ".ogg", ".opus", ".aac", ".weba"]);
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif"]);
-const DOC_EXTS = new Set([".pdf", ".doc", ".docx", ".pptx"]);
+const DOC_EXTS = new Set([".pdf", ".doc", ".docx", ".pptx", ".txt", ".md"]);
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -75,6 +77,8 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
+  const [uploadStatusText, setUploadStatusText] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastUploaded, setLastUploaded] = useState<UploadedMaterialFileInfo | null>(null);
 
@@ -172,18 +176,14 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
     }
 
     setUploading(true);
+    setUploadPercent(0);
+    setUploadStatusText("Menyiapkan unggahan ke database...");
     try {
       const formData = new FormData();
       formData.append("file", file);
       formData.append("purpose", forcePurpose || (isAudio ? "material_audio" : mode));
 
-      const res = await fetch("/api/materials/upload", {
-        method: "POST",
-        body: formData,
-        credentials: "include",
-      });
-
-      const json = (await res.json().catch(() => ({}))) as {
+      const uploadRes = await uploadWithRealProgress<{
         ok?: boolean;
         error?: string;
         url?: string;
@@ -191,12 +191,27 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
         size?: number;
         mimeType?: string;
         kind?: UploadedMaterialFileInfo["kind"];
-      };
+      }>({
+        url: "/api/materials/upload",
+        formData,
+        title: `Mengunggah ${file.name}`,
+        scope: "upload:material",
+        blocking: false,
+        onProgress: (pct, txt) => {
+          setUploadPercent(pct);
+          setUploadStatusText(txt);
+        },
+      });
 
-      if (!res.ok || !json.ok || !json.url) {
+      const json = uploadRes.data;
+
+      if (!uploadRes.ok || !json.ok || !json.url) {
         setErrorMsg(json.error || "Gagal mengunggah berkas ke server.");
         return;
       }
+
+      setUploadPercent(100);
+      setUploadStatusText("Tersimpan ke database");
 
       const info: UploadedMaterialFileInfo = {
         url: json.url,
@@ -366,20 +381,33 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
           }}
         />
         <div className="flex flex-col items-center gap-1.5">
-          <div
-            className={`w-8 h-8 rounded-xl flex items-center justify-center ${
-              isDragging ? "bg-blue-600 text-white" : "bg-blue-50 text-blue-600 border border-blue-200"
-            }`}
-          >
-            <UploadCloud className={`w-4 h-4 ${uploading ? "animate-bounce" : ""}`} />
-          </div>
+          {uploading ? (
+            <OpenBookAnimation size="sm" status={uploadPercent >= 100 ? "completing" : "loading"} />
+          ) : (
+            <div
+              className={`w-8 h-8 rounded-xl flex items-center justify-center ${
+                isDragging ? "bg-blue-600 text-white" : "bg-blue-50 text-blue-600 border border-blue-200"
+              }`}
+            >
+              <UploadCloud className="w-4 h-4" />
+            </div>
+          )}
           <div className="text-xs font-bold text-slate-800">
             {uploading
-              ? "Mengunggah berkas ke server..."
+              ? uploadStatusText || "Mengunggah berkas ke database..."
               : isDragging
                 ? "Lepaskan file di sini untuk mengunggah"
                 : "Drag & Drop File atau Klik untuk Memilih"}
           </div>
+          {uploading && (
+            <UnifiedProgressBar
+              mode={uploadPercent > 0 ? "determinate" : "indeterminate"}
+              progress={uploadPercent}
+              status={uploadPercent >= 100 ? "completing" : "loading"}
+              label={`${uploadPercent}%`}
+              className="max-w-xs pt-1"
+            />
+          )}
           <div className="text-[10.5px] text-slate-500 leading-snug">
             Mendukung <strong>PDF, Word, PPTX, Audio/VN (MP3/WAV/M4A/OGG/WEBA)</strong> (maks. 20 MB) &amp;{" "}
             <strong>Gambar JPG/PNG/WEBP/GIF</strong> (<span className="text-rose-600 font-semibold">maks. 5 MB</span>) — kecuali Video.

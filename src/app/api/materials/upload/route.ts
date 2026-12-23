@@ -1,11 +1,14 @@
-import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { hasPermission } from "@/lib/lms-rbac";
 import { resolveAuthenticatedUserFromRequest } from "@/lib/server-lms-service";
-import { isSameOriginRequest, rateLimiter } from "@/lib/server-security";
-import { resolveWritableUploadsDir } from "@/lib/server-storage-paths";
+import {
+  isSameOriginRequest,
+  rateLimiter,
+  verifyCsrfDoubleSubmit,
+} from "@/lib/server-security";
+import { saveUploadedMaterialFileInDb } from "@/lib/server-material-files-db";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +28,7 @@ const VIDEO_EXTS = new Set([
   ".mpg",
 ]);
 
-const DOC_EXT_MIME: Record<string, { mime: string; kind: "pdf" | "word" | "pptx" }> = {
+const DOC_EXT_MIME: Record<string, { mime: string; kind: "pdf" | "word" | "pptx" | "text" }> = {
   ".pdf": { mime: "application/pdf", kind: "pdf" },
   ".doc": { mime: "application/msword", kind: "word" },
   ".docx": {
@@ -36,6 +39,8 @@ const DOC_EXT_MIME: Record<string, { mime: string; kind: "pdf" | "word" | "pptx"
     mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     kind: "pptx",
   },
+  ".txt": { mime: "text/plain", kind: "text" },
+  ".md": { mime: "text/markdown", kind: "text" },
 };
 
 const AUDIO_EXT_MIME: Record<string, string> = {
@@ -73,6 +78,13 @@ function hasValidMagicSignature(buf: Buffer, ext: string): boolean {
     const isZip = buf[0] === 0x50 && buf[1] === 0x4b;
     const isRtf = buf.subarray(0, 5).toString("ascii") === "{\\rtf";
     return isOle || isZip || isRtf;
+  }
+  if (ext === ".txt" || ext === ".md") {
+    // Reject binary NUL bytes or executable HTML/script payloads
+    if (buf.includes(0x00)) return false;
+    const head = buf.subarray(0, Math.min(buf.length, 4096)).toString("utf8");
+    if (/<script[\s>]/i.test(head)) return false;
+    return head.trim().length > 0;
   }
   if (ext === ".png") {
     return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
@@ -120,9 +132,9 @@ function hasValidMagicSignature(buf: Buffer, ext: string): boolean {
 }
 
 export async function POST(request: Request) {
-  if (!isSameOriginRequest(request)) {
+  if (!isSameOriginRequest(request) || !verifyCsrfDoubleSubmit(request)) {
     return NextResponse.json(
-      { ok: false, error: "Origin permintaan upload tidak diizinkan." },
+      { ok: false, error: "Origin atau token CSRF permintaan upload tidak diizinkan." },
       { status: 403 }
     );
   }
@@ -231,7 +243,7 @@ export async function POST(request: Request) {
       {
         ok: false,
         error:
-          "Format file tidak didukung. Gunakan PDF, Word (DOC/DOCX), PPTX, Audio/VN (MP3, WAV, M4A, OGG, WEBA/WEBM), atau Gambar (JPG/JPEG/PNG/WEBP/GIF maks. 5 MB).",
+          "Format file tidak didukung. Gunakan PDF, Word (DOC/DOCX), PPTX, TXT/MD, Audio/VN (MP3, WAV, M4A, OGG, WEBA/WEBM), atau Gambar (JPG/JPEG/PNG/WEBP/GIF maks. 5 MB).",
       },
       { status: 400 }
     );
@@ -285,7 +297,6 @@ export async function POST(request: Request) {
     );
   }
 
-  const uploadsDir = resolveWritableUploadsDir();
   const baseSlug =
     path
       .basename(rawName, ext)
@@ -303,30 +314,27 @@ export async function POST(request: Request) {
       : docMeta!.mime;
   const kind = isImage ? "image" : audioMime ? "audio" : docMeta!.kind;
 
+  const rawModuleId = Number(formData.get("moduleId") || 0);
+  const rawMaterialId = Number(formData.get("materialId") || 0);
+
+  let savedFile: Awaited<ReturnType<typeof saveUploadedMaterialFileInDb>>;
   try {
-    fs.mkdirSync(uploadsDir, { recursive: true });
-    fs.writeFileSync(path.join(uploadsDir, storedName), buffer);
-    fs.writeFileSync(
-      path.join(uploadsDir, `${storedName}.meta.json`),
-      JSON.stringify(
-        {
-          originalName: rawName,
-          storedName,
-          mimeType,
-          size: buffer.length,
-          kind,
-          ext,
-          uploadedBy: actor.id,
-          uploadedAt: new Date().toISOString(),
-        },
-        null,
-        2
-      ),
-      "utf8"
-    );
-  } catch {
+    savedFile = await saveUploadedMaterialFileInDb({
+      storedName,
+      originalName: rawName,
+      mimeType,
+      fileExt: ext,
+      fileKind: kind,
+      buffer,
+      uploadedBy: actor.id,
+      purpose: purposeRaw || "module_material",
+      moduleId: Number.isInteger(rawModuleId) && rawModuleId > 0 ? rawModuleId : null,
+      materialId: Number.isInteger(rawMaterialId) && rawMaterialId > 0 ? rawMaterialId : null,
+    });
+  } catch (err) {
+    console.error("[MATERIAL_UPLOAD_DB_ERROR]", err);
     return NextResponse.json(
-      { ok: false, error: "Gagal menyimpan berkas ke direktori penyimpanan server." },
+      { ok: false, error: "Gagal menyimpan berkas modul ke database Supabase." },
       { status: 500 }
     );
   }
@@ -335,11 +343,13 @@ export async function POST(request: Request) {
     {
       ok: true,
       url: `/api/materials/file/${encodeURIComponent(storedName)}`,
+      fileId: savedFile.id,
       storedName,
       originalName: rawName,
       size: buffer.length,
       mimeType,
       kind,
+      storageBackend: savedFile.storageBackend,
     },
     { status: 201 }
   );

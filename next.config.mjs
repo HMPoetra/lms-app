@@ -7,6 +7,7 @@ export default function nextConfig(phase) {
   return {
     // Isolate dev artifacts from production `.next` to prevent webpack chunk collisions (`Cannot find module './611.js'`)
     distDir: isDev ? ".next-dev" : ".next",
+    serverExternalPackages: ["pdf-parse", "pdfjs-dist"],
     reactStrictMode: true,
     poweredByHeader: false,
     productionBrowserSourceMaps: false,
@@ -16,8 +17,8 @@ export default function nextConfig(phase) {
     },
     async headers() {
       const scriptSrc = isDev
-        ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'"
-        : "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'";
+        ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://challenges.cloudflare.com"
+        : "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://challenges.cloudflare.com";
       const connectSrc = "connect-src 'self' ws: wss: https:";
       const csp = [
         "default-src 'self'",

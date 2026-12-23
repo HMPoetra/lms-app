@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { ContentLoading, OpenBookAnimation } from "@/components/loading";
 import {
   Activity,
   ArrowLeft,
@@ -228,12 +229,12 @@ export const LocalAttendanceTablesView: React.FC<LocalAttendanceTablesViewProps>
 
   if (loading && !detail) {
     return (
-      <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-3">
-        <div className="w-9 h-9 rounded-full border-4 border-blue-600 border-t-transparent animate-spin mx-auto" />
-        <p className="text-xs font-medium text-slate-500">
-          Menghitung rekap absensi otomatis & durasi peserta...
-        </p>
-      </div>
+      <ContentLoading
+        size="md"
+        title="Menghitung Rekap Absensi Otomatis..."
+        subtitle="Menghitung durasi hadir dan status peserta secara akurat..."
+        statusText="Memuat data absensi..."
+      />
     );
   }
 
@@ -269,7 +270,7 @@ export const LocalAttendanceTablesView: React.FC<LocalAttendanceTablesViewProps>
   return (
     <div className="space-y-5">
       {/* Header card */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -338,7 +339,11 @@ export const LocalAttendanceTablesView: React.FC<LocalAttendanceTablesViewProps>
               disabled={loading}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+              {loading ? (
+                <OpenBookAnimation size="xs" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" />
+              )}
               <span>Segarkan</span>
             </button>
           </div>
@@ -386,7 +391,7 @@ export const LocalAttendanceTablesView: React.FC<LocalAttendanceTablesViewProps>
       </div>
 
       {/* TABEL 1: Perhitungan Waktu Sesi Kelas */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2">
           <Clock className="w-4 h-4 text-blue-600" />
           <h3 className="text-sm font-bold text-slate-900">
@@ -446,7 +451,7 @@ export const LocalAttendanceTablesView: React.FC<LocalAttendanceTablesViewProps>
       </section>
 
       {/* TABEL 2: Rekap Absensi Kehadiran Peserta */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-2">
             <ClipboardCheck className="w-4 h-4 text-blue-600" />
@@ -615,7 +620,7 @@ export const LocalAttendanceTablesView: React.FC<LocalAttendanceTablesViewProps>
       </section>
 
       {/* TABEL 3: Detail Interval Keluar-Masuk */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <History className="w-4 h-4 text-blue-600" />
@@ -700,7 +705,7 @@ export const LocalAttendanceTablesView: React.FC<LocalAttendanceTablesViewProps>
       </section>
 
       {/* TABEL 4: Log Kronologi Aktivitas Ruang */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Activity className="w-4 h-4 text-blue-600" />

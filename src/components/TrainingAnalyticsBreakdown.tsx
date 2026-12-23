@@ -24,10 +24,13 @@ import {
   MasterJobPosition,
   MasterPlacement,
   ModuleItem,
+  ModuleMaterial,
+  TieredSchoolProgram,
   TrainingSchedule,
   UserAccount,
   UserTrainingEnrollment,
 } from "@/lib/lms-types";
+import { getScheduleSyllabusComponents } from "@/lib/lms-audience";
 import { useLanguage } from "@/context/LanguageContext";
 
 type AnalysisTab = "modules" | "organization" | "schedules" | "followup";
@@ -37,6 +40,8 @@ interface TrainingAnalyticsBreakdownProps {
   filteredEnrollments: UserTrainingEnrollment[];
   filteredSchedules: TrainingSchedule[];
   modules: ModuleItem[];
+  materials?: ModuleMaterial[];
+  tieredPrograms?: TieredSchoolProgram[];
   companies: MasterCompany[];
   placements: MasterPlacement[];
   jobPositions: MasterJobPosition[];
@@ -117,6 +122,8 @@ export default function TrainingAnalyticsBreakdown({
   filteredEnrollments,
   filteredSchedules,
   modules,
+  materials = [],
+  tieredPrograms = [],
   companies,
   placements,
   jobPositions,
@@ -297,9 +304,15 @@ export default function TrainingAnalyticsBreakdown({
           }
         }
         const attRate = recorded > 0 ? Math.round((hadir / recorded) * 100) : 0;
+        const syllabusComponents = getScheduleSyllabusComponents(
+          sched,
+          materials,
+          tieredPrograms
+        );
         return {
           sched,
           moduleTitle: mod ? `${mod.moduleCode} - ${mod.moduleTitle}` : `Modul #${sched.moduleId}`,
+          syllabusComponents,
           trainerName,
           placementName,
           enrolledCount: pids.length,
@@ -313,12 +326,16 @@ export default function TrainingAnalyticsBreakdown({
         return (
           row.sched.batchCode.toLowerCase().includes(q) ||
           row.moduleTitle.toLowerCase().includes(q) ||
+          row.syllabusComponents.some(
+            (c) =>
+              c.title.toLowerCase().includes(q) || c.contentType.toLowerCase().includes(q)
+          ) ||
           row.trainerName.toLowerCase().includes(q) ||
           row.placementName.toLowerCase().includes(q)
         );
       })
       .sort((a, b) => (b.sched.startDate || "").localeCompare(a.sched.startDate || ""));
-  }, [filteredSchedules, moduleMap, userNameMap, placementNameMap, searchTerm]);
+  }, [filteredSchedules, materials, tieredPrograms, moduleMap, userNameMap, placementNameMap, searchTerm]);
 
   const operationalFollowUps = useMemo(() => {
     const needRemedial = filteredEnrollments.filter((e) => {
@@ -474,7 +491,7 @@ export default function TrainingAnalyticsBreakdown({
                 }}
                 className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition ${
                   active
-                    ? "bg-white text-blue-700 shadow-xs"
+                    ? "bg-white text-blue-700 shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -891,6 +908,19 @@ export default function TrainingAnalyticsBreakdown({
                         {row.sched.batchCode}
                       </span>
                       <div className="font-semibold text-slate-900 mt-1">{row.moduleTitle}</div>
+                      {row.syllabusComponents.length > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {row.syllabusComponents.map((c, idx) => (
+                            <span
+                              key={`${row.sched.id}-ana-comp-${idx}`}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-semibold text-indigo-800"
+                            >
+                              <span>{c.title}</span>
+                              <span className="text-indigo-600 font-bold">({c.contentType})</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-slate-700">
                       <div className="font-medium tabular-nums">

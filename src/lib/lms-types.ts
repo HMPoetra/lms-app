@@ -22,11 +22,72 @@ export type QuizCategory =
   | "Teka Teki Silang";
 export type ApprovalStatus =
   | "Draft"
-  | "Pending Verification"
+  | "Pending Approval"
+  | "Under Review"
+  | "Revision Required"
   | "Approved"
-  | "Done"
   | "Rejected"
-  | "Archived";
+  | "Archived"
+  | "Pending Verification"
+  | "Done";
+
+export type ApprovalEntityType =
+  | "module"
+  | "program"
+  | "quiz"
+  | "library"
+  | "material";
+
+export type AssessmentDifficulty = "Mudah" | "Sedang" | "Sulit";
+
+export type LearningActivityType =
+  | "quiz_pg"
+  | "essay_tts"
+  | "assignment_tts"
+  | "crossword"
+  | "sop_ordering"
+  | "matching"
+  | "drag_drop"
+  | "quiz_challenge"
+  | "memory"
+  | "scenario_case"
+  | "problem_solving";
+
+export interface RubricCriterion {
+  id: string;
+  title: string;
+  description?: string;
+  maxPoints: number;
+  weight?: number;
+}
+
+export interface LearningActivityPair {
+  id: string;
+  left: string;
+  right: string;
+  explanation?: string;
+}
+
+export interface LearningActivityBucketItem {
+  id: string;
+  label: string;
+  category: string;
+}
+
+export interface LearningActivityConfig {
+  activityType: LearningActivityType;
+  difficulty: AssessmentDifficulty;
+  scoringRule?: "exact" | "proportional" | "rubric";
+  pairs?: LearningActivityPair[];
+  categories?: string[];
+  bucketItems?: LearningActivityBucketItem[];
+  prompt?: string;
+  instructions?: string;
+  rubricCriteria?: RubricCriterion[];
+  evaluationChecklist?: string[];
+  expectedApproach?: string;
+  allowRetry?: boolean;
+}
 
 export interface MasterCompany {
   id: number;
@@ -64,20 +125,104 @@ export interface MasterTrainingName {
   isActive: boolean;
 }
 
+export type AccountOnboardingStatus =
+  | "Pending Profile Completion"
+  | "Active"
+  | "Suspended";
+
+export type ProfileCompletionStatus = "Incomplete" | "Complete";
+
+export type MaterialPrerequisiteMode =
+  | "sequential"
+  | "none"
+  | "specific_materials"
+  | "quiz_pass"
+  | "task_approved"
+  | "attendance"
+  | "evaluation_pass";
+
+export type LearningAssignmentPriority = "Low" | "Normal" | "High" | "Urgent";
+
+export interface LearningAssignmentRecord {
+  id: string;
+  userId: string;
+  moduleId: number;
+  enrollmentId?: number;
+  sequenceOrder: number;
+  startDate?: string;
+  dueDate?: string;
+  assignedTrainerId?: string;
+  priority: LearningAssignmentPriority;
+  notes?: string;
+  assignmentMode: "initial_onboarding" | "manual_assignment";
+  assignedBy: string;
+  assignedAt: string;
+}
+
+export interface InitialLearningAssignmentModuleInput {
+  moduleId: number;
+  sequenceOrder: number;
+}
+
+export interface InitialLearningAssignmentConfig {
+  enabled: boolean;
+  modules: InitialLearningAssignmentModuleInput[];
+  startDate?: string;
+  dueDate?: string;
+  assignedTrainerId?: string;
+  priority?: LearningAssignmentPriority;
+  notes?: string;
+}
+
+export interface MaterialProgressLogItem {
+  id: number;
+  enrollmentId: number;
+  userId: string;
+  moduleId: number;
+  materialId: number;
+  eventType:
+    | "viewed"
+    | "media_heartbeat"
+    | "completed"
+    | "uncompleted"
+    | "blocked_attempt"
+    | "unlocked";
+  watchedSeconds: number;
+  progressPercent: number;
+  detail?: string;
+  createdAt: string;
+}
+
 export interface UserAccount {
   id: string;
+  username?: string;
   fullName: string;
   email: string;
   phoneNumber: string;
   role: UserRole;
-  gender: GenderType;
-  companyId: number;
-  placementId: number;
-  jobPositionId: number;
-  jobLevelId: number;
+  gender?: GenderType | null;
+  companyId?: number | null;
+  placementId?: number | null;
+  jobPositionId?: number | null;
+  jobLevelId?: number | null;
   division?: string;
   profilePhotoUrl?: string;
   isActive: boolean;
+  accountStatus?: AccountOnboardingStatus;
+  profileStatus?: ProfileCompletionStatus;
+  lastLoginAt?: string;
+  nikMasked?: string;
+  nikVerified?: boolean;
+  emailVerifiedAt?: string;
+  profileCompletedAt?: string;
+  googleConnected?: boolean;
+  googleEmail?: string;
+  googleConnectedAt?: string;
+  hasLocalPassword?: boolean;
+  pdpConsentAt?: string;
+  pdpConsentVersion?: string;
+  dataRetentionUntil?: string;
+  anonymizedAt?: string;
   password?: string;
   createdAt: string;
 }
@@ -117,6 +262,12 @@ export interface ModuleMaterial {
   requiredCheckpointOrder?: number;
   requiredCheckpointTitle?: string;
   passingGrade?: number;
+  prerequisiteMode?: MaterialPrerequisiteMode;
+  prerequisiteMaterialIds?: number[];
+  requireQuizPass?: boolean;
+  requireTaskApproval?: boolean;
+  requireAttendance?: boolean;
+  requireEvaluation?: boolean;
   scheduleDate?: string;
   scheduleStartTime?: string;
   scheduleEndTime?: string;
@@ -125,8 +276,13 @@ export interface ModuleMaterial {
 
 export interface ParticipantInvitationRule {
   mode: "all" | "targeted";
+  matchLogic?: "any" | "all";
   departments: string[];
   jobLevelIds: number[];
+  jobPositionIds?: number[];
+  companyIds?: number[];
+  programIds?: number[];
+  scheduleIds?: number[];
   userIds: string[];
   updatedAt?: string;
   updatedBy?: string;
@@ -149,11 +305,16 @@ export interface ModuleItem {
   passingGrade: number;
   createdBy: string;
   verificationStatus: ApprovalStatus;
+  submittedBy?: string;
+  submittedForReviewAt?: string;
   verifiedBy?: string;
   verifiedAt?: string;
   rejectionReason?: string;
+  approvalNotes?: string;
+  approvedSnapshotHash?: string;
   createdAt: string;
   lockTaskUntilMaterialsCompleted?: boolean;
+  requireSequentialMaterials?: boolean;
   transcriptCategoryLabels?: Partial<Record<QuizCategory, string>>;
   invitedAudience?: ParticipantInvitationRule;
 }
@@ -273,6 +434,24 @@ export interface ModuleQuizPackage {
   shareCode?: string;
   createdBy: string;
   createdAt: string;
+  approvalStatus?: ApprovalStatus;
+  submittedBy?: string;
+  submittedForReviewAt?: string;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  rejectionReason?: string;
+  approvalNotes?: string;
+  difficulty?: AssessmentDifficulty;
+  questionCount?: number;
+  startAt?: string;
+  endAt?: string;
+  activityType?: LearningActivityType;
+  rubricCriteria?: RubricCriterion[];
+  attachmentUrl?: string;
+  submissionFormat?: "file" | "link" | "text" | "file_or_link" | "mixed";
+  dueAt?: string;
+  invitedAudience?: ParticipantInvitationRule;
+  gamesConfig?: LearningActivityConfig;
 }
 
 export type WeightingMode = "manual" | "auto";
@@ -367,11 +546,11 @@ export interface UserTrainingEnrollment {
   // 15 Explicit Attributes for /users-data Matrix:
   fullName: string; // 1. Nama
   phoneNumber: string; // 2. Nomor Hp
-  jobPositionId: number; // 3. Job Position
-  jobLevelId: number; // 4. Job Level
-  placementId: number; // 5. Placement
-  gender: GenderType; // 6. Gender
-  companyId: number; // 7. Company
+  jobPositionId?: number | null; // 3. Job Position
+  jobLevelId?: number | null; // 4. Job Level
+  placementId?: number | null; // 5. Placement
+  gender?: GenderType | null; // 6. Gender
+  companyId?: number | null; // 7. Company
   trainingNameId: number; // 8. Training Name
   method: TrainingMethod; // 9. Metode
   status: EnrollmentStatus; // 10. Status
@@ -540,6 +719,13 @@ export interface TieredSchoolProgram {
   category?: string;
   ownerTrainerId: string;
   status: "Draft" | "Active" | "Archived";
+  approvalStatus?: ApprovalStatus;
+  submittedBy?: string;
+  submittedForReviewAt?: string;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  rejectionReason?: string;
+  approvalNotes?: string;
   allowPeriodicSessionAdd: boolean;
   sessions: TieredProgramSession[];
   createdBy: string;
@@ -547,6 +733,97 @@ export interface TieredSchoolProgram {
   updatedAt: string;
   invitedAudience?: ParticipantInvitationRule;
   linkedModuleId?: number;
+}
+
+export interface ApprovalHistoryEntry {
+  id: number;
+  entityType: ApprovalEntityType;
+  entityId: string;
+  entityTitle: string;
+  fromStatus: ApprovalStatus;
+  toStatus: ApprovalStatus;
+  actorId: string;
+  actorName: string;
+  actorRole: UserRole;
+  reason?: string;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface PersistentNotification {
+  id: string;
+  userId: string;
+  title: string;
+  message: string;
+  category: string;
+  type: "info" | "success" | "warning" | "error";
+  entityType?: string;
+  entityId?: string;
+  actionUrl?: string;
+  isRead: boolean;
+  createdAt: string;
+  readAt?: string;
+}
+
+export interface TrainerCertificationActivitySummary {
+  approvedModules: number;
+  completedSchedules: number;
+  completedMeetings: number;
+  recordedHistories: number;
+  totalHoursDelivered: number;
+}
+
+export interface TrainerCertificationRecord {
+  id: string;
+  certificateNumber: string;
+  verificationCode: string;
+  trainerId: string;
+  trainerName: string;
+  positionTitle: string;
+  isCustomSpeaker?: boolean;
+  programId?: number;
+  moduleId?: number;
+  programTitle: string;
+  programUrl?: string;
+  materialTitle: string;
+  trainingDate: string;
+  durationHours: number;
+  issuerId: string;
+  issuerName: string;
+  issuedAt: string;
+  certificateSubtitle?: string;
+  organizationName?: string;
+  organizerText?: string;
+  roleStatement?: string;
+  signerName?: string;
+  signerTitle?: string;
+  certificateImageMime?: string;
+  certificateImageUrl?: string;
+  certificateImageUpdatedAt?: string;
+  status: "valid" | "revoked";
+  revokedAt?: string;
+  revokedBy?: string;
+  revokedByName?: string;
+  revokedReason?: string;
+  activitySummary?: TrainerCertificationActivitySummary;
+  createdAt: string;
+}
+
+export interface AssessmentDistributionSnapshot {
+  id: string;
+  quizPackageId: string;
+  moduleId: number;
+  title: string;
+  category: QuizCategory;
+  activityType?: LearningActivityType;
+  targetConfig: ParticipantInvitationRule;
+  matchedUserIds: string[];
+  matchedCount: number;
+  status: "published" | "superseded" | "archived";
+  publishedBy: string;
+  publishedByName: string;
+  publishedAt: string;
+  notes?: string;
 }
 
 export interface LMSStoreSnapshot {
@@ -576,5 +853,10 @@ export interface LMSStoreSnapshot {
   auditLogs: AuditLogItem[];
   tieredPrograms?: TieredSchoolProgram[];
   personalNotesByUserMaterial?: Record<string, Record<number, string>>;
+  approvalHistories?: ApprovalHistoryEntry[];
+  assessmentDistributions?: AssessmentDistributionSnapshot[];
+  trainerCertifications?: TrainerCertificationRecord[];
+  learningAssignments?: LearningAssignmentRecord[];
+  materialProgressLogs?: MaterialProgressLogItem[];
 }
 

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React from "react";
 import Link from "next/link";
@@ -9,10 +9,10 @@ import {
   Clock,
   ExternalLink,
   Printer,
-  QrCode,
   ShieldCheck,
   X,
 } from "lucide-react";
+import { QrCodeSvg } from "@/components/QrCodeSvg";
 import {
   CompletionAndCertificateEvaluation,
   formatCertificateSerial,
@@ -93,7 +93,7 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
                 )}
               </div>
               <p className="text-[11px] text-slate-300 font-mono truncate">
-                {serialNumber} â€¢ Terbit:{" "}
+                {serialNumber} • Terbit:{" "}
                 {enrollment.certificateIssuedAt || enrollment.enrolledAt}
               </p>
             </div>
@@ -119,7 +119,7 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
                   Sertifikat Ini Telah Dicabut (Revoked)
                 </strong>
                 <span>
-                  Dicabut pada {enrollment.certificateRevokedAt || "-"} â€¢ Alasan:{" "}
+                  Dicabut pada {enrollment.certificateRevokedAt || "-"} • Alasan:{" "}
                   {enrollment.certificateRevokedReason || "Ditarik oleh Admin TC."}
                 </span>
               </div>
@@ -147,7 +147,7 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
 
               <div className="inline-flex items-center gap-2 px-4 py-1 rounded-full bg-blue-50 text-blue-900 text-[11px] font-bold uppercase tracking-widest border border-blue-200">
                 <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />
-                MEGAVISION TRAINING CENTER â€¢ SERTIFIKAT KOMPETENSI RESMI
+                MEGAVISION TRAINING CENTER • SERTIFIKAT KOMPETENSI RESMI
               </div>
 
               <div className="space-y-0.5">
@@ -193,7 +193,7 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
                 {isRevoked
                   ? "STATUS: DICABUT (REVOKED)"
                   : isEligible
-                    ? "STATUS: LULUS TERVERIFIKASI â€¢ SKKNI 2026"
+                    ? "STATUS: LULUS TERVERIFIKASI • SKKNI 2026"
                     : "STATUS: BELUM TERVERIFIKASI"}
               </div>
 
@@ -213,8 +213,15 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
                 </div>
 
                 <div className="flex flex-col items-center justify-center">
-                  <div className="w-12 h-12 p-1 bg-white border border-slate-200 rounded-lg flex items-center justify-center">
-                    <QrCode className="w-8 h-8 text-slate-800" />
+                  <div className="w-16 h-16 p-1 bg-white border border-slate-200 rounded-lg flex items-center justify-center">
+                    <QrCodeSvg
+                      value={
+                        typeof window !== "undefined"
+                          ? `${window.location.origin}/?serial=${encodeURIComponent(serialNumber)}`
+                          : serialNumber
+                      }
+                      size={56}
+                    />
                   </div>
                   <span className="text-[9px] font-mono text-slate-500 mt-1 uppercase">
                     {serialNumber}

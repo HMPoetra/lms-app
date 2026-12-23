@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { extractOfficeDocumentPreview } from "@/lib/office-preview";
@@ -6,7 +5,7 @@ import {
   canActorAccessUploadedFile,
   resolveAuthenticatedUserFromRequest,
 } from "@/lib/server-lms-service";
-import { resolveUploadFilePathForRead } from "@/lib/server-storage-paths";
+import { readUploadedMaterialFileFromDb } from "@/lib/server-material-files-db";
 
 export const dynamic = "force-dynamic";
 
@@ -55,14 +54,6 @@ export async function GET(request: Request) {
     );
   }
 
-  const filePath = resolveUploadFilePathForRead(baseName);
-  if (!filePath) {
-    return NextResponse.json(
-      { ok: false, error: "File dokumen tidak ditemukan di server." },
-      { status: 404 }
-    );
-  }
-
   const ext = path.extname(baseName).toLowerCase();
   if (![".doc", ".docx", ".pptx"].includes(ext)) {
     return NextResponse.json(
@@ -71,32 +62,25 @@ export async function GET(request: Request) {
     );
   }
 
-  let originalName = baseName;
-  const metaPath = `${filePath}.meta.json`;
-  let uploadedBy: string | number | undefined;
-  if (fs.existsSync(metaPath)) {
-    try {
-      const meta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as {
-        originalName?: string;
-        uploadedBy?: string | number;
-      };
-      if (meta.originalName) originalName = meta.originalName;
-      uploadedBy = meta.uploadedBy;
-    } catch {
-      // Fallback safely
-    }
+  const stored = await readUploadedMaterialFileFromDb(baseName);
+  if (!stored) {
+    return NextResponse.json(
+      { ok: false, error: "File dokumen tidak ditemukan di database." },
+      { status: 404 }
+    );
   }
 
+  const originalName = stored.originalName || baseName;
+
   try {
-    if (!(await canActorAccessUploadedFile(actor, baseName, uploadedBy))) {
+    if (!(await canActorAccessUploadedFile(actor, baseName, stored.uploadedBy))) {
       return NextResponse.json(
         { ok: false, error: "Anda tidak memiliki izin mempratinjau dokumen ini." },
         { status: 403, headers: { "Cache-Control": "no-store" } }
       );
     }
 
-    const buf = fs.readFileSync(filePath);
-    const preview = extractOfficeDocumentPreview(buf, ext);
+    const preview = extractOfficeDocumentPreview(stored.buffer, ext);
 
     return NextResponse.json(
       {

@@ -2,6 +2,7 @@
 
 import React from "react";
 import { ChevronLeft, ChevronRight, Database, RotateCcw } from "lucide-react";
+import { DataLoading } from "@/components/loading";
 
 export function RepositoryStatusBadge({ status }: { status?: string | null }) {
   const safeStatus = String(status || "-");
@@ -101,11 +102,11 @@ export function RepositoryDataTable<T>({
 }: RepositoryDataTableProps<T>) {
   if (isLoading) {
     return (
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-3">
-        {[1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="h-11 rounded-xl bg-slate-100 animate-pulse" />
-        ))}
-      </div>
+      <DataLoading
+        label="Memuat data tabel..."
+        variant="table"
+        rows={5}
+      />
     );
   }
 
@@ -146,7 +147,7 @@ export function RepositoryDataTable<T>({
     selectableVisibleKeys.every((k) => selectedSet.has(String(k)));
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead className="bg-slate-50/90 border-b border-slate-200 text-slate-600 font-semibold">

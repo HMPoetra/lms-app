@@ -22,7 +22,7 @@ import {
   writeSnapshotIntoDb,
 } from "./server-db";
 import { getSigningSecret } from "./server-security";
-import { supabaseSelectSingle, supabaseUpsert } from "./supabase-admin";
+import { supabaseSelectAll, supabaseSelectSingle, supabaseUpsert } from "./supabase-admin";
 import { handleOperationsAction } from "./server-actions-operations";
 import type {
   LiveQuizCheatEvent,
@@ -1425,5 +1425,47 @@ export async function purgeDeletedSubmissionsFromLiveQuizMeta(
         await writeSystemMetaJson(attKey, attStore);
       }
     }
+  }
+}
+
+export async function isActorInActiveLiveQuizSession(
+  actorName: string,
+  userEnrollmentIds: Set<number>
+): Promise<boolean> {
+  try {
+    const rows = await supabaseSelectAll<{ meta_key: string; meta_value: string }>("system_meta", {
+      select: "meta_key,meta_value",
+      filters: [["meta_key", "like.qlive_%"]],
+    });
+    const normName = String(actorName || "").trim().toLowerCase().replace(/\s+/g, " ");
+    const nowMs = Date.now();
+    for (const row of rows) {
+      if (!row.meta_value) continue;
+      let session: LiveQuizSessionState | null = null;
+      try {
+        session = JSON.parse(row.meta_value) as LiveQuizSessionState;
+      } catch {
+        continue;
+      }
+      if (!session || session.status !== "active" || session.manualEnded) continue;
+      for (const p of session.participants || []) {
+        if (p.status !== "in_progress" && p.status !== "waiting") continue;
+        const hbMs = Date.parse(p.lastHeartbeatAt || p.joinedAt || "");
+        if (Number.isFinite(hbMs) && nowMs - hbMs > 45 * 60_000) continue;
+        const enrMatch = p.participantKey.match(/^enr_(\d+)$/);
+        if (enrMatch && userEnrollmentIds.has(Number(enrMatch[1]))) {
+          return true;
+        }
+        if (
+          normName.length >= 2 &&
+          String(p.participantName || "").trim().toLowerCase().replace(/\s+/g, " ") === normName
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  } catch {
+    return false;
   }
 }

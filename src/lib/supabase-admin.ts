@@ -1,3 +1,13 @@
+import {
+  EXPOSED_SCHEMAS_CSV,
+  LMS_DOMAIN_SCHEMAS,
+  getRpcSchema,
+  getSupabaseSchemaMode,
+  getTableSchema,
+  normalizeUnqualifiedDbName,
+  type LmsDbSchemaName,
+} from "./db-schemas";
+
 export interface SupabaseConfig {
   url: string;
   secretKey: string;
@@ -10,6 +20,14 @@ export interface SupabaseErrorDetails {
   details?: string | null;
   hint?: string | null;
   table?: string;
+  schema?: string;
+}
+
+export interface SupabaseHealthResult {
+  ok: boolean;
+  error?: string;
+  schemaMode?: "multi_schema" | "public_fallback";
+  resolvedSchema?: LmsDbSchemaName;
 }
 
 export class SupabaseRequestError extends Error {
@@ -18,6 +36,7 @@ export class SupabaseRequestError extends Error {
   details?: string | null;
   hint?: string | null;
   table?: string;
+  schema?: string;
 
   constructor(message: string, info: SupabaseErrorDetails) {
     super(message);
@@ -27,7 +46,38 @@ export class SupabaseRequestError extends Error {
     this.details = info.details;
     this.hint = info.hint;
     this.table = info.table;
+    this.schema = info.schema;
   }
+}
+
+const SCHEMA_FALLBACK_TTL_MS = 30_000;
+const gSchemaCache = globalThis as typeof globalThis & {
+  __mvSchemaFallbackUntil?: Map<string, number>;
+  __mvObjectFallbackUntil?: Map<string, number>;
+  __mvLoggedSchemaFallback?: Set<string>;
+};
+
+function getSchemaFallbackMap(): Map<string, number> {
+  if (!gSchemaCache.__mvSchemaFallbackUntil) {
+    gSchemaCache.__mvSchemaFallbackUntil = new Map();
+  }
+  return gSchemaCache.__mvSchemaFallbackUntil;
+}
+
+function getObjectFallbackMap(): Map<string, number> {
+  if (!gSchemaCache.__mvObjectFallbackUntil) {
+    gSchemaCache.__mvObjectFallbackUntil = new Map();
+  }
+  return gSchemaCache.__mvObjectFallbackUntil;
+}
+
+function warnSchemaFallbackOnce(key: string, message: string): void {
+  if (!gSchemaCache.__mvLoggedSchemaFallback) {
+    gSchemaCache.__mvLoggedSchemaFallback = new Set();
+  }
+  if (gSchemaCache.__mvLoggedSchemaFallback.has(key)) return;
+  gSchemaCache.__mvLoggedSchemaFallback.add(key);
+  console.warn(message);
 }
 
 export function getSupabaseConfig(): SupabaseConfig {
@@ -83,6 +133,20 @@ function buildAuthHeaders(
   };
 }
 
+function buildSchemaProfileHeaders(
+  schema: LmsDbSchemaName,
+  method: "GET" | "HEAD" | "POST" | "PATCH" | "DELETE",
+  includeAcceptOnMutation = false
+): Record<string, string> {
+  if (!schema || schema === "public") return {};
+  if (method === "GET" || method === "HEAD") {
+    return { "Accept-Profile": schema };
+  }
+  return includeAcceptOnMutation
+    ? { "Content-Profile": schema, "Accept-Profile": schema }
+    : { "Content-Profile": schema };
+}
+
 function normalizeBatchKeys<T extends Record<string, unknown>>(rows: readonly T[]): T[] {
   if (rows.length <= 1) return [...rows];
   const allKeys = new Set<string>();
@@ -103,7 +167,8 @@ function normalizeBatchKeys<T extends Record<string, unknown>>(rows: readonly T[
 
 async function parseSupabaseError(
   res: Response,
-  table: string
+  table: string,
+  schema: LmsDbSchemaName
 ): Promise<SupabaseRequestError> {
   let raw = "";
   try {
@@ -126,9 +191,11 @@ async function parseSupabaseError(
     }
   }
 
-  let message = parsed.message || `Supabase HTTP ${res.status} pada tabel ${table}`;
+  let message = parsed.message || `Supabase HTTP ${res.status} pada ${schema}.${table}`;
   if (res.status === 403 && parsed.code === "42501") {
-    message = `Permission denied pada tabel Supabase "${table}" untuk role service_role. Jalankan GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role di Supabase SQL Editor.`;
+    message = `Permission denied pada tabel Supabase "${schema}.${table}" untuk role service_role. Jalankan GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA ${schema} TO service_role di Supabase SQL Editor.`;
+  } else if (parsed.code === "PGRST106") {
+    message = `Schema PostgreSQL "${schema}" belum diekspos di Supabase PostgREST (PGRST106). Tambahkan "${EXPOSED_SCHEMAS_CSV}" di Supabase Dashboard -> Project Settings -> API -> Exposed schemas.`;
   } else if (parsed.hint) {
     message = `${message} (${parsed.hint})`;
   }
@@ -139,7 +206,106 @@ async function parseSupabaseError(
     details: parsed.details,
     hint: parsed.hint,
     table,
+    schema,
   });
+}
+
+function isRetryableToPublicSchemaError(err: SupabaseRequestError): boolean {
+  const code = String(err.code || "");
+  const msg = String(err.message || "").toLowerCase();
+  return (
+    code === "PGRST106" ||
+    code === "PGRST205" ||
+    code === "PGRST202" ||
+    code === "42P01" ||
+    msg.includes("must be one of the following") ||
+    msg.includes("could not find the table") ||
+    msg.includes("could not find the function") ||
+    msg.includes("does not exist")
+  );
+}
+
+async function executePostgrestRequest(params: {
+  path: string;
+  objectName: string;
+  domainSchema: LmsDbSchemaName;
+  method: "GET" | "HEAD" | "POST" | "PATCH" | "DELETE";
+  headers?: Record<string, string>;
+  body?: string;
+  timeoutMs?: number;
+  includeAcceptOnMutation?: boolean;
+}): Promise<{ res: Response; usedSchema: LmsDbSchemaName }> {
+  const { url, secretKey } = getSupabaseConfig();
+  const mode = getSupabaseSchemaMode();
+  const now = Date.now();
+  const schemaFallbackUntil = getSchemaFallbackMap().get(params.domainSchema) || 0;
+  const objectFallbackUntil = getObjectFallbackMap().get(params.objectName) || 0;
+
+  let initialSchema: LmsDbSchemaName = params.domainSchema;
+  if (mode === "public") {
+    initialSchema = "public";
+  } else if (
+    mode === "auto" &&
+    params.domainSchema !== "public" &&
+    (schemaFallbackUntil > now || objectFallbackUntil > now)
+  ) {
+    initialSchema = "public";
+  }
+
+  const doFetch = async (schema: LmsDbSchemaName) =>
+    fetch(`${url}${params.path}`, {
+      method: params.method,
+      headers: buildAuthHeaders(secretKey, {
+        ...buildSchemaProfileHeaders(
+          schema,
+          params.method,
+          params.includeAcceptOnMutation
+        ),
+        ...params.headers,
+      }),
+      body: params.body,
+      cache: "no-store",
+      signal: params.timeoutMs ? createFetchTimeoutSignal(params.timeoutMs) : undefined,
+    });
+
+  const firstRes = await doFetch(initialSchema);
+  if (firstRes.ok) {
+    return { res: firstRes, usedSchema: initialSchema };
+  }
+
+  const firstErr = await parseSupabaseError(firstRes, params.objectName, initialSchema);
+
+  if (
+    mode === "auto" &&
+    initialSchema !== "public" &&
+    isRetryableToPublicSchemaError(firstErr)
+  ) {
+    const publicRes = await doFetch("public");
+    if (publicRes.ok) {
+      const expireAt = Date.now() + SCHEMA_FALLBACK_TTL_MS;
+      if (firstErr.code === "PGRST106") {
+        getSchemaFallbackMap().set(params.domainSchema, expireAt);
+        warnSchemaFallbackOnce(
+          `schema:${params.domainSchema}`,
+          `[SUPABASE_SCHEMA_FALLBACK] Schema "${params.domainSchema}" belum diekspos di API Supabase (PGRST106). Fallback sementara ke "public" untuk "${params.objectName}".`
+        );
+      } else {
+        getObjectFallbackMap().set(params.objectName, expireAt);
+        warnSchemaFallbackOnce(
+          `obj:${params.objectName}`,
+          `[SUPABASE_SCHEMA_FALLBACK] Objek "${params.domainSchema}.${params.objectName}" belum ditemukan; fallback sementara ke "public.${params.objectName}". Jalankan 07_multi_schema_separation_migration.sql di Supabase.`
+        );
+      }
+      return { res: publicRes, usedSchema: "public" };
+    }
+
+    if (firstErr.code === "PGRST106") {
+      throw firstErr;
+    }
+    throw await parseSupabaseError(publicRes, params.objectName, "public");
+  }
+
+  throw firstErr;
 }
 
 function buildFilterQuery(
@@ -189,7 +355,8 @@ export async function supabaseSelectAll<T = Record<string, unknown>>(
     pageSize?: number;
   }
 ): Promise<T[]> {
-  const { url, secretKey } = getSupabaseConfig();
+  const { objectName } = normalizeUnqualifiedDbName(table);
+  const domainSchema = getTableSchema(table);
   const pageSize = options?.pageSize ?? 1000;
   const query = buildFilterQuery(options?.filters, {
     select: options?.select || "*",
@@ -200,18 +367,16 @@ export async function supabaseSelectAll<T = Record<string, unknown>>(
   let offset = 0;
 
   while (true) {
-    const res = await fetch(`${url}/rest/v1/${table}${query}`, {
+    const { res } = await executePostgrestRequest({
+      path: `/rest/v1/${objectName}${query}`,
+      objectName,
+      domainSchema,
       method: "GET",
-      headers: buildAuthHeaders(secretKey, {
+      headers: {
         Range: `${offset}-${offset + pageSize - 1}`,
-      }),
-      cache: "no-store",
-      signal: createFetchTimeoutSignal(15_000),
+      },
+      timeoutMs: 15_000,
     });
-
-    if (!res.ok) {
-      throw await parseSupabaseError(res, table);
-    }
 
     const batch = (await res.json()) as T[];
     allRows.push(...batch);
@@ -233,23 +398,22 @@ export async function supabaseSelectLimited<T = Record<string, unknown>>(
     limit: number;
   }
 ): Promise<T[]> {
-  const { url, secretKey } = getSupabaseConfig();
+  const { objectName } = normalizeUnqualifiedDbName(table);
+  const domainSchema = getTableSchema(table);
   const query = buildFilterQuery(options.filters, {
     select: options.select || "*",
     order: options.order,
     limit: options.limit,
   });
 
-  const res = await fetch(`${url}/rest/v1/${table}${query}`, {
+  const { res } = await executePostgrestRequest({
+    path: `/rest/v1/${objectName}${query}`,
+    objectName,
+    domainSchema,
     method: "GET",
-    headers: buildAuthHeaders(secretKey),
-    cache: "no-store",
-    signal: createFetchTimeoutSignal(12_000),
+    timeoutMs: 12_000,
   });
 
-  if (!res.ok) {
-    throw await parseSupabaseError(res, table);
-  }
   return (await res.json()) as T[];
 }
 
@@ -274,20 +438,21 @@ export async function supabaseCount(
   table: string,
   filters?: ReadonlyArray<[string, string]>
 ): Promise<number> {
-  const { url, secretKey } = getSupabaseConfig();
+  const { objectName } = normalizeUnqualifiedDbName(table);
+  const domainSchema = getTableSchema(table);
   const query = buildFilterQuery(filters, { select: "id", limit: 1 });
-  const res = await fetch(`${url}/rest/v1/${table}${query}`, {
+
+  const { res } = await executePostgrestRequest({
+    path: `/rest/v1/${objectName}${query}`,
+    objectName,
+    domainSchema,
     method: "GET",
-    headers: buildAuthHeaders(secretKey, {
+    headers: {
       Prefer: "count=exact",
       Range: "0-0",
-    }),
-    cache: "no-store",
+    },
+    timeoutMs: 12_000,
   });
-
-  if (!res.ok) {
-    throw await parseSupabaseError(res, table);
-  }
 
   const contentRange = res.headers.get("content-range") || "";
   const slashIdx = contentRange.lastIndexOf("/");
@@ -305,26 +470,26 @@ export async function supabaseInsert<T = Record<string, unknown>>(
   options?: { returnRepresentation?: boolean }
 ): Promise<T[]> {
   if (rows.length === 0) return [];
-  const { url, secretKey } = getSupabaseConfig();
+  const { objectName } = normalizeUnqualifiedDbName(table);
+  const domainSchema = getTableSchema(table);
   const returnRep = options?.returnRepresentation !== false;
   const results: T[] = [];
   const chunkSize = 200;
 
   for (let i = 0; i < rows.length; i += chunkSize) {
     const slice = normalizeBatchKeys(rows.slice(i, i + chunkSize));
-    const res = await fetch(`${url}/rest/v1/${table}`, {
+    const { res } = await executePostgrestRequest({
+      path: `/rest/v1/${objectName}`,
+      objectName,
+      domainSchema,
       method: "POST",
-      headers: buildAuthHeaders(secretKey, {
+      headers: {
         "Content-Type": "application/json",
         Prefer: returnRep ? "return=representation" : "return=minimal",
-      }),
+      },
       body: JSON.stringify(slice),
-      cache: "no-store",
+      includeAcceptOnMutation: returnRep,
     });
-
-    if (!res.ok) {
-      throw await parseSupabaseError(res, table);
-    }
 
     if (returnRep) {
       const data = (await res.json()) as T[];
@@ -341,25 +506,24 @@ export async function supabaseUpsert(
   onConflict: string
 ): Promise<void> {
   if (rows.length === 0) return;
-  const { url, secretKey } = getSupabaseConfig();
+  const { objectName } = normalizeUnqualifiedDbName(table);
+  const domainSchema = getTableSchema(table);
   const query = buildFilterQuery(undefined, { onConflict });
   const chunkSize = 200;
 
   for (let i = 0; i < rows.length; i += chunkSize) {
     const slice = normalizeBatchKeys(rows.slice(i, i + chunkSize));
-    const res = await fetch(`${url}/rest/v1/${table}${query}`, {
+    await executePostgrestRequest({
+      path: `/rest/v1/${objectName}${query}`,
+      objectName,
+      domainSchema,
       method: "POST",
-      headers: buildAuthHeaders(secretKey, {
+      headers: {
         "Content-Type": "application/json",
         Prefer: "resolution=merge-duplicates,return=minimal",
-      }),
+      },
       body: JSON.stringify(slice),
-      cache: "no-store",
     });
-
-    if (!res.ok) {
-      throw await parseSupabaseError(res, table);
-    }
   }
 }
 
@@ -369,23 +533,23 @@ export async function supabaseUpdate<T = Record<string, unknown>>(
   patch: Record<string, unknown>,
   options?: { returnRepresentation?: boolean }
 ): Promise<T[]> {
-  const { url, secretKey } = getSupabaseConfig();
+  const { objectName } = normalizeUnqualifiedDbName(table);
+  const domainSchema = getTableSchema(table);
   const returnRep = Boolean(options?.returnRepresentation);
   const query = buildFilterQuery(filters);
 
-  const res = await fetch(`${url}/rest/v1/${table}${query}`, {
+  const { res } = await executePostgrestRequest({
+    path: `/rest/v1/${objectName}${query}`,
+    objectName,
+    domainSchema,
     method: "PATCH",
-    headers: buildAuthHeaders(secretKey, {
+    headers: {
       "Content-Type": "application/json",
       Prefer: returnRep ? "return=representation" : "return=minimal",
-    }),
+    },
     body: JSON.stringify(patch),
-    cache: "no-store",
+    includeAcceptOnMutation: returnRep,
   });
-
-  if (!res.ok) {
-    throw await parseSupabaseError(res, table);
-  }
 
   if (!returnRep) return [];
   return (await res.json()) as T[];
@@ -395,20 +559,19 @@ export async function supabaseDelete(
   table: string,
   filters: ReadonlyArray<[string, string]>
 ): Promise<void> {
-  const { url, secretKey } = getSupabaseConfig();
+  const { objectName } = normalizeUnqualifiedDbName(table);
+  const domainSchema = getTableSchema(table);
   const query = buildFilterQuery(filters);
 
-  const res = await fetch(`${url}/rest/v1/${table}${query}`, {
+  await executePostgrestRequest({
+    path: `/rest/v1/${objectName}${query}`,
+    objectName,
+    domainSchema,
     method: "DELETE",
-    headers: buildAuthHeaders(secretKey, {
+    headers: {
       Prefer: "return=minimal",
-    }),
-    cache: "no-store",
+    },
   });
-
-  if (!res.ok) {
-    throw await parseSupabaseError(res, table);
-  }
 }
 
 export async function supabaseDeleteByIds(
@@ -424,23 +587,89 @@ export async function supabaseDeleteByIds(
   }
 }
 
-export async function pingSupabaseHealth(): Promise<{ ok: boolean; error?: string }> {
+export async function supabaseRpc<T = unknown>(
+  fnName: string,
+  params: Record<string, unknown>
+): Promise<T> {
+  const { objectName } = normalizeUnqualifiedDbName(fnName);
+  const domainSchema = getRpcSchema(fnName);
+
+  const { res } = await executePostgrestRequest({
+    path: `/rest/v1/rpc/${encodeURIComponent(objectName)}`,
+    objectName,
+    domainSchema,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(params),
+    includeAcceptOnMutation: true,
+  });
+
+  return (await res.json()) as T;
+}
+
+export async function pingSupabaseHealth(): Promise<SupabaseHealthResult> {
   try {
-    const { url, secretKey } = getSupabaseConfig();
-    const res = await fetch(`${url}/rest/v1/system_meta?select=meta_key&limit=1`, {
+    const { usedSchema } = await executePostgrestRequest({
+      path: "/rest/v1/system_meta?select=meta_key&limit=1",
+      objectName: "system_meta",
+      domainSchema: getTableSchema("system_meta"),
       method: "GET",
-      headers: buildAuthHeaders(secretKey),
-      cache: "no-store",
+      timeoutMs: 8_000,
     });
-    if (!res.ok) {
-      const err = await parseSupabaseError(res, "system_meta");
-      return { ok: false, error: err.message };
-    }
-    return { ok: true };
+    return {
+      ok: true,
+      schemaMode: usedSchema === "public" ? "public_fallback" : "multi_schema",
+      resolvedSchema: usedSchema,
+    };
   } catch (err) {
     return {
       ok: false,
       error: err instanceof Error ? err.message : "Gagal terhubung ke Supabase.",
     };
   }
+}
+
+export async function probeDomainSchemas(): Promise<
+  Array<{
+    schema: string;
+    anchorTable: string;
+    resolvedSchema?: LmsDbSchemaName;
+    ok: boolean;
+    error?: string;
+  }>
+> {
+  const probes = await Promise.all(
+    LMS_DOMAIN_SCHEMAS.map(async (def) => {
+      const anchorTable = def.tables[0];
+      try {
+        const { usedSchema } = await executePostgrestRequest({
+          path: `/rest/v1/${anchorTable}?limit=1`,
+          objectName: anchorTable,
+          domainSchema: def.schema,
+          method: "GET",
+          timeoutMs: 6_000,
+        });
+        return {
+          schema: def.schema,
+          anchorTable,
+          resolvedSchema: usedSchema,
+          ok: usedSchema === def.schema,
+          error:
+            usedSchema !== def.schema
+              ? `Masih terbaca dari "${usedSchema}" (jalankan 07_multi_schema_separation_migration.sql & Expose schema "${def.schema}").`
+              : undefined,
+        };
+      } catch (err) {
+        return {
+          schema: def.schema,
+          anchorTable,
+          ok: false,
+          error: err instanceof Error ? err.message : "Probe schema gagal.",
+        };
+      }
+    })
+  );
+  return probes;
 }

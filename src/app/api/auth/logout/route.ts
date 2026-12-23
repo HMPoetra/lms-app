@@ -3,12 +3,17 @@ import {
   revokeSessionTokenFromRequest,
   SESSION_COOKIE_NAME,
 } from "@/lib/server-lms-service";
-import { isHttpsRequest, isSameOriginRequest } from "@/lib/server-security";
+import {
+  CSRF_COOKIE_NAME,
+  isHttpsRequest,
+  isSameOriginRequest,
+  verifyCsrfDoubleSubmit,
+} from "@/lib/server-security";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  if (!isSameOriginRequest(request)) {
+  if (!isSameOriginRequest(request) || !verifyCsrfDoubleSubmit(request)) {
     return NextResponse.json(
       { ok: false, error: "Origin permintaan logout tidak diizinkan." },
       { status: 403 }
@@ -27,6 +32,13 @@ export async function POST(request: Request) {
   );
   response.cookies.set(SESSION_COOKIE_NAME, "", {
     httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+    secure: isHttps,
+  });
+  response.cookies.set(CSRF_COOKIE_NAME, "", {
+    httpOnly: false,
     sameSite: "lax",
     path: "/",
     maxAge: 0,

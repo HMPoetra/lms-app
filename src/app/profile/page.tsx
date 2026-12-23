@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -8,20 +8,25 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
+  Clock,
   Eye,
   EyeOff,
   KeyRound,
   Languages,
   Layers,
+  Lock,
   LogOut,
   Mail,
   MapPin,
   Phone,
   RotateCcw,
   Save,
+  ShieldCheck,
+  Unlink,
   User,
   UserCheck,
 } from "lucide-react";
+import { withCsrfHeaders } from "@/lib/client-csrf";
 import {
   GenderType,
   ROLE_METADATA,
@@ -31,6 +36,8 @@ import { useFeedback } from "@/context/FeedbackContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { validateProfileUpdateInput } from "@/lib/lms-validation";
 import { getAvatarGradient, getInitials } from "@/lib/meeting-types";
+import { ActionLoading } from "@/components/loading";
+import { uploadWithRealProgress } from "@/lib/loading-manager";
 
 type ProfileTab = "personal" | "security" | "language";
 
@@ -38,6 +45,9 @@ export default function PersonalProfileSettingsPage() {
   const router = useRouter();
   const {
     currentUser,
+    can,
+    sessionRemainingSeconds,
+    refreshStateFromServer,
     companies,
     placements,
     jobPositions,
@@ -51,6 +61,31 @@ export default function PersonalProfileSettingsPage() {
     getLevelName,
     getUserDivision,
   } = useLMS();
+  const [revealedFullNik, setRevealedFullNik] = useState<string | null>(null);
+  const [nikLoading, setNikLoading] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleBanner, setGoogleBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [photoProgress, setPhotoProgress] = useState<number>(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("google_connected") === "1") {
+      const ge = sp.get("google_email");
+      setActiveTab("security");
+      setGoogleBanner({
+        type: "success",
+        text: `Akun Google (${ge || "terverifikasi"}) berhasil dihubungkan ke akun LMS Anda.`,
+      });
+      void refreshStateFromServer({ silent: true });
+    } else if (sp.get("google_error")) {
+      setActiveTab("security");
+      setGoogleBanner({
+        type: "error",
+        text: sp.get("google_error") || "Gagal menghubungkan akun Google.",
+      });
+    }
+  }, [refreshStateFromServer]);
   const { notify, confirm } = useFeedback();
   const { language, setLanguage, t, tr } = useLanguage();
 
@@ -91,8 +126,8 @@ export default function PersonalProfileSettingsPage() {
     setJobPositionId(currentUser.jobPositionId || jobPositions[0]?.id || 1);
     setJobLevelId(currentUser.jobLevelId || jobLevels[0]?.id || 1);
     setDivision(currentUser.division || "");
-    const localPhoto = typeof window !== "undefined" ? window.localStorage.getItem(`lms.profile.photo.${currentUser.id}`) || "" : "";
-    setProfilePhotoUrl(currentUser.profilePhotoUrl || localPhoto || "");
+    setProfilePhotoUrl(currentUser.profilePhotoUrl || "");
+    setPhotoBroken(false);
   }, [currentUser, companies, placements, jobPositions, jobLevels]);
 
   const roleMeta =
@@ -195,12 +230,6 @@ export default function PersonalProfileSettingsPage() {
       setProfileError(res.error || tr("Gagal memperbarui profil.", "Failed to update profile."));
       return;
     }
-        try {
-      if (currentUser) {
-        const photoKey = `lms.profile.photo.${currentUser.id}`; if (profilePhotoUrl) window.localStorage.setItem(photoKey, profilePhotoUrl);
-        else window.localStorage.removeItem(photoKey);
-      }
-    } catch {}
 
     setProfileSaved(true);
     notify({
@@ -228,7 +257,7 @@ export default function PersonalProfileSettingsPage() {
     const res = updateOwnProfile({
       fullName: currentUser.fullName,
       phoneNumber: currentUser.phoneNumber,
-      gender: currentUser.gender,
+      gender: currentUser.gender || undefined,
       password: newPassword.trim(),
     });
     if (!res.ok) {
@@ -242,7 +271,10 @@ export default function PersonalProfileSettingsPage() {
     notify({
       type: "success",
       title: t("profile.securityTitle"),
-      message: t("profile.passwordUpdated"),
+      message: tr(
+        "Kata sandi diperbarui. Sesi aktif diinvalidasi — mengarahkan ke halaman login...",
+        "Password updated. Active sessions invalidated — redirecting to sign in..."
+      ),
       category: "Keamanan",
     });
   };
@@ -276,7 +308,7 @@ export default function PersonalProfileSettingsPage() {
     if (!currentUser) return;
     setProfileError(null);
     if (!file.type.startsWith("image/")) {
-      setProfileError(tr("File foto harus berupa gambar.", "Photo file must be an image."));
+      setProfileError(tr("File foto harus berupa gambar (JPG/PNG/WEBP/GIF).", "Photo file must be an image (JPG/PNG/WEBP/GIF)."));
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -284,38 +316,36 @@ export default function PersonalProfileSettingsPage() {
       return;
     }
     setPhotoUploading(true);
+    setPhotoProgress(0);
     try {
       const fd = new FormData();
       fd.append("file", file);
-      fd.append("purpose", "profile_photo");
-      const res = await fetch("/api/materials/upload", { method: "POST", body: fd, credentials: "include" });
-      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string };
-      if (!res.ok || !json.ok || !json.url) {
+      const { ok, data: json } = await uploadWithRealProgress<{ ok?: boolean; url?: string; error?: string }>({
+        url: "/api/profile/avatar",
+        formData: fd,
+        headers: withCsrfHeaders(),
+        title: tr("Mengunggah Foto Profil", "Uploading Profile Photo"),
+        scope: "profile:avatar",
+        blocking: false,
+        onProgress: (pct) => setPhotoProgress(pct),
+      });
+      if (!ok || !json.ok || !json.url) {
         throw new Error(json.error || tr("Gagal mengunggah foto profil.", "Failed to upload profile photo."));
       }
       const url = json.url;
+      setPhotoBroken(false);
       setProfilePhotoUrl(url);
-      try { window.localStorage.setItem(`lms.profile.photo.${currentUser.id}`, url); } catch {}
-      const save = updateOwnProfile({ profilePhotoUrl: url });
-      if (!save.ok) {
-        // Keep local preview even if server profile field is not available yet.
-        notify({
-          type: "warning",
-          title: tr("Foto Disimpan Lokal", "Photo Saved Locally"),
-          message: tr(
-            "Foto berhasil diunggah, tapi belum tersimpan ke profil server (kemungkinan kolom foto profil belum ada di database). Foto tetap tampil di perangkat ini.",
-            "Photo uploaded, but could not be saved to server profile (profile photo column may be missing). It will still show on this device."
-          ),
-          category: "Profil",
-        });
-      } else {
-        notify({
-          type: "success",
-          title: tr("Foto Profil Diperbarui", "Profile Photo Updated"),
-          message: tr("Foto profil berhasil disimpan.", "Profile photo saved successfully."),
-          category: "Profil",
-        });
-      }
+      try { window.localStorage.removeItem(`lms.profile.photo.${currentUser.id}`); } catch {}
+      void refreshStateFromServer({ silent: true });
+      notify({
+        type: "success",
+        title: tr("Foto Profil Disimpan Permanen", "Profile Photo Saved"),
+        message: tr(
+          "Foto profil berhasil diunggah dan tersimpan permanen di database.",
+          "Profile photo uploaded and saved permanently to the database."
+        ),
+        category: "Profil",
+      });
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : tr("Gagal mengunggah foto profil.", "Failed to upload profile photo."));
       notify({
@@ -329,19 +359,38 @@ export default function PersonalProfileSettingsPage() {
     }
   };
 
-  const handleRemoveProfilePhoto = () => {
+  const handleRemoveProfilePhoto = async () => {
     if (!currentUser) return;
-    setProfilePhotoUrl("");
-    try { window.localStorage.removeItem(`lms.profile.photo.${currentUser.id}`); } catch {}
-    const res = updateOwnProfile({ profilePhotoUrl: "" });
-    notify({
-      type: res.ok ? "success" : "warning",
-      title: tr("Foto Profil", "Profile Photo"),
-      message: res.ok
-        ? tr("Foto profil dihapus.", "Profile photo removed.")
-        : tr("Foto dihapus dari tampilan lokal. Simpan profil untuk sinkronisasi server bila tersedia.", "Photo removed locally. Save profile to sync server if available."),
-      category: "Profil",
-    });
+    setPhotoUploading(true);
+    try {
+      const res = await fetch("/api/profile/avatar", {
+        method: "DELETE",
+        headers: withCsrfHeaders(),
+        credentials: "same-origin",
+      });
+      if (!res.ok) {
+        throw new Error(tr("Gagal menghapus foto profil dari database.", "Failed to remove profile photo."));
+      }
+      setProfilePhotoUrl("");
+      setPhotoBroken(false);
+      try { window.localStorage.removeItem(`lms.profile.photo.${currentUser.id}`); } catch {}
+      void refreshStateFromServer({ silent: true });
+      notify({
+        type: "success",
+        title: tr("Foto Profil", "Profile Photo"),
+        message: tr("Foto profil dihapus permanen.", "Profile photo removed permanently."),
+        category: "Profil",
+      });
+    } catch (err) {
+      notify({
+        type: "error",
+        title: tr("Gagal Hapus Foto", "Remove Failed"),
+        message: err instanceof Error ? err.message : tr("Gagal menghapus foto.", "Failed to remove photo."),
+        category: "Profil",
+      });
+    } finally {
+      setPhotoUploading(false);
+    }
   };
 
   return (
@@ -395,11 +444,25 @@ export default function PersonalProfileSettingsPage() {
               <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight truncate">
                 {currentUser?.fullName}
               </h1>
-              <p className="text-xs text-slate-500 truncate">{currentUser?.email}</p>
+              <p className="text-xs text-slate-500 truncate">
+                {currentUser?.email}
+                {currentUser?.username ? ` • @${currentUser.username}` : ""}
+                {currentUser?.nikMasked ? ` • NIK ${currentUser.nikMasked}` : ""}
+              </p>
             </div>
           </div>
 
           <div className="flex flex-col sm:items-end gap-1.5 text-xs text-slate-500 shrink-0">
+            {sessionRemainingSeconds !== null && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 font-mono text-[11px] text-slate-700">
+                <Clock className="w-3.5 h-3.5 text-blue-600" />
+                <span>
+                  Sesi: {String(Math.floor(Math.max(0, sessionRemainingSeconds) / 3600)).padStart(2, "0")}:
+                  {String(Math.floor((Math.max(0, sessionRemainingSeconds) % 3600) / 60)).padStart(2, "0")}:
+                  {String(Math.max(0, sessionRemainingSeconds) % 60).padStart(2, "0")} / 24:00:00
+                </span>
+              </span>
+            )}
             <div className="inline-flex items-center gap-1.5">
               <CalendarDays className="w-4 h-4 text-slate-400" />
               <span>
@@ -472,7 +535,7 @@ export default function PersonalProfileSettingsPage() {
             onClick={() => setActiveTab("personal")}
             className={`py-2.5 px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition ${
               activeTab === "personal"
-                ? "bg-white text-blue-700 border border-slate-200 shadow-xs"
+                ? "bg-white text-blue-700 border border-slate-200 shadow-sm"
                 : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
             }`}
           >
@@ -485,7 +548,7 @@ export default function PersonalProfileSettingsPage() {
             onClick={() => setActiveTab("security")}
             className={`py-2.5 px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition ${
               activeTab === "security"
-                ? "bg-white text-blue-700 border border-slate-200 shadow-xs"
+                ? "bg-white text-blue-700 border border-slate-200 shadow-sm"
                 : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
             }`}
           >
@@ -498,7 +561,7 @@ export default function PersonalProfileSettingsPage() {
             onClick={() => setActiveTab("language")}
             className={`py-2.5 px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition ${
               activeTab === "language"
-                ? "bg-white text-blue-700 border border-slate-200 shadow-xs"
+                ? "bg-white text-blue-700 border border-slate-200 shadow-sm"
                 : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
             }`}
           >
@@ -532,8 +595,10 @@ export default function PersonalProfileSettingsPage() {
             <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div>
-                  <div className="text-sm font-bold text-slate-800">Foto Profil</div>
-                  <p className="text-[11px] text-slate-500 mt-1">Upload foto (JPG/PNG/WEBP/GIF, maks. 5 MB). Jika foto lama tidak tampil/kadaluarsa, upload ulang foto baru.</p>
+                  <div className="text-sm font-bold text-slate-800">Photo Profile</div>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Upload file gambar (JPG/PNG/WEBP/GIF, maks. 5 MB). Foto disimpan permanen ke database dalam format gambar (`img`) dan tidak dapat kedaluwarsa.
+                  </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <label className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${photoUploading ? 'opacity-60 pointer-events-none border-slate-200 bg-slate-100 text-slate-500' : 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'}`}>
@@ -548,27 +613,41 @@ export default function PersonalProfileSettingsPage() {
                         if (f) void handleProfilePhotoUpload(f);
                       }}
                     />
-                    <span>{photoUploading ? 'Mengunggah...' : (effectivePhotoUrl ? 'Ganti Foto' : 'Upload Foto')}</span>
+                    {photoUploading ? (
+                      <ActionLoading inline label={tr("Mengunggah", "Uploading")} progress={photoProgress} />
+                    ) : (
+                      <span>{effectivePhotoUrl ? 'Ganti Foto' : 'Upload Foto'}</span>
+                    )}
                   </label>
                   {effectivePhotoUrl ? (
                     <button
                       type="button"
-                      onClick={handleRemoveProfilePhoto}
-                      className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
+                      disabled={photoUploading}
+                      onClick={() => void handleRemoveProfilePhoto()}
+                      className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition disabled:opacity-50"
                     >
                       Hapus Foto
                     </button>
                   ) : null}
                 </div>
               </div>
-              {effectivePhotoUrl ? (
+              {effectivePhotoUrl && !photoBroken ? (
                 <div className="flex items-center gap-3">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={effectivePhotoUrl} alt="Preview foto profil" className="w-12 h-12 rounded-xl object-cover border border-slate-200 bg-white" onError={() => setPhotoBroken(true)} onLoad={() => setPhotoBroken(false)} />
-                  <p className="text-[11px] text-slate-500 break-all min-w-0">{effectivePhotoUrl}</p>
+                  <img
+                    src={effectivePhotoUrl}
+                    alt="Preview Photo Profile"
+                    className="w-16 h-16 rounded-2xl object-cover border border-slate-200 bg-white"
+                    onError={() => setPhotoBroken(true)}
+                    onLoad={() => setPhotoBroken(false)}
+                  />
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-xs font-semibold text-emerald-700">Tersimpan Permanen di Database</p>
+                    <p className="text-[11px] text-slate-500 break-all">{effectivePhotoUrl}</p>
+                  </div>
                 </div>
               ) : (
-                <p className="text-[11px] text-slate-500">Belum ada foto profil. Avatar inisial akan digunakan.</p>
+                <p className="text-[11px] text-slate-500">Belum ada photo profile tersimpan. Avatar inisial akan digunakan.</p>
               )}
             </div>
 
@@ -722,7 +801,7 @@ export default function PersonalProfileSettingsPage() {
                   >
                     {jobPositions.map((jp) => (
                       <option key={jp.id} value={jp.id}>
-                        {jp.positionName} â€” {jp.department}
+                        {jp.positionName} — {jp.department}
                       </option>
                     ))}
                   </select>
@@ -910,6 +989,193 @@ export default function PersonalProfileSettingsPage() {
                 <span>{t("profile.savePassword")}</span>
               </button>
             </form>
+
+            {/* Google OAuth Integration & Data Protection Summary */}
+            <div className="pt-6 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-sm text-slate-900">
+                      Integrasi Akun Google (OAuth 2.0)
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Hubungkan Google Account Anda sebagai opsi masuk cepat yang aman.
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                      currentUser?.googleConnected
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : "bg-slate-100 text-slate-600 border-slate-200"
+                    }`}
+                  >
+                    {currentUser?.googleConnected ? "Terhubung" : "Belum Terhubung"}
+                  </span>
+                </div>
+
+                {googleBanner && (
+                  <div
+                    className={`p-2.5 rounded-lg border text-xs font-medium ${
+                      googleBanner.type === "success"
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                        : "bg-rose-50 border-rose-200 text-rose-800"
+                    }`}
+                  >
+                    {googleBanner.text}
+                  </div>
+                )}
+
+                {currentUser?.googleConnected ? (
+                  <div className="space-y-2.5">
+                    <div className="text-xs bg-white border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between">
+                      <span className="font-mono text-slate-700">{currentUser.googleEmail}</span>
+                      <span className="text-[11px] text-slate-400">
+                        {currentUser.googleConnectedAt?.slice(0, 10) || ""}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={googleBusy}
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: "Putuskan Koneksi Akun Google?",
+                          message:
+                            "Setelah diputuskan, Anda hanya dapat masuk menggunakan Email/Username dan Kata Sandi LMS. Anda tetap dapat menghubungkannya kembali nanti.",
+                          confirmLabel: "Disconnect Google Account",
+                          cancelLabel: t("common.cancel"),
+                          variant: "warning",
+                        });
+                        if (!ok) return;
+                        setGoogleBusy(true);
+                        try {
+                          const res = await fetch("/api/auth/google/disconnect", {
+                            method: "POST",
+                            credentials: "same-origin",
+                            headers: withCsrfHeaders(),
+                          });
+                          const json = (await res.json().catch(() => ({}))) as {
+                            ok?: boolean;
+                            error?: string;
+                            message?: string;
+                          };
+                          if (!res.ok || !json.ok) {
+                            notify({
+                              type: "error",
+                              title: "Gagal Putuskan Google",
+                              message: json.error || "Tidak dapat memutuskan akun Google.",
+                              category: "Keamanan",
+                            });
+                            return;
+                          }
+                          await refreshStateFromServer({ silent: true });
+                          notify({
+                            type: "success",
+                            title: "Google Account Diputuskan",
+                            message: json.message || "Akun Google berhasil dilepas.",
+                            category: "Keamanan",
+                          });
+                        } finally {
+                          setGoogleBusy(false);
+                        }
+                      }}
+                      className="w-full justify-center px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold inline-flex items-center gap-2 transition disabled:opacity-60"
+                    >
+                      {googleBusy ? (
+                        <ActionLoading inline label="Memutuskan..." />
+                      ) : (
+                        <>
+                          <Unlink className="w-3.5 h-3.5" />
+                          <span>Disconnect Google Account</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                ) : (
+                  <a
+                    href="/api/auth/google/start?mode=connect&next=/profile"
+                    className="w-full justify-center px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold inline-flex items-center gap-2 transition"
+                  >
+                    <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-slate-100 text-[10px] font-bold border border-slate-300">
+                      G
+                    </span>
+                    <span>Connect Google Account</span>
+                  </a>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-2.5">
+                <div className="flex items-center gap-2 font-bold text-sm text-slate-900">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  <span>Enkripsi Identitas &amp; Privasi (UU PDP No. 27/2022)</span>
+                </div>
+                <div className="text-xs text-slate-600 space-y-1">
+                  <div>
+                    NIK Tersimpan:{" "}
+                    <span className="font-mono font-semibold text-slate-900">
+                      {revealedFullNik || currentUser?.nikMasked || "Belum dilengkapi"}
+                    </span>
+                  </div>
+                  <div>
+                    Persetujuan UU PDP:{" "}
+                    <span className="font-semibold text-slate-800">
+                      {currentUser?.pdpConsentAt
+                        ? `Disetujui (${currentUser.pdpConsentAt.slice(0, 10)})`
+                        : "Belum tercatat"}
+                    </span>
+                  </div>
+                  {currentUser?.dataRetentionUntil && (
+                    <div>
+                      Masa Retensi Data:{" "}
+                      <span className="font-mono text-slate-700">
+                        s/d {currentUser.dataRetentionUntil}
+                      </span>
+                    </div>
+                  )}
+                </div>
+                {currentUser?.nikMasked && can("view_full_nik") && (
+                  <button
+                    type="button"
+                    disabled={nikLoading}
+                    onClick={async () => {
+                      if (revealedFullNik) {
+                        setRevealedFullNik(null);
+                        return;
+                      }
+                      setNikLoading(true);
+                      try {
+                        const res = await fetch(
+                          `/api/profile/nik?userId=${encodeURIComponent(currentUser.id)}`,
+                          { credentials: "same-origin" }
+                        );
+                        const json = (await res.json().catch(() => ({}))) as {
+                          ok?: boolean;
+                          fullNik?: string;
+                        };
+                        if (res.ok && json.ok && json.fullNik) {
+                          setRevealedFullNik(json.fullNik);
+                        }
+                      } finally {
+                        setNikLoading(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
+                  >
+                    {nikLoading ? (
+                      <ActionLoading inline label="Mendekripsi..." />
+                    ) : (
+                      <>
+                        <Lock className="w-3 h-3" />
+                        <span>
+                          {revealedFullNik
+                            ? "Sembunyikan NIK Lengkap"
+                            : "Buka NIK Terenkripsi (Audited)"}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
 
             {/* Simple Sign Out Section */}
             <div className="pt-6 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

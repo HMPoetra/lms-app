@@ -18,9 +18,11 @@ import {
   extractRoomCodeFromInput,
   VirtualRoomDTO,
 } from "@/lib/meeting-types";
+import { useFeedback } from "@/context/FeedbackContext";
 
 export default function JoinVirtualMeetingPage() {
   const router = useRouter();
+  const { notify } = useFeedback();
   const [input, setInput] = useState("");
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +32,9 @@ export default function JoinVirtualMeetingPage() {
     e.preventDefault();
     const code = extractRoomCodeFromInput(input);
     if (!code) {
-      setError("Masukkan Room ID (contoh: MV-ABCD-1234) atau tempel tautan meeting yang valid.");
+      const msg = "Masukkan Room ID (contoh: MV-ABCD-1234) atau tempel tautan meeting yang valid.";
+      setError(msg);
+      notify({ type: "warning", title: "Kode Kelas Tidak Valid", message: msg, category: "Kelas Online" });
       setPreviewRoom(null);
       return;
     }
@@ -44,12 +48,16 @@ export default function JoinVirtualMeetingPage() {
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setError(data.error || "Ruang Kelas Online tidak ditemukan.");
+        const msg = data.error || "Ruang Kelas Online tidak ditemukan.";
+        setError(msg);
+        notify({ type: "error", title: "Ruang Tidak Ditemukan", message: msg, category: "Kelas Online" });
         return;
       }
       setPreviewRoom(data.room);
     } catch {
-      setError("Gagal memeriksa ruang Kelas Online. Periksa koneksi jaringan Anda.");
+      const msg = "Gagal memeriksa ruang Kelas Online. Periksa koneksi jaringan Anda.";
+      setError(msg);
+      notify({ type: "error", title: "Gagal Memeriksa Ruang", message: msg, category: "Kelas Online" });
     } finally {
       setChecking(false);
     }
@@ -166,9 +174,15 @@ export default function JoinVirtualMeetingPage() {
               )}
             </div>
 
-            {previewRoom.roomStatus === "ended" ? (
-              <div className="rounded-xl bg-slate-100 px-3.5 py-2.5 text-xs text-slate-600 font-medium">
-                Meeting ini sudah berakhir oleh Host.
+            {previewRoom.roomStatus === "ended" ||
+            (previewRoom.isLocked && !previewRoom.canModerate) ? (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700 font-medium flex items-center gap-2">
+                <Lock className="w-4 h-4 shrink-0" />
+                <span>
+                  {previewRoom.roomStatus === "ended"
+                    ? "Sesi kelas telah diakhiri oleh Trainer/Host dan otomatis terkunci. Tidak dapat mengikuti ulang."
+                    : "Ruangan sedang dikunci oleh Trainer/Host."}
+                </span>
               </div>
             ) : (
               <a

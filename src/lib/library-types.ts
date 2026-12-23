@@ -1,5 +1,7 @@
 export type LibraryCategory = "video" | "pdf" | "modul_kerja" | "tutorial";
 
+import type { ApprovalStatus } from "./lms-types";
+
 export type LibraryTabFilter = "all" | LibraryCategory;
 
 export const LIBRARY_ALL_DIVISIONS_LABEL = "Semua Divisi";
@@ -48,6 +50,11 @@ export interface LibraryItemRecord {
   tags: string[];
   isPinned: boolean;
   viewCount: number;
+  approvalStatus?: ApprovalStatus;
+  submittedBy?: string;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  rejectionReason?: string;
   createdBy: string;
   createdByName: string;
   createdAt: string;

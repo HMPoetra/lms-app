@@ -12,9 +12,15 @@ import {
 } from "./library-types";
 import { formatDateTimeNow } from "./lms-engine";
 import { hasPermission } from "./lms-rbac";
-import type { UserAccount } from "./lms-types";
+import type { ApprovalStatus, UserAccount } from "./lms-types";
 import { sanitizePlainText } from "./lms-validation";
 import { appendSingleAuditEntryInDb } from "./server-db";
+import { normalizeApprovalStatus } from "./lms-approval";
+import {
+  LibraryApprovalMetaEntry,
+  readLibraryApprovalMetaMap,
+  writeLibraryApprovalMetaEntry,
+} from "./server-enhancement-store";
 import {
   escapePostgrestIlikeExact,
   supabaseDelete,
@@ -41,6 +47,11 @@ interface LibraryItemRow {
   tags_json: string;
   is_pinned: number;
   view_count: number;
+  approval_status?: string | null;
+  submitted_by?: string | null;
+  verified_by?: string | null;
+  verified_at?: string | null;
+  rejection_reason?: string | null;
   created_by: string;
   created_by_name: string;
   created_at: string;
@@ -482,12 +493,39 @@ export async function listAvailableDivisions(): Promise<string[]> {
   ];
 }
 
+function resolveRowApprovalStatus(
+  row: LibraryItemRow,
+  metaMap?: Record<string, LibraryApprovalMetaEntry>
+): ApprovalStatus {
+  const metaEntry = metaMap?.[String(row.id)];
+  if (row.approval_status) {
+    return normalizeApprovalStatus(row.approval_status, "Approved");
+  }
+  if (metaEntry?.approvalStatus) {
+    return normalizeApprovalStatus(metaEntry.approvalStatus, "Approved");
+  }
+  return "Approved";
+}
+
 function canUserViewRow(
   actor: UserAccount,
   actorDivision: string,
-  row: LibraryItemRow
+  row: LibraryItemRow,
+  metaMap?: Record<string, LibraryApprovalMetaEntry>
 ): boolean {
   if (hasPermission(actor.role, "manage_library")) return true;
+  const approval = resolveRowApprovalStatus(row, metaMap);
+  if (actor.role === "trainee" && approval !== "Approved") {
+    return false;
+  }
+  if (
+    row.target_job_level_id !== undefined &&
+    row.target_job_level_id !== null &&
+    Number(row.target_job_level_id) > 0 &&
+    Number(actor.jobLevelId) !== Number(row.target_job_level_id)
+  ) {
+    return false;
+  }
   if (!row.restricted_to_division) return true;
   const itemDiv = (row.division || "").trim().toLowerCase();
   if (!itemDiv || itemDiv === LIBRARY_ALL_DIVISIONS_LABEL.toLowerCase()) return true;
@@ -505,7 +543,8 @@ function canUserMutateRow(actor: UserAccount, row: LibraryItemRow): boolean {
 function mapRowToRecord(
   actor: UserAccount,
   row: LibraryItemRow,
-  preParsedResources?: LibraryResourceItem[]
+  preParsedResources?: LibraryResourceItem[],
+  metaMap?: Record<string, LibraryApprovalMetaEntry>
 ): LibraryItemRecord {
   const resources = preParsedResources || parseRowResources(row);
   const primary = resources[0];
@@ -517,6 +556,8 @@ function mapRowToRecord(
         : "tutorial";
   const mutable = canUserMutateRow(actor, row);
   const primaryMedia = resources.find((r) => Boolean(r.contentUrl)) || primary;
+  const approvalMeta = metaMap?.[String(row.id)];
+  const approvalStatus = resolveRowApprovalStatus(row, metaMap);
   return {
     id: Number(row.id),
     title: row.title,
@@ -539,6 +580,11 @@ function mapRowToRecord(
     tags: parseTagsJson(row.tags_json || "[]"),
     isPinned: Boolean(row.is_pinned),
     viewCount: Number(row.view_count || 0),
+    approvalStatus,
+    submittedBy: row.submitted_by ?? approvalMeta?.submittedBy,
+    verifiedBy: row.verified_by ?? approvalMeta?.verifiedBy,
+    verifiedAt: row.verified_at ?? approvalMeta?.verifiedAt,
+    rejectionReason: row.rejection_reason ?? approvalMeta?.rejectionReason,
     createdBy: row.created_by,
     createdByName: row.created_by_name,
     createdAt: row.created_at,
@@ -568,15 +614,16 @@ export async function listLibraryItems(
     return { ok: false, status: 403, error: "Anda tidak memiliki izin mengakses Pustaka Kerja." };
   }
 
-  const [actorDivision, divisions, rows] = await Promise.all([
+  const [actorDivision, divisions, rows, metaMap] = await Promise.all([
     resolveActorDivision(actor),
     listAvailableDivisions(),
     supabaseSelectAll<LibraryItemRow>("library_items", {
       order: "is_pinned.desc,updated_at.desc,id.desc",
     }),
+    readLibraryApprovalMetaMap(),
   ]);
 
-  const visibleRows = rows.filter((row) => canUserViewRow(actor, actorDivision, row));
+  const visibleRows = rows.filter((row) => canUserViewRow(actor, actorDivision, row, metaMap));
 
   const rawDivision = (filters?.division || "").trim();
   const rawDivLower = rawDivision.toLowerCase();
@@ -659,7 +706,9 @@ export async function listLibraryItems(
 
   return {
     ok: true,
-    items: filteredEntries.map(({ row, resources }) => mapRowToRecord(actor, row, resources)),
+    items: filteredEntries.map(({ row, resources }) =>
+      mapRowToRecord(actor, row, resources, metaMap)
+    ),
     counts,
     divisions,
     actorDivision,
@@ -686,21 +735,22 @@ export async function getLibraryItemById(
     return { ok: false, status: 400, error: "ID pustaka tidak valid." };
   }
 
-  const [actorDivision, row] = await Promise.all([
+  const [actorDivision, row, metaMap] = await Promise.all([
     resolveActorDivision(actor),
     supabaseSelectSingle<LibraryItemRow>("library_items", {
       filters: [["id", `eq.${id}`]],
     }),
+    readLibraryApprovalMetaMap(),
   ]);
 
   if (!row) {
     return { ok: false, status: 404, error: "Materi pustaka tidak ditemukan." };
   }
-  if (!canUserViewRow(actor, actorDivision, row)) {
+  if (!canUserViewRow(actor, actorDivision, row, metaMap)) {
     return {
       ok: false,
       status: 403,
-      error: "Materi pustaka ini hanya dapat diakses oleh department terkait.",
+      error: "Materi pustaka ini memerlukan persetujuan Head Admin atau akses department/level terkait.",
     };
   }
 
@@ -730,13 +780,13 @@ export async function getLibraryItemById(
   });
 
   const relatedItems = sortedCandidates
-    .filter((cand) => canUserViewRow(actor, actorDivision, cand))
+    .filter((cand) => canUserViewRow(actor, actorDivision, cand, metaMap))
     .slice(0, 4)
-    .map((cand) => mapRowToRecord(actor, cand));
+    .map((cand) => mapRowToRecord(actor, cand, undefined, metaMap));
 
   return {
     ok: true,
-    item: mapRowToRecord(actor, effectiveRow),
+    item: mapRowToRecord(actor, effectiveRow, undefined, metaMap),
     relatedItems,
     divisions,
     actorDivision,
@@ -855,6 +905,17 @@ export async function createLibraryItem(
     return { ok: false, status: 500, error: "Gagal menyimpan materi pustaka baru ke Supabase." };
   }
 
+  const initialApproval: ApprovalStatus =
+    actor.role === "kepala_admin" ? "Approved" : "Pending Approval";
+  const initialMeta: LibraryApprovalMetaEntry = {
+    approvalStatus: initialApproval,
+    submittedBy: actor.id,
+    ...(initialApproval === "Approved"
+      ? { verifiedBy: actor.id, verifiedAt: now.slice(0, 10) }
+      : {}),
+  };
+  await writeLibraryApprovalMetaEntry(createdRow.id, initialMeta);
+
   try {
     await appendSingleAuditEntryInDb({
       id: Date.now(),
@@ -871,6 +932,7 @@ export async function createLibraryItem(
         resourceCount: resources.length,
         division,
         restrictedToDivision,
+        approvalStatus: initialApproval,
       }),
       createdAt: now,
     });
@@ -878,7 +940,12 @@ export async function createLibraryItem(
     console.warn("[LIBRARY_AUDIT_CREATE_WARN]", err);
   }
 
-  return { ok: true, item: mapRowToRecord(actor, createdRow, resources) };
+  return {
+    ok: true,
+    item: mapRowToRecord(actor, createdRow, resources, {
+      [String(createdRow.id)]: initialMeta,
+    }),
+  };
 }
 
 export async function updateLibraryItem(
@@ -1019,6 +1086,26 @@ export async function updateLibraryItem(
     updated_at: now,
   };
 
+  const metaMap = await readLibraryApprovalMetaMap();
+  const prevApproval = resolveRowApprovalStatus(existing, metaMap);
+  const nextApproval: ApprovalStatus =
+    actor.role === "kepala_admin"
+      ? prevApproval
+      : prevApproval === "Approved" || prevApproval === "Revision Required"
+        ? "Pending Approval"
+        : prevApproval;
+  const nextMetaEntry: LibraryApprovalMetaEntry = {
+    approvalStatus: nextApproval,
+    submittedBy: actor.id,
+    ...(nextApproval === "Approved"
+      ? {
+          verifiedBy: metaMap[String(id)]?.verifiedBy || existing.verified_by || actor.id,
+          verifiedAt: metaMap[String(id)]?.verifiedAt || existing.verified_at || now.slice(0, 10),
+        }
+      : {}),
+  };
+  await writeLibraryApprovalMetaEntry(id, nextMetaEntry);
+
   try {
     await appendSingleAuditEntryInDb({
       id: Date.now(),
@@ -1032,6 +1119,7 @@ export async function updateLibraryItem(
         title: existing.title,
         category: existing.category,
         division: existing.division,
+        approvalStatus: prevApproval,
       }),
       newValues: JSON.stringify({
         title: nextTitle,
@@ -1039,6 +1127,7 @@ export async function updateLibraryItem(
         resourceCount: nextResources.length,
         division: nextDivision,
         restrictedToDivision: nextRestricted,
+        approvalStatus: nextApproval,
       }),
       createdAt: now,
     });
@@ -1046,7 +1135,12 @@ export async function updateLibraryItem(
     console.warn("[LIBRARY_AUDIT_UPDATE_WARN]", err);
   }
 
-  return { ok: true, item: mapRowToRecord(actor, updatedRow, nextResources) };
+  return {
+    ok: true,
+    item: mapRowToRecord(actor, updatedRow, nextResources, {
+      [String(id)]: nextMetaEntry,
+    }),
+  };
 }
 
 export async function deleteLibraryItem(
@@ -1097,4 +1191,120 @@ export async function deleteLibraryItem(
   }
 
   return { ok: true, deletedId: id };
+}
+
+/**
+ * Checks whether an authenticated trainee may access a file uploaded inside an Approved,
+ * department- & level-eligible Pustaka Kerja entry.
+ */
+export async function canUserAccessLibraryUploadedFile(
+  actor: UserAccount,
+  safeFilename: string
+): Promise<boolean> {
+  if (actor.role !== "trainee") return true;
+  const targets = [
+    `/api/materials/file/${safeFilename}`,
+    `/api/materials/file/${encodeURIComponent(safeFilename)}`,
+  ];
+  const [actorDivision, rows, metaMap] = await Promise.all([
+    resolveActorDivision(actor),
+    supabaseSelectAll<LibraryItemRow>("library_items"),
+    readLibraryApprovalMetaMap(),
+  ]);
+  for (const row of rows) {
+    if (!canUserViewRow(actor, actorDivision, row, metaMap)) continue;
+    const resources = parseRowResources(row);
+    const urls = [row.content_url, ...resources.map((r) => r.contentUrl)];
+    if (urls.some((u) => typeof u === "string" && targets.some((t) => u.includes(t)))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Lists all library items with hydrated approval status for Head Admin governance & RAG indexing.
+ */
+export async function listAllLibraryItemsForGovernance(
+  actor: UserAccount
+): Promise<LibraryItemRecord[]> {
+  const [rows, metaMap] = await Promise.all([
+    supabaseSelectAll<LibraryItemRow>("library_items", {
+      order: "updated_at.desc,id.desc",
+    }),
+    readLibraryApprovalMetaMap(),
+  ]);
+  return rows.map((row) => mapRowToRecord(actor, row, undefined, metaMap));
+}
+
+/**
+ * Executes Head Admin approval decisions on a Pustaka Kerja item.
+ */
+export async function reviewLibraryItemApproval(params: {
+  actor: UserAccount;
+  id: number;
+  toStatus: ApprovalStatus;
+  reason?: string;
+}): Promise<LibraryServiceResult<{ item: LibraryItemRecord; previousStatus: ApprovalStatus }>> {
+  const { actor, id, toStatus, reason } = params;
+  if (!hasPermission(actor.role, "approve_library") && actor.role !== "kepala_admin") {
+    return {
+      ok: false,
+      status: 403,
+      error: "Hanya Head Admin yang berwenang menyetujui atau menolak materi Pustaka Kerja.",
+    };
+  }
+  const existing = await supabaseSelectSingle<LibraryItemRow>("library_items", {
+    filters: [["id", `eq.${id}`]],
+  });
+  if (!existing) {
+    return { ok: false, status: 404, error: "Materi Pustaka Kerja tidak ditemukan." };
+  }
+  const cleanStatus = normalizeApprovalStatus(toStatus);
+  const cleanReason = sanitizePlainText(reason, 500);
+  if ((cleanStatus === "Rejected" || cleanStatus === "Revision Required") && !cleanReason) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Alasan penolakan atau catatan revisi wajib diisi.",
+    };
+  }
+
+  const metaMap = await readLibraryApprovalMetaMap();
+  const previousStatus = resolveRowApprovalStatus(existing, metaMap);
+  const now = formatDateTimeNow();
+  const nextMeta: LibraryApprovalMetaEntry = {
+    approvalStatus: cleanStatus,
+    submittedBy: metaMap[String(id)]?.submittedBy || existing.submitted_by || existing.created_by,
+    verifiedBy: actor.id,
+    verifiedAt: now.slice(0, 10),
+    rejectionReason:
+      cleanStatus === "Rejected" || cleanStatus === "Revision Required"
+        ? cleanReason
+        : undefined,
+  };
+  await writeLibraryApprovalMetaEntry(id, nextMeta);
+
+  try {
+    await appendSingleAuditEntryInDb({
+      id: Date.now(),
+      userId: actor.id,
+      userName: actor.fullName || actor.email,
+      userRole: actor.role,
+      actionType: "REVIEW_LIBRARY_APPROVAL",
+      targetTable: "library_items",
+      entityId: String(id),
+      oldValues: JSON.stringify({ approvalStatus: previousStatus }),
+      newValues: JSON.stringify({ approvalStatus: cleanStatus, reason: cleanReason || undefined }),
+      createdAt: now,
+    });
+  } catch {
+    // non-fatal
+  }
+
+  return {
+    ok: true,
+    previousStatus,
+    item: mapRowToRecord(actor, existing, undefined, { [String(id)]: nextMeta }),
+  };
 }

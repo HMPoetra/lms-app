@@ -15,6 +15,12 @@ import {
   openSealedTransportEnvelope,
   type SealedTransportEnvelope,
 } from "@/lib/client-payload-cipher";
+import { withCsrfHeaders } from "@/lib/client-csrf";
+import {
+  classifyLoadingError,
+  loadingManager,
+  readResponseTextWithRealProgress,
+} from "@/lib/loading-manager";
 
 export * from "@/lib/lms-types";
 export * from "@/lib/lms-engine";
@@ -28,7 +34,11 @@ export {
 } from "@/lib/lms-rbac";
 
 import {
+  ApprovalEntityType,
+  ApprovalHistoryEntry,
   ApprovalStatus,
+  AssessmentDifficulty,
+  AssessmentDistributionSnapshot,
   AssessmentSubmissionAnswerItem,
   AssessmentSubmissionRecord,
   AttendanceStatus,
@@ -39,21 +49,29 @@ import {
   EssayPrompt,
   GenderType,
   GradingWeightsMap,
+  InitialLearningAssignmentConfig,
+  LearningActivityConfig,
+  LearningActivityType,
+  LearningAssignmentRecord,
   LMSStoreSnapshot,
   ManualTranscriptEntry,
   MasterTrainingName,
+  MaterialProgressLogItem,
   ModuleArenaWeightConfig,
   ModuleItem,
   ModuleMaterial,
   ModuleQuizPackage,
   MultipleChoiceQuestion,
   ParticipantInvitationRule,
+  PersistentNotification,
   QuizAttemptSession,
   QuizCategory,
+  RubricCriterion,
   SopGameChallenge,
   TieredProgramSession,
   TieredSchoolProgram,
   TieredSessionSyllabusComponent,
+  TrainerCertificationRecord,
   TrainingMethod,
   TrainingReport,
   TrainingSchedule,
@@ -144,6 +162,11 @@ const EMPTY_SNAPSHOT: LMSStoreSnapshot = {
   auditLogs: [],
   tieredPrograms: [],
   personalNotesByUserMaterial: {},
+  approvalHistories: [],
+  assessmentDistributions: [],
+  trainerCertifications: [],
+  learningAssignments: [],
+  materialProgressLogs: [],
 };
 
 export type MasterCategoryKey =
@@ -162,9 +185,11 @@ export interface BulkMasterImportRowInput {
 
 export interface BulkUserImportRowInput {
   fullName: string;
-  email: string;
+  email?: string;
+  username?: string;
   phoneNumber?: string;
-  role: UserRole | string;
+  role?: UserRole | string;
+  status?: string | boolean;
   gender?: GenderType | string;
   companyId?: number;
   company?: string;
@@ -203,14 +228,22 @@ export interface LMSContextType {
 
   currentUser: UserAccount;
   isAuthenticated: boolean;
+  sessionExpiresAtUnix: number | null;
+  sessionRemainingSeconds: number | null;
   can: (permission: LMSPermission) => boolean;
   loginWithRole: (
     role?: UserRole,
     email?: string,
     password?: string,
-    rememberMe?: boolean
+    rememberMe?: boolean,
+    turnstileToken?: string
   ) => Promise<ActionResult>;
   logout: () => Promise<void> | void;
+  applyAuthenticatedUserAndSnapshot: (params: {
+    user: UserAccount;
+    snapshot?: LMSStoreSnapshot;
+    expiresAtUnix?: number;
+  }) => void;
   updateOwnProfile: (patch: {
     fullName?: string;
     phoneNumber?: string;
@@ -244,11 +277,42 @@ export interface LMSContextType {
   crosswordClues: LMSStoreSnapshot["crosswordClues"];
   sopGames: LMSStoreSnapshot["sopGames"];
   assessmentSubmissions: LMSStoreSnapshot["assessmentSubmissions"];
+  quizAttemptSessions: LMSStoreSnapshot["quizAttemptSessions"];
   enrollments: LMSStoreSnapshot["enrollments"];
   reports: LMSStoreSnapshot["reports"];
   auditLogs: LMSStoreSnapshot["auditLogs"];
   tieredPrograms: TieredSchoolProgram[];
   personalNotesByUserMaterial: Record<string, Record<number, string>>;
+  approvalHistories: ApprovalHistoryEntry[];
+  assessmentDistributions: AssessmentDistributionSnapshot[];
+  trainerCertifications: TrainerCertificationRecord[];
+  learningAssignments: LearningAssignmentRecord[];
+  materialProgressLogs: MaterialProgressLogItem[];
+  serverNotifications: PersistentNotification[];
+  unreadServerNotificationCount: number;
+  refreshServerNotifications: () => Promise<void>;
+  markServerNotificationsRead: (ids: string[] | "all") => Promise<void>;
+  submitForApproval: (params: {
+    entityType: ApprovalEntityType;
+    entityId: string | number;
+    notes?: string;
+  }) => Promise<ActionResult>;
+  startApprovalReview: (params: {
+    entityType: ApprovalEntityType;
+    entityId: string | number;
+    notes?: string;
+  }) => Promise<ActionResult>;
+  decideApproval: (params: {
+    entityType: ApprovalEntityType;
+    entityId: string | number;
+    toStatus: ApprovalStatus;
+    reason?: string;
+    notes?: string;
+  }) => Promise<ActionResult>;
+  restoreToDraft: (params: {
+    entityType: ApprovalEntityType;
+    entityId: string | number;
+  }) => Promise<ActionResult>;
 
   addMasterCompany: (code: string, name: string) => ActionResult;
   updateMasterCompany: (
@@ -310,14 +374,58 @@ export interface LMSContextType {
   ) => Promise<ActionResult<{ importedCount: number; skippedCount: number }>>;
 
   addUserAccount: (user: Omit<UserAccount, "id" | "createdAt">) => ActionResult;
+  addUserWithAssignment: (params: {
+    user: Partial<Omit<UserAccount, "id" | "createdAt">> & { fullName: string };
+    initialLearningAssignment?: InitialLearningAssignmentConfig;
+  }) => Promise<
+    ActionResult<{
+      user: UserAccount;
+      initialAssignments?: LearningAssignmentRecord[];
+      emailInvite?: { sent: boolean; provider: string };
+      generatedCredentials?: {
+        username?: string;
+        email: string;
+        temporaryPassword: string;
+        isAutoGeneratedPassword: boolean;
+      };
+    }>
+  >;
+  assignLearningModules: (params: {
+    userId: string;
+    assignment: InitialLearningAssignmentConfig;
+  }) => Promise<ActionResult<{ assignedCount: number }>>;
+  anonymizeUserPdp: (
+    userId: string,
+    reason?: string
+  ) => Promise<ActionResult<{ userId: string; anonymizedAt: string }>>;
   importUsersBatch: (
     rows: BulkUserImportRowInput[]
-  ) => Promise<ActionResult<{ importedCount: number; skippedCount: number; users: UserAccount[] }>>;
+  ) => Promise<
+    ActionResult<{
+      importedCount: number;
+      skippedCount: number;
+      users: UserAccount[];
+      generatedCredentials?: Array<{
+        userId: string;
+        fullName: string;
+        username: string;
+        email: string;
+        temporaryPassword: string;
+        role: UserRole;
+        isActive: boolean;
+      }>;
+    }>
+  >;
   updateUserAccount: (
     userId: string,
     patch: Partial<Omit<UserAccount, "id" | "createdAt">>
   ) => ActionResult;
+  updateUserAccountDirect: (
+    userId: string,
+    patch: Partial<Omit<UserAccount, "id" | "createdAt">>
+  ) => Promise<ActionResult<UserAccount>>;
   toggleUserStatus: (userId: string) => ActionResult;
+  toggleUserStatusDirect: (userId: string) => Promise<ActionResult<UserAccount>>;
   bulkUpdateUserStatus: (
     userIds: string[],
     isActive: boolean
@@ -457,8 +565,22 @@ export interface LMSContextType {
     estimatedMinutes?: number;
     passingGrade?: number;
     attemptLimit?: number;
+    shareCode?: string;
     instructions?: string;
     description?: string;
+    difficulty?: AssessmentDifficulty;
+    questionCount?: number;
+    startAt?: string;
+    endAt?: string;
+    approvalStatus?: ApprovalStatus;
+    submitForApproval?: boolean;
+    activityType?: LearningActivityType;
+    attachmentUrl?: string;
+    submissionFormat?: ModuleQuizPackage["submissionFormat"];
+    dueAt?: string;
+    rubricCriteria?: RubricCriterion[];
+    invitedAudience?: ParticipantInvitationRule;
+    gamesConfig?: LearningActivityConfig;
   }) => ModuleQuizPackage;
   updateQuizPackageModules: (
     quizPackageId: string,
@@ -472,6 +594,18 @@ export interface LMSContextType {
         | "estimatedMinutes"
         | "passingGrade"
         | "attemptLimit"
+        | "category"
+        | "difficulty"
+        | "questionCount"
+        | "startAt"
+        | "endAt"
+        | "activityType"
+        | "attachmentUrl"
+        | "submissionFormat"
+        | "dueAt"
+        | "rubricCriteria"
+        | "invitedAudience"
+        | "gamesConfig"
       >
     >
   ) => ActionResult;
@@ -588,6 +722,9 @@ export interface LMSContextType {
     essayText?: string;
     taskUrl?: string;
     taskNotes?: string;
+    customActivityPairs?: Record<string, string>;
+    customActivityBuckets?: Record<string, string>;
+    customActivitySummary?: string;
     durationSeconds?: number;
     isRemedial?: boolean;
     autoSubmittedOnTimeout?: boolean;
@@ -724,6 +861,13 @@ export interface LMSContextType {
     materialId: number,
     completed?: boolean
   ) => ActionResult;
+  recordMaterialProgress: (params: {
+    enrollmentId: number;
+    materialId: number;
+    watchedSeconds: number;
+    progressPercent: number;
+    eventType?: "viewed" | "media_heartbeat";
+  }) => Promise<ActionResult>;
   saveMaterialNote: (enrollmentId: number, materialId: number, note: string) => void;
   recordProctoringViolation: (enrollmentId: number, type: string) => void;
   clearProctoringViolations: (enrollmentId: number) => void;
@@ -754,11 +898,11 @@ export interface LMSContextType {
   deleteReport: (id: number) => ActionResult;
   generateReportsFromUserData: () => number;
 
-  getCompanyName: (id: number) => string;
-  getPlacementName: (id: number) => string;
-  getPositionName: (id: number) => string;
-  getPositionDepartment: (id: number) => string;
-  getLevelName: (id: number) => string;
+  getCompanyName: (id?: number | null) => string;
+  getPlacementName: (id?: number | null) => string;
+  getPositionName: (id?: number | null) => string;
+  getPositionDepartment: (id?: number | null) => string;
+  getLevelName: (id?: number | null) => string;
   getUserDivision: (user?: Pick<UserAccount, "division" | "jobPositionId"> | null) => string;
   getTrainingTitle: (id: number) => string;
   getModuleTitle: (id: number) => string;
@@ -777,9 +921,14 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentUser, setCurrentUser] = useState<UserAccount>(GUEST_USER);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isStoreHydrated, setIsStoreHydrated] = useState(false);
+  const [sessionExpiresAtUnix, setSessionExpiresAtUnix] = useState<number | null>(null);
+  const [sessionRemainingSeconds, setSessionRemainingSeconds] = useState<number | null>(null);
   const [sessionCheckError, setSessionCheckError] = useState<string | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<ActionNotice | null>(null);
+  const [serverNotifications, setServerNotifications] = useState<PersistentNotification[]>([]);
+  const warnedTwoMinuteRef = useRef<number | null>(null);
+  const expiredRedirectingRef = useRef(false);
 
   const storeRef = useRef<LMSStoreSnapshot>(EMPTY_SNAPSHOT);
   const currentUserRef = useRef<UserAccount>(GUEST_USER);
@@ -870,13 +1019,28 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         if (!res.ok) {
           if (res.status === 401) {
+            const wasLoggedIn = currentUserRef.current.id !== "guest";
             lastRawStateTextRef.current = "";
             setSessionCheckError(null);
             setIsAuthenticated(false);
+            setSessionExpiresAtUnix(null);
+            setSessionRemainingSeconds(null);
             currentUserRef.current = GUEST_USER;
             setCurrentUser(GUEST_USER);
             storeRef.current = EMPTY_SNAPSHOT;
             setStore(EMPTY_SNAPSHOT);
+            if (
+              wasLoggedIn &&
+              !expiredRedirectingRef.current &&
+              typeof window !== "undefined" &&
+              !window.location.pathname.startsWith("/login")
+            ) {
+              expiredRedirectingRef.current = true;
+              const next = `${window.location.pathname}${window.location.search || ""}`;
+              window.location.replace(
+                `/login?reason=session_expired&next=${encodeURIComponent(next)}`
+              );
+            }
             return;
           }
           if (!silent) {
@@ -925,8 +1089,21 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const runSessionHydration = useCallback(async (isActive: () => boolean) => {
+    const bootTaskId = "app:boot";
+    loadingManager.startTask({
+      id: bootTaskId,
+      kind: "page",
+      scope: "app:boot",
+      title: "Sedang mempersiapkan pembelajaran Anda...",
+      statusText: "Menginisialisasi aplikasi dan keamanan sesi...",
+      mode: "determinate",
+      progress: 8,
+      blocking: false,
+    });
+
     const retryDelaysMs = [0, 700];
     let lastTransientFailure = false;
+    let lastErrorStatus: number | undefined;
 
     const fetchWithTimeout = async (
       url: string,
@@ -950,12 +1127,24 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     for (let attempt = 0; attempt < retryDelaysMs.length; attempt += 1) {
       if (retryDelaysMs[attempt] > 0) {
+        loadingManager.advanceTask(bootTaskId, {
+          progress: 14,
+          statusText: "Menghubungkan ulang ke server LMS...",
+        });
         await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
       }
       if (!isActive()) return;
 
       try {
+        loadingManager.advanceTask(bootTaskId, {
+          progress: 18,
+          statusText: "Menyiapkan kunci keamanan & konfigurasi...",
+        });
         const transportKey = await getEphemeralClientTransportKey();
+        loadingManager.advanceTask(bootTaskId, {
+          progress: 28,
+          statusText: "Memeriksa autentikasi & mengambil data LMS...",
+        });
         const stateRes = await fetchWithTimeout(
           "/api/lms/state",
           14_000,
@@ -964,6 +1153,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!isActive()) return;
 
         if (stateRes.status === 401) {
+          loadingManager.dismissTask(bootTaskId);
           setSessionCheckError(null);
           setIsAuthenticated(false);
           currentUserRef.current = GUEST_USER;
@@ -974,7 +1164,31 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         if (stateRes.ok) {
-          const rawText = await stateRes.text().catch(() => "");
+          const rawText = await readResponseTextWithRealProgress(
+            stateRes,
+            (loaded, total) => {
+              if (!isActive()) return;
+              if (total && total > 0) {
+                const ratio = Math.min(1, loaded / total);
+                const pct = Math.min(68, Math.round(30 + ratio * 38));
+                loadingManager.advanceTask(bootTaskId, {
+                  mode: "determinate",
+                  progress: pct,
+                  statusText: `Mengunduh data pelatihan (${pct}%)...`,
+                });
+              } else {
+                loadingManager.advanceTask(bootTaskId, {
+                  mode: "determinate",
+                  progress: 48,
+                  statusText: "Menerima data pelatihan dari server...",
+                });
+              }
+            }
+          ).catch(() => "");
+          loadingManager.advanceTask(bootTaskId, {
+            progress: 78,
+            statusText: "Memproses data & memvalidasi hak akses...",
+          });
           const stateJson = await decodeLmsStateResponse(
             rawText,
             transportKey?.privateKey ?? null
@@ -985,6 +1199,10 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               user: stateJson.user,
               snapshot: stateJson.snapshot,
             });
+            loadingManager.advanceTask(bootTaskId, {
+              progress: 92,
+              statusText: "Menyiapkan komponen antarmuka workspace...",
+            });
             setSessionCheckError(null);
             setStorageError(null);
             currentUserRef.current = stateJson.user;
@@ -992,8 +1210,11 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setIsAuthenticated(true);
             storeRef.current = stateJson.snapshot;
             setStore(stateJson.snapshot);
+            loadingManager.completeTask(bootTaskId, "Workspace LMS siap digunakan");
             return;
           }
+        } else {
+          lastErrorStatus = stateRes.status;
         }
 
         lastTransientFailure = true;
@@ -1007,9 +1228,14 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Fallback check against /api/auth/me so valid sessions are not misclassified as signed out when state loading fails
     if (lastTransientFailure) {
       try {
+        loadingManager.advanceTask(bootTaskId, {
+          progress: 72,
+          statusText: "Memverifikasi status sesi dengan server...",
+        });
         const meRes = await fetchWithTimeout("/api/auth/me", 8_000);
         if (!isActive()) return;
         if (meRes.status === 401) {
+          loadingManager.dismissTask(bootTaskId);
           setSessionCheckError(null);
           setIsAuthenticated(false);
           return;
@@ -1018,25 +1244,41 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const meJson = (await meRes.json().catch(() => ({}))) as {
             ok?: boolean;
             user?: UserAccount;
+            expiresAtUnix?: number;
+            remainingSeconds?: number;
           };
           if (meJson.ok && meJson.user) {
             setSessionCheckError(null);
             currentUserRef.current = meJson.user;
             setCurrentUser(meJson.user);
             setIsAuthenticated(true);
+            if (typeof meJson.expiresAtUnix === "number") {
+              setSessionExpiresAtUnix(meJson.expiresAtUnix);
+              setSessionRemainingSeconds(
+                meJson.remainingSeconds ?? Math.max(0, meJson.expiresAtUnix - Math.floor(Date.now() / 1000))
+              );
+            }
+            loadingManager.completeTask(bootTaskId, "Sesi diverifikasi");
             setStorageError(
               "Sesi aktif, namun data LMS sementara gagal dimuat dari server. Silakan muat ulang."
             );
             return;
           }
+        } else {
+          lastErrorStatus = meRes.status;
         }
       } catch {
         // Handled below via sessionCheckError
       }
       if (isActive()) {
-        setSessionCheckError(
-          "Koneksi ke server sedang terganggu saat memverifikasi sesi Anda. Data tidak hilang â€” coba muat ulang."
-        );
+        const msg =
+          "Koneksi ke server sedang terganggu saat memverifikasi sesi Anda. Data tidak hilang — coba muat ulang.";
+        setSessionCheckError(msg);
+        loadingManager.failTask(bootTaskId, {
+          message: msg,
+          kind: classifyLoadingError(new Error(msg), lastErrorStatus).kind,
+          allowRetry: true,
+        });
       }
     }
   }, [decodeLmsStateResponse]);
@@ -1063,6 +1305,27 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (async () => {
       try {
         await runSessionHydration(isActive);
+        if (isActive()) {
+          const meQuick = await fetch("/api/auth/me", {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store",
+          }).catch(() => null);
+          if (meQuick && meQuick.ok) {
+            const meData = (await meQuick.json().catch(() => ({}))) as {
+              ok?: boolean;
+              expiresAtUnix?: number;
+              remainingSeconds?: number;
+            };
+            if (isActive() && meData.ok && typeof meData.expiresAtUnix === "number") {
+              setSessionExpiresAtUnix(meData.expiresAtUnix);
+              setSessionRemainingSeconds(
+                meData.remainingSeconds ??
+                  Math.max(0, meData.expiresAtUnix - Math.floor(Date.now() / 1000))
+              );
+            }
+          }
+        }
       } finally {
         if (isActive()) setIsStoreHydrated(true);
       }
@@ -1072,6 +1335,46 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       hydrationSeqRef.current += 1;
     };
   }, [runSessionHydration]);
+
+  // Enforce 24-hour session timeout countdown in UI matching backend JWT/session expiration
+  useEffect(() => {
+    if (!isAuthenticated || !sessionExpiresAtUnix) {
+      setSessionRemainingSeconds(null);
+      return;
+    }
+    const tick = () => {
+      const rem = Math.max(0, sessionExpiresAtUnix - Math.floor(Date.now() / 1000));
+      setSessionRemainingSeconds(rem);
+      if (rem <= 300 && rem > 0 && warnedTwoMinuteRef.current !== sessionExpiresAtUnix) {
+        warnedTwoMinuteRef.current = sessionExpiresAtUnix;
+        notifyAction(
+          "warning",
+          "Sesi login Anda tersisa kurang dari 5 menit (batas maksimal 24 jam). Harap simpan pekerjaan Anda."
+        );
+      }
+      if (rem === 0 && !expiredRedirectingRef.current) {
+        expiredRedirectingRef.current = true;
+        currentUserRef.current = GUEST_USER;
+        setCurrentUser(GUEST_USER);
+        setIsAuthenticated(false);
+        setSessionExpiresAtUnix(null);
+        storeRef.current = EMPTY_SNAPSHOT;
+        setStore(EMPTY_SNAPSHOT);
+        if (
+          typeof window !== "undefined" &&
+          !window.location.pathname.startsWith("/login")
+        ) {
+          const next = `${window.location.pathname}${window.location.search || ""}`;
+          window.location.replace(
+            `/login?reason=session_expired&next=${encodeURIComponent(next)}`
+          );
+        }
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [isAuthenticated, sessionExpiresAtUnix, notifyAction]);
 
   // Auto-recover when network comes back or user returns to the tab after a transient session check failure
   useEffect(() => {
@@ -1171,13 +1474,76 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ): Promise<ActionResult<T>> => {
       pendingMutationsRef.current += 1;
       lastRawStateTextRef.current = "";
+
+      const nonBlockingActions = new Set([
+        "RECORD_MATERIAL_PROGRESS",
+        "START_QUIZ_ATTEMPT",
+        "SUBMIT_QUIZ_ATTEMPT",
+        "RECORD_PROCTORING_VIOLATION",
+      ]);
+      const actionLabels: Record<string, string> = {
+        ADD_USER: "Menambahkan akun pengguna...",
+        IMPORT_USERS_BATCH: "Mengimpor akun peserta massal...",
+        BULK_UPDATE_USER_STATUS: "Memperbarui status akun peserta...",
+        DELETE_USER: "Menghapus akun pengguna...",
+        BULK_DELETE_USERS: "Menghapus akun terpilih...",
+        ANONYMIZE_USER_PDP: "Memproses anonimisasi data UU PDP...",
+        ASSIGN_LEARNING_MODULES: "Menugaskan modul pembelajaran...",
+        SUBMIT_FOR_APPROVAL: "Mengajukan persetujuan Head Admin...",
+        START_APPROVAL_REVIEW: "Memulai review program...",
+        DECIDE_APPROVAL: "Menyimpan keputusan persetujuan...",
+        RESTORE_TO_DRAFT: "Mengembalikan status ke Draft...",
+        DELETE_SUBMISSIONS_BULK: "Menghapus riwayat pengumpulan...",
+        SUBMIT_QUIZ_ATTEMPT: "Mengirimkan jawaban & menghitung nilai...",
+        RECORD_MATERIAL_PROGRESS: "Menyimpan progres belajar...",
+      };
+      const isBlocking = !nonBlockingActions.has(action);
+      const taskId = loadingManager.startTask({
+        kind: "action",
+        scope: `action:${action}`,
+        title: actionLabels[action] || "Menyimpan perubahan ke database...",
+        statusText: "Mengirim data ke server LMS...",
+        mode: "determinate",
+        progress: 22,
+        blocking: isBlocking,
+      });
+
+      const controller = new AbortController();
+      const timeoutHandle = setTimeout(() => {
+        controller.abort(
+          new DOMException("Permintaan melebihi batas waktu (30 detik).", "AbortError")
+        );
+      }, 30_000);
+
       try {
         const res = await fetch("/api/lms/actions", {
           method: "POST",
           credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ action, payload }),
         });
+        loadingManager.advanceTask(taskId, {
+          progress: 70,
+          statusText: "Memproses respons & memvalidasi izin...",
+        });
+        if (res.status === 401 && isAuthenticated && !expiredRedirectingRef.current) {
+          loadingManager.failTask(taskId, {
+            message: "Sesi login telah berakhir. Mengarahkan ke halaman masuk...",
+            kind: "unauthorized",
+            allowRetry: false,
+          });
+          expiredRedirectingRef.current = true;
+          currentUserRef.current = GUEST_USER;
+          setCurrentUser(GUEST_USER);
+          setIsAuthenticated(false);
+          setSessionExpiresAtUnix(null);
+          if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+            const next = `${window.location.pathname}${window.location.search || ""}`;
+            window.location.replace(`/login?reason=session_expired&next=${encodeURIComponent(next)}`);
+          }
+          return { ok: false, error: "Sesi login telah berakhir. Silakan login kembali." };
+        }
         const json = (await res.json().catch(() => ({}))) as {
           ok?: boolean;
           error?: string;
@@ -1185,12 +1551,34 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           data?: T;
           user?: UserAccount;
           snapshot?: LMSStoreSnapshot;
+          sessionInvalidated?: boolean;
         };
         if (!res.ok || !json.ok) {
           const errMsg = json.error || `Gagal menjalankan aksi ${action} (HTTP ${res.status}).`;
+          loadingManager.failTask(taskId, {
+            message: errMsg,
+            kind: classifyLoadingError(new Error(errMsg), res.status).kind,
+            allowRetry: false,
+          });
+          setTimeout(() => loadingManager.dismissTask(taskId), 2600);
           notifyAction("error", errMsg);
           await refreshStateFromServer();
           return { ok: false, error: errMsg };
+        }
+        if (json.sessionInvalidated) {
+          loadingManager.completeTask(taskId, "Sesi diperbarui");
+          expiredRedirectingRef.current = true;
+          currentUserRef.current = GUEST_USER;
+          setCurrentUser(GUEST_USER);
+          setIsAuthenticated(false);
+          setSessionExpiresAtUnix(null);
+          setSessionRemainingSeconds(null);
+          storeRef.current = EMPTY_SNAPSHOT;
+          setStore(EMPTY_SNAPSHOT);
+          if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+            window.location.replace("/login?reason=password_changed");
+          }
+          return { ok: true, warnings: json.warnings, data: json.data };
         }
         if (json.user) {
           currentUserRef.current = json.user;
@@ -1202,16 +1590,24 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           storeRef.current = json.snapshot;
           setStore(json.snapshot);
         }
+        loadingManager.completeTask(taskId, "Perubahan tersimpan");
         return { ok: true, warnings: json.warnings, data: json.data };
-      } catch {
-        const msg = "Gagal terhubung ke server database LMS.";
-        notifyAction("error", msg);
-        return { ok: false, error: msg };
+      } catch (err) {
+        const classified = classifyLoadingError(err);
+        loadingManager.failTask(taskId, {
+          message: classified.message,
+          kind: classified.kind,
+          allowRetry: false,
+        });
+        setTimeout(() => loadingManager.dismissTask(taskId), 3200);
+        notifyAction("error", classified.message);
+        return { ok: false, error: classified.message };
       } finally {
+        clearTimeout(timeoutHandle);
         pendingMutationsRef.current = Math.max(0, pendingMutationsRef.current - 1);
       }
     },
-    [notifyAction, refreshStateFromServer]
+    [isAuthenticated, notifyAction, refreshStateFromServer]
   );
 
   const enqueueServerAction = useCallback(
@@ -1223,14 +1619,27 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const res = await fetch("/api/lms/actions", {
             method: "POST",
             credentials: "same-origin",
-            headers: { "Content-Type": "application/json" },
+            headers: withCsrfHeaders({ "Content-Type": "application/json" }),
             body: JSON.stringify({ action, payload }),
           });
+          if (res.status === 401 && isAuthenticated && !expiredRedirectingRef.current) {
+            expiredRedirectingRef.current = true;
+            currentUserRef.current = GUEST_USER;
+            setCurrentUser(GUEST_USER);
+            setIsAuthenticated(false);
+            setSessionExpiresAtUnix(null);
+            if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+              const next = `${window.location.pathname}${window.location.search || ""}`;
+              window.location.replace(`/login?reason=session_expired&next=${encodeURIComponent(next)}`);
+            }
+            return;
+          }
           const json = (await res.json().catch(() => ({}))) as {
             ok?: boolean;
             error?: string;
             user?: UserAccount;
             snapshot?: LMSStoreSnapshot;
+            sessionInvalidated?: boolean;
           };
           if (!res.ok || !json.ok) {
             notifyAction(
@@ -1238,6 +1647,20 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               json.error || `Perubahan ${action} ditolak oleh server dan dikembalikan.`
             );
             await refreshStateFromServer();
+            return;
+          }
+          if (json.sessionInvalidated) {
+            expiredRedirectingRef.current = true;
+            currentUserRef.current = GUEST_USER;
+            setCurrentUser(GUEST_USER);
+            setIsAuthenticated(false);
+            setSessionExpiresAtUnix(null);
+            setSessionRemainingSeconds(null);
+            storeRef.current = EMPTY_SNAPSHOT;
+            setStore(EMPTY_SNAPSHOT);
+            if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+              window.location.replace("/login?reason=password_changed");
+            }
             return;
           }
           if (json.user) {
@@ -1317,7 +1740,8 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       role?: UserRole,
       email?: string,
       password?: string,
-      rememberMe?: boolean
+      rememberMe?: boolean,
+      turnstileToken?: string
     ): Promise<ActionResult> => {
       const verifyCtrl = new AbortController();
       const verifyTimer = setTimeout(() => verifyCtrl.abort(), 15_000);
@@ -1327,12 +1751,13 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           credentials: "same-origin",
           cache: "no-store",
           signal: verifyCtrl.signal,
-          headers: { "Content-Type": "application/json" },
+          headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             ...(role ? { role } : {}),
             email: email || "",
             password: password || "",
             rememberMe: Boolean(rememberMe),
+            ...(turnstileToken ? { turnstileToken } : {}),
           }),
         });
         clearTimeout(verifyTimer);
@@ -1340,10 +1765,12 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const contentType = res.headers.get("content-type") || "";
         const json = contentType.includes("application/json")
           ? ((await res.json().catch(() => ({}))) as {
-              ok?: boolean;
-              error?: string;
-              user?: UserAccount;
-            })
+            ok?: boolean;
+            error?: string;
+            user?: UserAccount;
+            expiresAtUnix?: number;
+            expiresInSeconds?: number;
+          })
           : {};
         if (!res.ok || !json.ok || !json.user) {
           if (res.status >= 500 || !contentType.includes("application/json")) {
@@ -1381,11 +1808,19 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         clearLMSStoreFromStorage();
+        expiredRedirectingRef.current = false;
         hydrationSeqRef.current += 1;
         setSessionCheckError(null);
         currentUserRef.current = json.user;
         setCurrentUser(json.user);
         setIsAuthenticated(true);
+        if (typeof json.expiresAtUnix === "number") {
+          setSessionExpiresAtUnix(json.expiresAtUnix);
+          setSessionRemainingSeconds(
+            json.expiresInSeconds ??
+              Math.max(0, json.expiresAtUnix - Math.floor(Date.now() / 1000))
+          );
+        }
         setIsStoreHydrated(true);
         // Kick off state snapshot sync in background without blocking post-login redirect
         void refreshStateFromServer({ silent: true });
@@ -1408,19 +1843,61 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logout = useCallback(async () => {
     hydrationSeqRef.current += 1;
+    const logoutId = loadingManager.startTask({
+      kind: "action",
+      scope: "auth:logout",
+      title: "Mengakhiri sesi...",
+      statusText: "Mencabut token autentikasi di server...",
+      mode: "determinate",
+      progress: 45,
+      blocking: true,
+    });
     try {
-      await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: withCsrfHeaders(),
+      });
+      loadingManager.completeTask(logoutId, "Sesi berakhir");
     } catch {
-      // ignore network error during logout
+      loadingManager.dismissTask(logoutId);
     }
+    loadingManager.clearAllTasks();
     clearLMSStoreFromStorage();
     setSessionCheckError(null);
+    setSessionExpiresAtUnix(null);
+    setSessionRemainingSeconds(null);
     currentUserRef.current = GUEST_USER;
     setCurrentUser(GUEST_USER);
     setIsAuthenticated(false);
     storeRef.current = EMPTY_SNAPSHOT;
     setStore(EMPTY_SNAPSHOT);
   }, []);
+
+  const applyAuthenticatedUserAndSnapshot = useCallback(
+    (params: {
+      user: UserAccount;
+      snapshot?: LMSStoreSnapshot;
+      expiresAtUnix?: number;
+    }) => {
+      expiredRedirectingRef.current = false;
+      currentUserRef.current = params.user;
+      setCurrentUser(params.user);
+      setIsAuthenticated(true);
+      if (params.snapshot) {
+        lastRawStateTextRef.current = "";
+        storeRef.current = params.snapshot;
+        setStore(params.snapshot);
+      }
+      if (typeof params.expiresAtUnix === "number") {
+        setSessionExpiresAtUnix(params.expiresAtUnix);
+        setSessionRemainingSeconds(
+          Math.max(0, params.expiresAtUnix - Math.floor(Date.now() / 1000))
+        );
+      }
+    },
+    []
+  );
 
   const updateOwnProfile = (patch: {
     fullName?: string;
@@ -1463,20 +1940,19 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       enrollments: prev.enrollments.map((e) =>
         e.traineeId === actor.id
           ? {
-              ...e,
-              fullName: nextName,
-              phoneNumber: updated.phoneNumber,
-              gender: updated.gender,
-              companyId: updated.companyId,
-              placementId: updated.placementId,
-              jobPositionId: updated.jobPositionId,
-              jobLevelId: updated.jobLevelId,
-            }
+            ...e,
+            fullName: nextName,
+            phoneNumber: updated.phoneNumber,
+            gender: updated.gender,
+            companyId: updated.companyId,
+            placementId: updated.placementId,
+            jobPositionId: updated.jobPositionId,
+            jobLevelId: updated.jobLevelId,
+          }
           : e
       ),
     }));
     enqueueServerAction("UPDATE_OWN_PROFILE", patch as Record<string, unknown>);
-    notifyAction("success", patch.password ? "Profil/kata sandi diperbarui." : "Profil pribadi diperbarui.");
     return { ok: true, data: updated };
   };
 
@@ -1771,13 +2247,13 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const denied =
         category === "programs"
           ? requireAnyPermission<{ updatedCount: number; totalSelected?: number }>(
-              ["manage_master_data", "manage_training_programs"],
-              "Izin mengubah status Master Data ditolak."
-            )
+            ["manage_master_data", "manage_training_programs"],
+            "Izin mengubah status Master Data ditolak."
+          )
           : requirePermission<{ updatedCount: number; totalSelected?: number }>(
-              "manage_master_data",
-              "Izin mengubah status Master Data ditolak."
-            );
+            "manage_master_data",
+            "Izin mengubah status Master Data ditolak."
+          );
       if (denied) return denied;
       return executeServerActionDirect<{ updatedCount: number; totalSelected?: number }>(
         "BULK_TOGGLE_MASTER_STATUS",
@@ -1795,13 +2271,13 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const denied =
         category === "programs"
           ? requireAnyPermission<{ importedCount: number; skippedCount: number }>(
-              ["manage_master_data", "manage_training_programs"],
-              "Izin mengimpor Master Data ditolak."
-            )
+            ["manage_master_data", "manage_training_programs"],
+            "Izin mengimpor Master Data ditolak."
+          )
           : requirePermission<{ importedCount: number; skippedCount: number }>(
-              "manage_master_data",
-              "Izin mengimpor Master Data ditolak."
-            );
+            "manage_master_data",
+            "Izin mengimpor Master Data ditolak."
+          );
       if (denied) return denied;
       return executeServerActionDirect<{ importedCount: number; skippedCount: number }>(
         "IMPORT_MASTER_BATCH",
@@ -1835,6 +2311,55 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true, data: cleanUser };
   };
 
+  const addUserWithAssignment = useCallback<LMSContextType["addUserWithAssignment"]>(
+    async ({ user, initialLearningAssignment }) => {
+      const denied = requirePermission<{
+        user: UserAccount;
+        initialAssignments?: LearningAssignmentRecord[];
+        emailInvite?: { sent: boolean; provider: string };
+        generatedCredentials?: {
+          username?: string;
+          email: string;
+          temporaryPassword: string;
+          isAutoGeneratedPassword: boolean;
+        };
+      }>("manage_users", "Izin menambah akun pengguna ditolak.");
+      if (denied) return denied;
+      return executeServerActionDirect("ADD_USER", {
+        user,
+        initialLearningAssignment,
+      });
+    },
+    [executeServerActionDirect]
+  );
+
+  const assignLearningModules = useCallback<LMSContextType["assignLearningModules"]>(
+    async ({ userId, assignment }) => {
+      const denied = requireAnyPermission<{ assignedCount: number }>(
+        ["manage_enrollments", "manage_users"],
+        "Izin menugaskan modul ditolak."
+      );
+      if (denied) return denied;
+      return executeServerActionDirect("ASSIGN_LEARNING_MODULES", {
+        userId,
+        assignment,
+      });
+    },
+    [executeServerActionDirect]
+  );
+
+  const anonymizeUserPdp = useCallback<LMSContextType["anonymizeUserPdp"]>(
+    async (userId, reason) => {
+      const denied = requirePermission<{ userId: string; anonymizedAt: string }>(
+        "manage_pdp_privacy",
+        "Anda tidak memiliki izin mengelola anonimisasi data UU PDP."
+      );
+      if (denied) return denied;
+      return executeServerActionDirect("ANONYMIZE_USER_PDP", { userId, reason });
+    },
+    [executeServerActionDirect]
+  );
+
   const updateUserAccount = (
     userId: string,
     patch: Partial<Omit<UserAccount, "id" | "createdAt">>
@@ -1862,6 +2387,21 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true };
   };
 
+  const updateUserAccountDirect = useCallback<LMSContextType["updateUserAccountDirect"]>(
+    async (userId, patch) => {
+      const denied = requirePermission<UserAccount>(
+        "manage_users",
+        "Izin mengubah akun ditolak."
+      );
+      if (denied) return denied;
+      return executeServerActionDirect<UserAccount>("UPDATE_USER", {
+        userId,
+        patch,
+      });
+    },
+    [executeServerActionDirect]
+  );
+
   const toggleUserStatus = (userId: string): ActionResult => {
     const denied = requirePermission("manage_users", "Izin ditolak.");
     if (denied) return denied;
@@ -1880,16 +2420,55 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true };
   };
 
+  const toggleUserStatusDirect = useCallback<LMSContextType["toggleUserStatusDirect"]>(
+    async (userId) => {
+      const denied = requirePermission<UserAccount>("manage_users", "Izin ditolak.");
+      if (denied) return denied;
+      return executeServerActionDirect<UserAccount>("TOGGLE_USER_STATUS", {
+        userId,
+      });
+    },
+    [executeServerActionDirect]
+  );
+
   const importUsersBatch = useCallback(
     async (
       rows: BulkUserImportRowInput[]
-    ): Promise<ActionResult<{ importedCount: number; skippedCount: number; users: UserAccount[] }>> => {
-      const denied = requirePermission<{ importedCount: number; skippedCount: number; users: UserAccount[] }>(
+    ): Promise<
+      ActionResult<{
+        importedCount: number;
+        skippedCount: number;
+        users: UserAccount[];
+        generatedCredentials?: Array<{
+          userId: string;
+          fullName: string;
+          username: string;
+          email: string;
+          temporaryPassword: string;
+          role: UserRole;
+          isActive: boolean;
+        }>;
+      }>
+    > => {
+      const denied = requirePermission<{
+        importedCount: number;
+        skippedCount: number;
+        users: UserAccount[];
+        generatedCredentials?: Array<{
+          userId: string;
+          fullName: string;
+          username: string;
+          email: string;
+          temporaryPassword: string;
+          role: UserRole;
+          isActive: boolean;
+        }>;
+      }>(
         "manage_users",
         "Izin mengimpor akun pengguna ditolak."
       );
       if (denied) return denied;
-      return executeServerActionDirect<{ importedCount: number; skippedCount: number; users: UserAccount[] }>(
+      return executeServerActionDirect(
         "IMPORT_USERS_BATCH",
         { rows }
       );
@@ -2034,18 +2613,18 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     status: ApprovalStatus,
     rejectionReason?: string
   ): ActionResult => {
-    if (status === "Approved" || status === "Rejected") {
+    if (status === "Approved" || status === "Rejected" || status === "Revision Required" || status === "Under Review") {
       const denied = requirePermission(
         "approve_module",
-        "Hanya Kepala Admin berwenang memverifikasi modul."
+        "Hanya Kepala Admin berwenang memutuskan persetujuan modul."
       );
       if (denied) return denied;
     } else {
       const denied = requirePermission("manage_module", "Izin mengubah status modul ditolak.");
       if (denied) return denied;
     }
-    if (status === "Rejected" && !rejectionReason?.trim()) {
-      return { ok: false, error: "Alasan penolakan modul wajib diisi." };
+    if ((status === "Rejected" || status === "Revision Required") && !rejectionReason?.trim()) {
+      return { ok: false, error: "Alasan penolakan atau catatan revisi wajib diisi." };
     }
     commitStore((prev) => ({
       ...prev,
@@ -2054,9 +2633,18 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? {
             ...m,
             verificationStatus: status,
-            verifiedBy: currentUserRef.current.id,
-            verifiedAt: formatDateTimeNow().slice(0, 10),
-            rejectionReason: status === "Rejected" ? rejectionReason?.trim() : undefined,
+            verifiedBy:
+              status === "Approved" || status === "Rejected" || status === "Revision Required"
+                ? currentUserRef.current.id
+                : m.verifiedBy,
+            verifiedAt:
+              status === "Approved" || status === "Rejected" || status === "Revision Required"
+                ? formatDateTimeNow().slice(0, 10)
+                : m.verifiedAt,
+            rejectionReason:
+              status === "Rejected" || status === "Revision Required"
+                ? rejectionReason?.trim()
+                : undefined,
           }
           : m
       ),
@@ -2064,6 +2652,169 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     enqueueServerAction("VERIFY_MODULE", { id, status, rejectionReason });
     return { ok: true };
   };
+
+  const refreshServerNotifications = useCallback(async () => {
+    if (!isAuthenticated) {
+      setServerNotifications([]);
+      return;
+    }
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        notifications?: PersistentNotification[];
+      };
+      if (json.ok && Array.isArray(json.notifications)) {
+        setServerNotifications(json.notifications);
+      }
+    } catch {
+      // Non-fatal notification sync
+    }
+  }, [isAuthenticated]);
+
+  const markServerNotificationsRead = useCallback(async (ids: string[] | "all") => {
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(ids === "all" ? { all: true } : { ids }),
+      });
+      if (!res.ok) return;
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        notifications?: PersistentNotification[];
+      };
+      if (json.ok && Array.isArray(json.notifications)) {
+        setServerNotifications(json.notifications);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isStoreHydrated || !isAuthenticated) {
+      setServerNotifications([]);
+      return;
+    }
+    void refreshServerNotifications();
+    const timer = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        void refreshServerNotifications();
+      }
+    }, 20000);
+    return () => clearInterval(timer);
+  }, [isStoreHydrated, isAuthenticated, refreshServerNotifications]);
+
+  const callApprovalEndpoint = useCallback(
+    async (payload: Record<string, unknown>): Promise<ActionResult> => {
+      try {
+        const res = await fetch("/api/approval", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: withCsrfHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify(payload),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+          snapshot?: LMSStoreSnapshot;
+        };
+        if (!res.ok || !json.ok) {
+          return { ok: false, error: json.error || `Gagal memproses approval (HTTP ${res.status}).` };
+        }
+        if (json.snapshot) {
+          storeRef.current = json.snapshot;
+          setStore(json.snapshot);
+        } else {
+          await refreshStateFromServer({ silent: true });
+        }
+        void refreshServerNotifications();
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "Koneksi gagal saat memproses persetujuan." };
+      }
+    },
+    [refreshServerNotifications, refreshStateFromServer]
+  );
+
+  const submitForApproval: LMSContextType["submitForApproval"] = useCallback(
+    async ({ entityType, entityId, notes }) => {
+      if (entityType === "library") {
+        return callApprovalEndpoint({ operation: "submit", entityType, entityId, notes });
+      }
+      const res = await executeServerActionDirect("SUBMIT_FOR_APPROVAL", {
+        entityType,
+        entityId: String(entityId),
+        notes,
+      });
+      if (res.ok) void refreshServerNotifications();
+      return res;
+    },
+    [callApprovalEndpoint, executeServerActionDirect, refreshServerNotifications]
+  );
+
+  const startApprovalReview: LMSContextType["startApprovalReview"] = useCallback(
+    async ({ entityType, entityId, notes }) => {
+      if (entityType === "library") {
+        return callApprovalEndpoint({ operation: "start_review", entityType, entityId, notes });
+      }
+      const res = await executeServerActionDirect("START_APPROVAL_REVIEW", {
+        entityType,
+        entityId: String(entityId),
+        notes,
+      });
+      if (res.ok) void refreshServerNotifications();
+      return res;
+    },
+    [callApprovalEndpoint, executeServerActionDirect, refreshServerNotifications]
+  );
+
+  const decideApproval: LMSContextType["decideApproval"] = useCallback(
+    async ({ entityType, entityId, toStatus, reason, notes }) => {
+      if (entityType === "library") {
+        return callApprovalEndpoint({
+          operation: "decide",
+          entityType,
+          entityId,
+          toStatus,
+          reason,
+          notes,
+        });
+      }
+      const res = await executeServerActionDirect("DECIDE_APPROVAL", {
+        entityType,
+        entityId: String(entityId),
+        toStatus,
+        reason,
+        notes,
+      });
+      if (res.ok) void refreshServerNotifications();
+      return res;
+    },
+    [callApprovalEndpoint, executeServerActionDirect, refreshServerNotifications]
+  );
+
+  const restoreToDraft: LMSContextType["restoreToDraft"] = useCallback(
+    async ({ entityType, entityId }) => {
+      if (entityType === "library") {
+        return callApprovalEndpoint({ operation: "restore_draft", entityType, entityId });
+      }
+      const res = await executeServerActionDirect("RESTORE_TO_DRAFT", {
+        entityType,
+        entityId: String(entityId),
+      });
+      if (res.ok) void refreshServerNotifications();
+      return res;
+    },
+    [callApprovalEndpoint, executeServerActionDirect, refreshServerNotifications]
+  );
 
   const addMaterial = (
     mat: Omit<ModuleMaterial, "id">,
@@ -2083,10 +2834,10 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: nextNumericId(prev.materials),
         ...(schedule && schedule.enabled !== false && schedule.startDate && schedule.startTime
           ? {
-              scheduleDate: schedule.startDate,
-              scheduleStartTime: schedule.startTime,
-              scheduleEndTime: schedule.endTime,
-            }
+            scheduleDate: schedule.startDate,
+            scheduleStartTime: schedule.startTime,
+            scheduleEndTime: schedule.endTime,
+          }
           : {}),
       };
       const nextMats = [...prev.materials, created];
@@ -2183,10 +2934,10 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         zoomMeetingTitle: quizData.zoomMeetingTitle,
         ...(schedule && schedule.enabled !== false && schedule.startDate && schedule.startTime
           ? {
-              scheduleDate: schedule.startDate,
-              scheduleStartTime: schedule.startTime,
-              scheduleEndTime: schedule.endTime,
-            }
+            scheduleDate: schedule.startDate,
+            scheduleStartTime: schedule.startTime,
+            scheduleEndTime: schedule.endTime,
+          }
           : {}),
       };
       return { ...prev, materials: [...prev.materials, newMat] };
@@ -2242,10 +2993,10 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         requiredCheckpointTitle: examData.requiredCheckpointTitle,
         ...(schedule && schedule.enabled !== false && schedule.startDate && schedule.startTime
           ? {
-              scheduleDate: schedule.startDate,
-              scheduleStartTime: schedule.startTime,
-              scheduleEndTime: schedule.endTime,
-            }
+            scheduleDate: schedule.startDate,
+            scheduleStartTime: schedule.startTime,
+            scheduleEndTime: schedule.endTime,
+          }
           : {}),
       };
       return { ...prev, materials: [...prev.materials, created] };
@@ -2556,6 +3307,25 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       estimatedMinutes: payload.estimatedMinutes ?? 25,
       passingGrade: payload.passingGrade ?? 75,
       attemptLimit: payload.attemptLimit ?? 0,
+      shareCode: payload.shareCode,
+      difficulty: payload.difficulty,
+      questionCount: payload.questionCount,
+      startAt: payload.startAt,
+      endAt: payload.endAt,
+      approvalStatus:
+        payload.approvalStatus ||
+        (payload.submitForApproval
+          ? "Pending Approval"
+          : currentUserRef.current.role === "kepala_admin"
+            ? "Draft"
+            : "Draft"),
+      activityType: payload.activityType,
+      attachmentUrl: payload.attachmentUrl,
+      submissionFormat: payload.submissionFormat,
+      dueAt: payload.dueAt,
+      rubricCriteria: payload.rubricCriteria,
+      invitedAudience: payload.invitedAudience,
+      gamesConfig: payload.gamesConfig,
       createdBy: currentUserRef.current.id,
       createdAt: formatDateTimeNow().slice(0, 10),
     };
@@ -2567,10 +3337,10 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const withPkg = { ...prev, quizPackages: [...prev.quizPackages, created] };
       return cleanLinked.length > 0
         ? syncCategoriesAndWeightsInSnapshot(
-            withPkg,
-            cleanLinked,
-            currentUserRef.current
-          )
+          withPkg,
+          cleanLinked,
+          currentUserRef.current
+        )
         : withPkg;
     });
     enqueueServerAction("CREATE_QUIZ_PACKAGE", {
@@ -2637,10 +3407,10 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       return affected.length > 0
         ? syncCategoriesAndWeightsInSnapshot(
-            nextBase,
-            affected,
-            currentUserRef.current
-          )
+          nextBase,
+          affected,
+          currentUserRef.current
+        )
         : nextBase;
     });
     enqueueServerAction("UPDATE_QUIZ_PACKAGE_MODULES", {
@@ -3701,7 +4471,41 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true };
   };
 
+  const recordMaterialProgress = useCallback<LMSContextType["recordMaterialProgress"]>(
+    async (params) => {
+      return executeServerActionDirect("RECORD_MATERIAL_PROGRESS", params);
+    },
+    [executeServerActionDirect]
+  );
+
   const toggleMaterialComplete = (enrollmentId: number, materialId: number): ActionResult => {
+    const enr = storeRef.current.enrollments.find((e) => e.id === enrollmentId);
+    const mat = storeRef.current.materials.find((m) => m.id === materialId);
+    if (!enr || !mat) {
+      return { ok: false, error: "Enrollment atau materi tidak ditemukan." };
+    }
+    const isAlreadyDone = (enr.completedMaterialIds || []).includes(materialId);
+    if (!isAlreadyDone && currentUserRef.current.role === "trainee") {
+      const lock = getMaterialLockState(enrollmentId, materialId);
+      if (lock?.locked) {
+        return { ok: false, error: lock.reason || "Materi ini masih terkunci." };
+      }
+    }
+    if (isAlreadyDone && currentUserRef.current.role === "trainee") {
+      const modMats = storeRef.current.materials.filter((m) => m.moduleId === enr.moduleId);
+      const laterDone = modMats.some(
+        (m) =>
+          m.sequenceOrder > mat.sequenceOrder &&
+          (enr.completedMaterialIds || []).includes(m.id)
+      );
+      if (laterDone) {
+        return {
+          ok: false,
+          error:
+            "Materi tidak dapat dibatalkan selesai karena materi selanjutnya sudah selesai.",
+        };
+      }
+    }
     commitStore((prev) => ({
       ...prev,
       enrollments: prev.enrollments.map((e) => {
@@ -3791,6 +4595,11 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       moduleMaterials: modMats,
       completedMaterialIds: enr.completedMaterialIds || [],
       enrollmentId: enr.id,
+      enrollment: enr,
+      submissions: store.assessmentSubmissions.filter((s) => s.enrollmentId === enr.id),
+      quizPackages: store.quizPackages,
+      learningAssignments: store.learningAssignments || [],
+      allEnrollments: store.enrollments.filter((e) => e.traineeId === enr.traineeId),
       schedules: store.schedules,
     });
   };
@@ -3873,36 +4682,51 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // ==================== HELPERS ====================
 
   const getCompanyName = useCallback(
-    (id: number) => store.companies.find((c) => c.id === id)?.companyName || "PT Mitra Operasional",
+    (id?: number | null) => {
+      if (!id || id <= 0) return "Belum Diisi";
+      return store.companies.find((c) => c.id === id)?.companyName || "Belum Diisi";
+    },
     [store.companies]
   );
   const getPlacementName = useCallback(
-    (id: number) => store.placements.find((p) => p.id === id)?.placementName || "Jakarta",
+    (id?: number | null) => {
+      if (!id || id <= 0) return "Belum Diisi";
+      return store.placements.find((p) => p.id === id)?.placementName || "Belum Diisi";
+    },
     [store.placements]
   );
   const getPositionName = useCallback(
-    (id: number) => store.jobPositions.find((jp) => jp.id === id)?.positionName || "Staff Teknis",
+    (id?: number | null) => {
+      if (!id || id <= 0) return "Belum Diisi";
+      return store.jobPositions.find((jp) => jp.id === id)?.positionName || "Belum Diisi";
+    },
     [store.jobPositions]
   );
   const getPositionDepartment = useCallback(
-    (id: number) => store.jobPositions.find((jp) => jp.id === id)?.department || "Operasional",
+    (id?: number | null) => {
+      if (!id || id <= 0) return "Belum Diisi";
+      return store.jobPositions.find((jp) => jp.id === id)?.department || "Belum Diisi";
+    },
     [store.jobPositions]
   );
   const getLevelName = useCallback(
-    (id: number) => store.jobLevels.find((jl) => jl.id === id)?.levelName || "Staff",
+    (id?: number | null) => {
+      if (!id || id <= 0) return "Belum Diisi";
+      return store.jobLevels.find((jl) => jl.id === id)?.levelName || "Belum Diisi";
+    },
     [store.jobLevels]
   );
   const getUserDivision = useCallback(
     (user?: Pick<UserAccount, "division" | "jobPositionId"> | null) => {
       const explicit = user?.division?.trim();
       if (explicit) return explicit;
-      if (user?.jobPositionId) {
+      if (user?.jobPositionId && user.jobPositionId > 0) {
         return (
           store.jobPositions.find((jp) => jp.id === user.jobPositionId)?.department ||
-          "Operasional"
+          "Belum Diisi"
         );
       }
-      return "Operasional";
+      return "Belum Diisi";
     },
     [store.jobPositions]
   );
@@ -3936,9 +4760,12 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       refreshStateFromServer,
       currentUser,
       isAuthenticated,
+      sessionExpiresAtUnix,
+      sessionRemainingSeconds,
       can,
       loginWithRole,
       logout,
+      applyAuthenticatedUserAndSnapshot,
       updateOwnProfile,
       companies: store.companies,
       placements: store.placements,
@@ -3960,11 +4787,25 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       crosswordClues: store.crosswordClues,
       sopGames: store.sopGames,
       assessmentSubmissions: store.assessmentSubmissions,
+      quizAttemptSessions: store.quizAttemptSessions || [],
       enrollments: store.enrollments,
       reports: store.reports,
       auditLogs: store.auditLogs,
       tieredPrograms: store.tieredPrograms || [],
       personalNotesByUserMaterial: store.personalNotesByUserMaterial || {},
+      approvalHistories: store.approvalHistories || [],
+      assessmentDistributions: store.assessmentDistributions || [],
+      trainerCertifications: store.trainerCertifications || [],
+      learningAssignments: store.learningAssignments || [],
+      materialProgressLogs: store.materialProgressLogs || [],
+      serverNotifications,
+      unreadServerNotificationCount: serverNotifications.filter((n) => !n.isRead).length,
+      refreshServerNotifications,
+      markServerNotificationsRead,
+      submitForApproval,
+      startApprovalReview,
+      decideApproval,
+      restoreToDraft,
       addMasterCompany,
       updateMasterCompany,
       toggleMasterCompanyStatus,
@@ -3985,9 +4826,14 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       bulkToggleMasterStatus,
       importMasterBatch,
       addUserAccount,
+      addUserWithAssignment,
+      assignLearningModules,
+      anonymizeUserPdp,
       importUsersBatch,
       updateUserAccount,
+      updateUserAccountDirect,
       toggleUserStatus,
+      toggleUserStatusDirect,
       bulkUpdateUserStatus,
       deleteUserAccount,
       bulkDeleteUsers,
@@ -4021,7 +4867,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createQuizPackage,
       updateQuizPackageModules,
       deleteQuizPackage,
-    duplicateQuizPackage,
+      duplicateQuizPackage,
       getModuleActiveCategories,
       enableModuleCategory,
       removeModuleCategory,
@@ -4057,7 +4903,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       recordAssessmentSubmission,
       updateAssessmentSubmissionScore,
       deleteAssessmentSubmission,
-    deleteAssessmentSubmissionsBulk,
+      deleteAssessmentSubmissionsBulk,
       updateAllEnrollmentQuizScores,
       updateTranscriptCategoryLabel,
       upsertManualTranscriptEntry,
@@ -4079,6 +4925,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       revokeCertificate,
       reissueCertificate,
       toggleMaterialComplete,
+      recordMaterialProgress,
       saveMaterialNote,
       recordProctoringViolation,
       clearProctoringViolations,
@@ -4102,12 +4949,15 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       isStoreHydrated,
+      serverNotifications,
       sessionCheckError,
       retrySessionHydration,
       storageError,
       actionNotice,
       currentUser,
       isAuthenticated,
+      sessionExpiresAtUnix,
+      sessionRemainingSeconds,
       store,
       trainers,
       refreshStateFromServer,

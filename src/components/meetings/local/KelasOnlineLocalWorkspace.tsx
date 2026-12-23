@@ -2,6 +2,7 @@
 
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { ContentLoading, OpenBookAnimation } from "@/components/loading";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
@@ -22,7 +23,6 @@ import {
   Hand,
   KeyRound,
   LayoutGrid,
-  Loader2,
   Lock,
   MessageSquare,
   Mic,
@@ -66,6 +66,7 @@ import {
   VirtualRoomStatus,
   VirtualRoomVisibility,
 } from "@/lib/meeting-types";
+import { withCsrfHeaders } from "@/lib/client-csrf";
 import {
   LocalMediaDeviceOption,
   useLocalWebRtcRoom,
@@ -307,6 +308,7 @@ function KelasOnlineLocalWorkspaceInner({
   const [reactionsOpen, setReactionsOpen] = useState(false);
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [hostMenuOpen, setHostMenuOpen] = useState(false);
+  const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
   const [liveElapsedSec, setLiveElapsedSec] = useState(0);
 
   const webRtcSupported =
@@ -383,7 +385,7 @@ function KelasOnlineLocalWorkspaceInner({
       if (activeRecRoomCode) {
         void fetch(`/api/meetings/${encodeURIComponent(activeRecRoomCode)}/events`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ eventType: "recording_started" }),
         }).catch(() => undefined);
       }
@@ -392,7 +394,7 @@ function KelasOnlineLocalWorkspaceInner({
       if (activeRecRoomCode) {
         void fetch(`/api/meetings/${encodeURIComponent(activeRecRoomCode)}/events`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ eventType: "recording_stopped" }),
         }).catch(() => undefined);
       }
@@ -704,6 +706,27 @@ function KelasOnlineLocalWorkspaceInner({
     }
   }, []);
 
+  useEffect(() => {
+    if (mode !== "prejoin" || !prejoinRoom || prejoinRoom.roomStatus === "ended" || prejoinRoom.canModerate) {
+      return;
+    }
+    if (prejoinRoom.hasActiveHost && !prejoinRoom.isLocked) return;
+    const id = window.setInterval(async () => {
+      try {
+        const res = await fetch(`/api/meetings/${encodeURIComponent(prejoinRoom.roomCode)}`, {
+          cache: "no-store",
+        });
+        const data = await res.json();
+        if (res.ok && data.ok && data.room) {
+          setPrejoinRoom(data.room as VirtualRoomDTO);
+        }
+      } catch {
+        // ignore transient poll error
+      }
+    }, 4000);
+    return () => window.clearInterval(id);
+  }, [mode, prejoinRoom]);
+
   // Support direct route `/kelas-online-local/[code]` and deep link `/kelas-online-local?code=LCL-...`
   const codeQueryParam = searchParams?.get("code");
   const lastHandledCodeParamRef = useRef<string | null>(null);
@@ -848,7 +871,7 @@ function KelasOnlineLocalWorkspaceInner({
     try {
       const res = await fetch("/api/meetings", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           roomName: formTitle.trim(),
           roomDescription: formDesc.trim(),
@@ -907,6 +930,8 @@ function KelasOnlineLocalWorkspaceInner({
     try {
       const res = await fetch(`/api/meetings/${encodeURIComponent(room.roomCode)}`, {
         method: "DELETE",
+        credentials: "same-origin",
+        headers: withCsrfHeaders(),
       });
       const data = await res.json();
       if (res.ok && data.ok) {
@@ -1041,16 +1066,15 @@ function KelasOnlineLocalWorkspaceInner({
     if (!ok) setChatInput(text);
   };
 
-  const handleLeaveLive = async () => {
-    const ok = await confirm({
-      title: "Keluar dari Kelas Online Local?",
-      message: "Waktu keluar dan durasi kehadiran Anda akan tercatat otomatis di data absensi.",
-      confirmLabel: "Ya, Keluar",
-      cancelLabel: "Tetap di Sini",
-      variant: "warning",
-    });
-    if (!ok) return;
-    await rtc.leaveRoom();
+  const isSessionHostActor = Boolean(
+    rtc.room &&
+      (rtc.room.hostUserId === currentUser?.id ||
+        currentUser?.role === "trainer" ||
+        currentUser?.role === "admin" ||
+        currentUser?.role === "kepala_admin")
+  );
+
+  const navigateAfterLeave = () => {
     if (standaloneLive) {
       const code = rtc.room?.roomCode || initialCode || "";
       router.replace(
@@ -1064,12 +1088,41 @@ function KelasOnlineLocalWorkspaceInner({
     void fetchHubData();
   };
 
-  const handleEndLiveForEveryone = async () => {
+  const handleLeaveLive = async () => {
+    if (isSessionHostActor) {
+      setLeaveDialogOpen(true);
+      return;
+    }
     const ok = await confirm({
-      title: "Akhiri Kelas Untuk Semua Peserta?",
+      title: "Keluar dari Kelas Online Local?",
+      message: "Waktu keluar dan durasi kehadiran Anda akan tercatat otomatis di data absensi.",
+      confirmLabel: "Ya, Keluar",
+      cancelLabel: "Tetap di Sini",
+      variant: "warning",
+    });
+    if (!ok) return;
+    await rtc.leaveRoom();
+    navigateAfterLeave();
+  };
+
+  const handleLeaveAndLockForHost = async () => {
+    setLeaveDialogOpen(false);
+    await rtc.leaveRoom({ lockOnLeave: true });
+    navigateAfterLeave();
+  };
+
+  const handleEndLiveForEveryone = async () => {
+    if (leaveDialogOpen) {
+      setLeaveDialogOpen(false);
+      await rtc.endRoomForEveryone();
+      void fetchHubData();
+      return;
+    }
+    const ok = await confirm({
+      title: "Akhiri & Kunci Kelas Untuk Semua Peserta?",
       message:
-        "Seluruh peserta akan dikeluarkan dan sesi absensi serta durasi kelas akan ditutup final.",
-      confirmLabel: "Ya, Akhiri Semua",
+        "Seluruh peserta akan dikeluarkan, sesi otomatis terkunci sehingga Trainee tidak dapat masuk ulang sendirian, dan absensi ditutup final.",
+      confirmLabel: "Ya, Akhiri & Kunci Semua",
       cancelLabel: "Batal",
       variant: "danger",
     });
@@ -1123,15 +1176,14 @@ function KelasOnlineLocalWorkspaceInner({
   if (mode === "live") {
     if (rtc.phase === "joining") {
       return (
-        <div className="fixed inset-0 z-50 bg-[#071314] text-white flex flex-col items-center justify-center p-6 text-center space-y-4">
-          <div className="w-14 h-14 rounded-full border-4 border-teal-400 border-t-transparent animate-spin" />
-          <div className="space-y-1">
-            <h2 className="text-lg font-bold">Menghubungkan Kelas Online Local...</h2>
-            <p className="text-xs text-teal-200/75">
-              Menyiapkan koneksi WebRTC P2P dan mencatat absensi masuk Anda.
-            </p>
-          </div>
-        </div>
+        <ContentLoading
+          fullScreen
+          tone="dark"
+          size="lg"
+          title="Menghubungkan Kelas Online Local..."
+          subtitle="Menyiapkan koneksi WebRTC P2P dan mencatat absensi masuk Anda."
+          statusText="Menginisialisasi ruang konferensi lokal..."
+        />
       );
     }
 
@@ -1261,33 +1313,35 @@ function KelasOnlineLocalWorkspaceInner({
     const activeRoom = rtc.room;
     if (!activeRoom) {
       return (
-        <div className="fixed inset-0 z-50 bg-[#071314] text-white flex flex-col items-center justify-center p-6 text-center space-y-4">
-          <div className="w-14 h-14 rounded-full border-4 border-teal-400 border-t-transparent animate-spin" />
-          <div className="space-y-1">
-            <h2 className="text-lg font-bold">Menyiapkan Ruang Kelas Online Local...</h2>
-            <p className="text-xs text-teal-200/75">
-              Memuat konfigurasi WebRTC dan data kehadiran peserta.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (standaloneLive && initialCode) {
-                router.replace(buildLocalPrejoinTabUrl(initialCode));
-                return;
-              }
-              setMode("hub");
-            }}
-            className="px-4 py-2 rounded-xl bg-[#102b2d] hover:bg-[#173d40] border border-[#225256] text-xs font-semibold text-teal-100"
-          >
-            Kembali ke Pre-Join
-          </button>
-        </div>
+        <ContentLoading
+          fullScreen
+          tone="dark"
+          size="lg"
+          title="Menyiapkan Ruang Kelas Online Local..."
+          subtitle="Memuat konfigurasi WebRTC dan data kehadiran peserta."
+          statusText="Memuat ruang..."
+          footer={
+            <button
+              type="button"
+              onClick={() => {
+                if (standaloneLive && initialCode) {
+                  router.replace(buildLocalPrejoinTabUrl(initialCode));
+                  return;
+                }
+                setMode("hub");
+              }}
+              className="px-4 py-2 rounded-xl bg-[#102b2d] hover:bg-[#173d40] border border-[#225256] text-xs font-semibold text-teal-100"
+            >
+              Kembali ke Pre-Join
+            </button>
+          }
+        />
       );
     }
 
     const isHost =
       activeRoom.hostUserId === currentUser?.id ||
+      currentUser?.role === "trainer" ||
       currentUser?.role === "kepala_admin" ||
       currentUser?.role === "admin";
     const meLive = rtc.liveParticipants.find((p) => p.isLocal);
@@ -1302,7 +1356,7 @@ function KelasOnlineLocalWorkspaceInner({
         {/* Live Header */}
         <header className="shrink-0 min-h-14 px-3 sm:px-5 py-2 bg-[#0a1a1b]/95 border-b border-[#173a3d] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-white/95 border border-teal-400/50 p-1 flex items-center justify-center shrink-0 shadow-xs">
+            <div className="w-9 h-9 rounded-xl bg-white/95 border border-teal-400/50 p-1 flex items-center justify-center shrink-0 shadow-sm">
               <img src="/logo.png" alt="MEGAVISION" className="w-full h-full object-contain" />
             </div>
             <div className="min-w-0">
@@ -1366,7 +1420,7 @@ function KelasOnlineLocalWorkspaceInner({
 
         {/* Active Raised Hands quick moderation strip */}
         {raisedHandQueue.length > 0 && (
-          <div className="shrink-0 bg-amber-500/12 border-b border-amber-400/30 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="shrink-0 bg-amber-500/15 border-b border-amber-400/30 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 font-bold text-amber-300">
                 <Hand className="w-3.5 h-3.5" /> Angkat Tangan ({raisedHandQueue.length}):
@@ -2106,7 +2160,7 @@ function KelasOnlineLocalWorkspaceInner({
               }`}
             >
               {rtc.micLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <OpenBookAnimation size="xs" tone="dark" />
               ) : rtc.micEnabled ? (
                 <Mic className="w-4 h-4" />
               ) : (
@@ -2132,7 +2186,7 @@ function KelasOnlineLocalWorkspaceInner({
               }`}
             >
               {rtc.cameraLoading || rtc.bgLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <OpenBookAnimation size="xs" tone="dark" />
               ) : rtc.cameraEnabled ? (
                 <Camera className="w-4 h-4" />
               ) : (
@@ -2168,7 +2222,7 @@ function KelasOnlineLocalWorkspaceInner({
                 }`}
               >
                 {rtc.bgLoading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <OpenBookAnimation size="xs" tone="dark" />
                 ) : (
                   <Sparkles className="w-4 h-4" />
                 )}
@@ -2467,6 +2521,51 @@ function KelasOnlineLocalWorkspaceInner({
             </button>
           </div>
         </footer>
+
+        {leaveDialogOpen && (
+          <ModalPortal
+            onClose={() => setLeaveDialogOpen(false)}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="bg-[#0a1d1e] border border-[#193d40] rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl text-white">
+              <div className="space-y-1">
+                <h2 className="text-base font-bold">Keluar dari Kelas Online Local?</h2>
+                <p className="text-xs text-teal-200/75 leading-relaxed">
+                  Sebagai Trainer/Host, mengakhiri atau keluar tanpa Host lain aktif akan otomatis
+                  mengunci sesi sehingga Trainee tidak dapat mengikuti ulang atau masuk sendirian.
+                </p>
+              </div>
+
+              <div className="space-y-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void handleEndLiveForEveryone()}
+                  className="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition"
+                >
+                  <Power className="w-4 h-4" />
+                  Akhiri &amp; Kunci Kelas untuk Semua
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleLeaveAndLockForHost()}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#102c2e] hover:bg-[#173f42] border border-[#225357] text-white text-xs font-bold transition"
+                >
+                  Tinggalkan &amp; Kunci Sesi
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setLeaveDialogOpen(false)}
+                  className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-teal-200/70 hover:text-white transition"
+                >
+                  Batal
+                </button>
+              </div>
+            </div>
+          </ModalPortal>
+        )}
       </div>
     );
   }
@@ -2524,7 +2623,7 @@ function KelasOnlineLocalWorkspaceInner({
 
         {prejoinLoading ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-3">
-            <div className="w-9 h-9 rounded-full border-4 border-blue-600 border-t-transparent animate-spin mx-auto" />
+            <OpenBookAnimation size="md" label="Memuat lobi kelas..." />
             <p className="text-xs text-slate-500">Memeriksa akses & konfigurasi ruang lokal...</p>
           </div>
         ) : prejoinError || !prejoinRoom ? (
@@ -2602,7 +2701,7 @@ function KelasOnlineLocalWorkspaceInner({
                     }`}
                   >
                     {previewMicLoading ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <OpenBookAnimation size="xs" tone="dark" />
                     ) : previewMicOn ? (
                       <Mic className="w-3.5 h-3.5" />
                     ) : (
@@ -2625,7 +2724,7 @@ function KelasOnlineLocalWorkspaceInner({
                     }`}
                   >
                     {previewCamLoading || previewBgLoading ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <OpenBookAnimation size="xs" tone="dark" />
                     ) : previewCamOn ? (
                       <Camera className="w-3.5 h-3.5" />
                     ) : (
@@ -2770,18 +2869,24 @@ function KelasOnlineLocalWorkspaceInner({
               </div>
 
               {prejoinRoom.roomStatus === "ended" ? (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center space-y-3">
-                  <CheckCircle2 className="w-7 h-7 text-slate-400 mx-auto" />
-                  <p className="text-xs text-slate-600">
-                    Sesi kelas ini sudah ditutup. Anda dapat meninjau data absensi dan durasi
-                    kehadiran.
-                  </p>
+                <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-4 text-center space-y-3">
+                  <Lock className="w-7 h-7 text-rose-500 mx-auto" />
+                  <div className="space-y-1">
+                    <p className="text-xs font-bold text-slate-900">
+                      Sesi Kelas Online Local Telah Berakhir &amp; Terkunci
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      Sesi ini sudah diakhiri oleh Trainer/Host dan otomatis dikunci sehingga peserta
+                      tidak dapat mengikuti ulang. Anda dapat meninjau data absensi dan durasi
+                      kehadiran.
+                    </p>
+                  </div>
                   <Link
                     href={`/kelas-online-local/${encodeURIComponent(prejoinRoom.roomCode)}/attendance`}
                     className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
                   >
                     <ClipboardCheck className="w-3.5 h-3.5" />
-                    <span>Lihat Data Absensi & Log Sesi</span>
+                    <span>Lihat Data Absensi &amp; Log Sesi</span>
                   </Link>
                 </div>
               ) : (
@@ -2814,6 +2919,17 @@ function KelasOnlineLocalWorkspaceInner({
                     </div>
                   )}
 
+                  {!prejoinRoom.canModerate && (prejoinRoom.isLocked || !prejoinRoom.hasActiveHost) && (
+                    <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 flex items-center gap-2">
+                      <Lock className="w-4 h-4 shrink-0" />
+                      <span>
+                        {prejoinRoom.isLocked
+                          ? "Sesi ruangan terkunci oleh Trainer/Host. Trainee tidak dapat masuk atau bergabung ulang."
+                          : "Sesi terkunci sementara karena belum ada Trainer/Host aktif di kelas. Trainee tidak dapat masuk sendirian."}
+                      </span>
+                    </div>
+                  )}
+
                   {prejoinJoinError && (
                     <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 font-medium">
                       {prejoinJoinError}
@@ -2828,17 +2944,27 @@ function KelasOnlineLocalWorkspaceInner({
 
                   <button
                     type="button"
-                    disabled={joiningNow || !webRtcSupported || (prejoinRoom.isLocked && !prejoinRoom.canModerate)}
+                    disabled={
+                      joiningNow ||
+                      !webRtcSupported ||
+                      (!prejoinRoom.canModerate && (prejoinRoom.isLocked || !prejoinRoom.hasActiveHost))
+                    }
                     onClick={() => void handleStartJoinLive()}
                     className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition"
                   >
-                    <Video className="w-4 h-4" />
+                    {!prejoinRoom.canModerate && (prejoinRoom.isLocked || !prejoinRoom.hasActiveHost) ? (
+                      <Lock className="w-4 h-4" />
+                    ) : (
+                      <Video className="w-4 h-4" />
+                    )}
                     <span>
                       {joiningNow
                         ? "Menghubungkan..."
-                        : prejoinRoom.waitingRoomEnabled && !prejoinRoom.canModerate
-                          ? "Minta Masuk (Waiting Room)"
-                          : "Gabung Kelas Online Local"}
+                        : !prejoinRoom.canModerate && (prejoinRoom.isLocked || !prejoinRoom.hasActiveHost)
+                          ? "Sesi Terkunci (Menunggu Trainer / Host)"
+                          : prejoinRoom.waitingRoomEnabled && !prejoinRoom.canModerate
+                            ? "Minta Masuk (Waiting Room)"
+                            : "Gabung Kelas Online Local"}
                     </span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
@@ -2858,10 +2984,6 @@ function KelasOnlineLocalWorkspaceInner({
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 sm:p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
-              <Radio className="w-3 h-3 animate-pulse" />
-              <span>WebRTC Lokal In-App • Absensi Otomatis</span>
-            </div>
             <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
               Kelas Online Local
             </h1>
@@ -2876,7 +2998,7 @@ function KelasOnlineLocalWorkspaceInner({
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/kelas-online-local/attendance"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold shadow-xs transition"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold shadow-sm transition"
             >
               <ClipboardCheck className="w-4 h-4 text-blue-600" />
               <span>Data Absensi Otomatis</span>
@@ -2888,7 +3010,7 @@ function KelasOnlineLocalWorkspaceInner({
                   setCreateError(null);
                   setCreateModalOpen(true);
                 }}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs transition"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition"
               >
                 <Plus className="w-4 h-4" />
                 <span>Buat Kelas Local</span>
@@ -2901,7 +3023,11 @@ function KelasOnlineLocalWorkspaceInner({
               className="p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
               title="Muat Ulang"
             >
-              <RefreshCw className={`w-4 h-4 ${loadingHub ? "animate-spin" : ""}`} />
+              {loadingHub ? (
+                <OpenBookAnimation size="xs" />
+              ) : (
+                <RefreshCw className="w-4 h-4" />
+              )}
             </button>
           </div>
         </div>
@@ -3018,11 +3144,12 @@ function KelasOnlineLocalWorkspaceInner({
 
       {/* Room Cards */}
       {loadingHub ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[1, 2, 3].map((n) => (
-            <div key={n} className="h-52 rounded-2xl bg-white border border-slate-200 animate-pulse p-5" />
-          ))}
-        </div>
+        <ContentLoading
+          size="md"
+          title="Memuat Daftar Kelas Online Local..."
+          subtitle="Mengambil status sesi dan daftar ruangan terotorisasi..."
+          statusText="Menyiapkan daftar kelas..."
+        />
       ) : localRooms.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-3">
           <Video className="w-10 h-10 text-slate-300 mx-auto" />
@@ -3100,7 +3227,7 @@ function KelasOnlineLocalWorkspaceInner({
               </div>
 
               <div className="flex items-center gap-2 pt-1">
-                {r.roomStatus !== "ended" ? (
+                {r.roomStatus !== "ended" && (!r.isLocked || r.canModerate) ? (
                   <a
                     href={buildLocalPrejoinTabUrl(r.roomCode)}
                     target="_blank"
@@ -3108,15 +3235,21 @@ function KelasOnlineLocalWorkspaceInner({
                     className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition"
                   >
                     <Video className="w-3.5 h-3.5" />
-                    <span>{r.roomStatus === "active" ? "Gabung" : "Masuk"}</span>
+                    <span>
+                      {!r.canModerate && !r.hasActiveHost
+                        ? "Lobby (Menunggu Trainer)"
+                        : r.roomStatus === "active"
+                          ? "Gabung"
+                          : "Masuk"}
+                    </span>
                   </a>
                 ) : (
                   <Link
                     href={`/kelas-online-local/${encodeURIComponent(r.roomCode)}/attendance`}
                     className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold transition"
                   >
-                    <ClipboardCheck className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Lihat Absensi & Log</span>
+                    <Lock className="w-3.5 h-3.5 text-rose-500" />
+                    <span>Terkunci · Lihat Absensi</span>
                   </Link>
                 )}
 
@@ -3470,9 +3603,13 @@ export function KelasOnlineLocalWorkspace(props: KelasOnlineLocalWorkspaceProps)
   return (
     <Suspense
       fallback={
-        <div className="py-16 flex flex-col items-center justify-center gap-3">
-          <div className="w-10 h-10 rounded-full border-4 border-blue-600 border-t-transparent animate-spin" />
-          <p className="text-sm text-slate-500">Memuat Kelas Online Local...</p>
+        <div className="py-12">
+          <ContentLoading
+            size="md"
+            title="Memuat Kelas Online Local..."
+            subtitle="Menyiapkan ruang konferensi WebRTC lokal & perangkat..."
+            statusText="Memuat ruang..."
+          />
         </div>
       }
     >

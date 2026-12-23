@@ -7,7 +7,6 @@ import {
   Briefcase,
   FileText,
   Link2,
-  Loader2,
   Trash2,
   Video,
   X,
@@ -22,7 +21,9 @@ import {
   LibraryItemRecord,
   LibraryResourceItem,
 } from "@/lib/library-types";
+import { withCsrfHeaders } from "@/lib/client-csrf";
 import { ModalPortal } from "@/components/ui/ModalPortal";
+import { ActionLoading } from "@/components/loading";
 
 export interface LibraryResourceFormModalProps {
   open: boolean;
@@ -148,7 +149,7 @@ export const LibraryResourceFormModal: React.FC<LibraryResourceFormModalProps> =
     try {
       const res = await fetch(`/api/library/${parentItem.id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ resources: nextResources }),
       });
       const data = (await res.json()) as {
@@ -438,16 +439,17 @@ export const LibraryResourceFormModal: React.FC<LibraryResourceFormModalProps> =
             <button
               type="submit"
               disabled={saving}
-              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs flex items-center justify-center gap-2 transition disabled:opacity-60"
+              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm flex items-center justify-center gap-2 transition disabled:opacity-60"
             >
-              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>
-                {saving
-                  ? tr("Menyimpan...", "Saving...")
-                  : mode === "edit"
+              {saving ? (
+                <ActionLoading inline tone="dark" label={tr("Menyimpan...", "Saving...")} />
+              ) : (
+                <span>
+                  {mode === "edit"
                     ? tr("Simpan Bahan Ajar", "Save Material")
                     : tr("Tambahkan Bahan Ajar", "Add Material")}
-              </span>
+                </span>
+              )}
             </button>
           </div>
         </form>

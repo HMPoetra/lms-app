@@ -3,10 +3,10 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  Clock,
   Eye,
   EyeOff,
   KeyRound,
-  Loader2,
   LogIn,
   Mail,
 } from "lucide-react";
@@ -15,10 +15,8 @@ import Link from "next/link";
 import { useFeedback } from "@/context/FeedbackContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
-import {
-  appendDefaultEmailDomain,
-  validateLoginInput,
-} from "@/lib/lms-validation";
+import { ActionLoading } from "@/components/loading";
+import { validateLoginInput } from "@/lib/lms-validation";
 import {
   useLMS,
   UserAccount,
@@ -27,6 +25,9 @@ import {
 } from "@/context/LMSContext";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
 import { isRouteAllowedForRole } from "@/lib/lms-rbac";
+import { TurnstileWidget } from "@/components/integrations/TurnstileWidget";
+
+const REMEMBERED_IDENTIFIER_STORAGE_KEY = "mv_lms_remembered_identifier_v1";
 
 function resolveSafePostLoginRoute(rawNext: string | null, role: UserRole): string {
   const fallback = ROLE_DEFAULT_ROUTES[role] || "/dashboard";
@@ -67,20 +68,67 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState<boolean>(true);
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState<
+    "session_expired" | "password_changed" | null
+  >(null);
   const [currentYear, setCurrentYear] = useState<number>(2026);
   const [redirectNext, setRedirectNext] = useState<string | null>(null);
+  const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState<boolean>(false);
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState<string>("");
+  const [turnstileToken, setTurnstileToken] = useState<string>("");
 
   useEffect(() => {
     setCurrentYear(new Date().getFullYear());
     if (typeof window !== "undefined") {
-      const nxt = new URLSearchParams(window.location.search).get("next");
+      const sp = new URLSearchParams(window.location.search);
+      const nxt = sp.get("next");
       if (nxt) setRedirectNext(nxt);
+      const reason = sp.get("reason");
+      if (reason === "session_expired" || reason === "password_changed") {
+        setSessionExpiredNotice(reason);
+      }
+      const gErr = sp.get("google_error");
+      if (gErr) setErrorMsg(gErr);
+
+      // Secure Remember-Identifier ONLY (strictly purge any legacy password keys)
+      try {
+        window.localStorage.removeItem("megavision_lms_password");
+        window.sessionStorage.removeItem("megavision_lms_password");
+        const savedRaw = window.localStorage.getItem(REMEMBERED_IDENTIFIER_STORAGE_KEY);
+        if (savedRaw) {
+          const parsed = JSON.parse(savedRaw) as { identifier?: string; remember?: boolean };
+          if (parsed?.remember && typeof parsed.identifier === "string" && parsed.identifier) {
+            setEmail(parsed.identifier);
+            setRememberMe(true);
+          }
+        }
+      } catch {
+        // ignore storage restrictions
+      }
     }
+
+    fetch("/api/auth/config", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((cfg: { ok?: boolean; googleOAuthEnabled?: boolean; turnstileSiteKey?: string }) => {
+        if (cfg?.ok) {
+          setGoogleOAuthEnabled(Boolean(cfg.googleOAuthEnabled));
+          if (cfg.turnstileSiteKey) setTurnstileSiteKey(cfg.turnstileSiteKey);
+        }
+      })
+      .catch(() => undefined);
   }, []);
 
   // If user already holds an active verified session, automatically forward away from /login
   useEffect(() => {
     if (!isStoreHydrated || !isAuthenticated || currentUser.id === "guest" || loading) {
+      return;
+    }
+    if (
+      currentUser.accountStatus === "Pending Profile Completion" ||
+      currentUser.profileStatus === "Incomplete"
+    ) {
+      dispatchNavigationStart("/profile/complete");
+      window.location.replace("/profile/complete");
       return;
     }
     const nextParam =
@@ -90,24 +138,42 @@ export default function LoginPage() {
     const targetRoute = resolveSafePostLoginRoute(nextParam, currentUser.role);
     dispatchNavigationStart(targetRoute);
     window.location.replace(targetRoute);
-  }, [isStoreHydrated, isAuthenticated, currentUser.id, currentUser.role, loading]);
+  }, [isStoreHydrated, isAuthenticated, currentUser.id, currentUser.role, currentUser.accountStatus, loading]);
 
   const executeLogin = async (targetEmail: string, checkPassword?: string) => {
     setErrorMsg("");
-    const normalizedEmail = appendDefaultEmailDomain(targetEmail);
-    if (normalizedEmail && normalizedEmail !== email) {
-      setEmail(normalizedEmail);
-    }
+    const normalizedIdentifier = targetEmail.trim().toLowerCase();
     const validated = validateLoginInput({
-      email: normalizedEmail,
+      email: normalizedIdentifier,
       password: checkPassword ?? "",
     });
     if (!validated.ok || !validated.data) {
       const msg =
         validated.error ||
-        tr("Periksa kembali email dan kata sandi Anda.", "Please check your email and password.");
+        tr("Periksa kembali email/username dan kata sandi Anda.", "Please check your identifier and password.");
       setErrorMsg(msg);
       return;
+    }
+
+    if (turnstileSiteKey && !turnstileToken) {
+      setErrorMsg("Mohon selesaikan verifikasi keamanan Cloudflare Turnstile terlebih dahulu.");
+      return;
+    }
+
+    // Store ONLY login identifier when Remember Me is enabled — NEVER password
+    if (typeof window !== "undefined") {
+      try {
+        if (rememberMe) {
+          window.localStorage.setItem(
+            REMEMBERED_IDENTIFIER_STORAGE_KEY,
+            JSON.stringify({ identifier: validated.data.email, remember: true })
+          );
+        } else {
+          window.localStorage.removeItem(REMEMBERED_IDENTIFIER_STORAGE_KEY);
+        }
+      } catch {
+        // ignore storage errors
+      }
     }
 
     setLoading(true);
@@ -116,11 +182,12 @@ export default function LoginPage() {
         undefined,
         validated.data.email,
         validated.data.password,
-        rememberMe
+        rememberMe,
+        turnstileToken || undefined
       );
       if (!res || !res.ok) {
         const msg =
-          res?.error || tr("Email atau kata sandi salah.", "Incorrect email or password.");
+          res?.error || tr("Email/username atau kata sandi salah.", "Incorrect credentials.");
         setErrorMsg(msg);
         setLoading(false);
         return;
@@ -143,7 +210,11 @@ export default function LoginPage() {
         typeof window !== "undefined"
           ? new URLSearchParams(window.location.search).get("next")
           : null;
-      const targetRoute = resolveSafePostLoginRoute(nextParam, resolvedRole);
+      const targetRoute =
+        loggedUser?.accountStatus === "Pending Profile Completion" ||
+        loggedUser?.profileStatus === "Incomplete"
+          ? "/profile/complete"
+          : resolveSafePostLoginRoute(nextParam, resolvedRole);
       dispatchNavigationStart(targetRoute);
 
       // Use clean full-document navigation so browser sends the new HttpOnly cookie directly
@@ -220,6 +291,26 @@ export default function LoginPage() {
             </div>
           )}
 
+          {sessionExpiredNotice && !errorMsg && (
+            <div
+              role="status"
+              className="p-3.5 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 text-xs sm:text-sm font-medium flex items-start gap-2.5"
+            >
+              <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+              <span>
+                {sessionExpiredNotice === "password_changed"
+                  ? tr(
+                      "Kata sandi Anda telah diperbarui. Demi keamanan, seluruh sesi aktif diinvalidasi — silakan masuk kembali dengan kata sandi baru.",
+                      "Your password was changed. Active sessions have been invalidated for security — please sign in with your new password."
+                    )
+                  : tr(
+                      "Sesi login 24 jam Anda telah berakhir. Identitas login Anda tetap diingat; silakan masukkan kata sandi kembali.",
+                      "Your 24-hour login session has expired. Please re-authenticate to continue."
+                    )}
+              </span>
+            </div>
+          )}
+
           {errorMsg && (
             <div
               role="alert"
@@ -233,25 +324,20 @@ export default function LoginPage() {
           <form onSubmit={handleFormSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="login-email" className="block text-sm font-semibold text-slate-800">
-                Email
+                {tr("Email atau Username", "Email or Username")}
               </label>
               <div className="relative">
                 <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5" />
                 <input
                   id="login-email"
+                  name="username"
                   type="text"
                   inputMode="email"
                   required
-                  autoComplete="email"
+                  autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  onBlur={() => {
-                    const trimmed = email.trim();
-                    if (trimmed && !trimmed.includes("@")) {
-                      setEmail(appendDefaultEmailDomain(trimmed));
-                    }
-                  }}
-                  placeholder="nama@lms.id"
+                  placeholder="nama@lms.id atau username"
                   className="w-full pl-11 pr-4 py-3 rounded-xl bg-white border border-slate-300 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 outline-none transition"
                 />
               </div>
@@ -265,6 +351,7 @@ export default function LoginPage() {
                 <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5" />
                 <input
                   id="login-password"
+                  name="password"
                   type={showPassword ? "text" : "password"}
                   required
                   autoComplete="current-password"
@@ -295,25 +382,63 @@ export default function LoginPage() {
                 onChange={(e) => setRememberMe(e.target.checked)}
                 className="w-4 h-4 rounded border-slate-300 accent-blue-600"
               />
-              <span>{tr("Ingat saya di perangkat ini", "Keep me signed in")}</span>
+              <span>{tr("Ingat Saya Pada Perangkat Ini", "Remember Me on This Device")}</span>
             </label>
+
+            {turnstileSiteKey && (
+              <TurnstileWidget
+                siteKey={turnstileSiteKey}
+                onToken={setTurnstileToken}
+              />
+            )}
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3.5 px-4 rounded-xl shadow-xs transition disabled:opacity-70 text-base"
+              className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3.5 px-4 rounded-xl shadow-sm transition disabled:opacity-70 text-base"
             >
               {loading ? (
-                <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                <ActionLoading
+                  inline
+                  tone="dark"
+                  label={tr("Sedang Masuk...", "Signing In...")}
+                />
               ) : (
-                <LogIn className="w-5 h-5 shrink-0" />
+                <>
+                  <LogIn className="w-5 h-5 shrink-0" />
+                  <span>{tr("Masuk", "Sign In")}</span>
+                </>
               )}
-              <span>
-                {loading
-                  ? tr("Sedang Masuk...", "Signing In...")
-                  : tr("Masuk", "Sign In")}
-              </span>
             </button>
+
+            <div className="relative py-1">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-slate-200" />
+              </div>
+              <div className="relative flex justify-center text-xs">
+                <span className="bg-white px-2.5 text-slate-400">
+                  {tr("atau", "or")}
+                </span>
+              </div>
+            </div>
+
+            <a
+              href={`/api/auth/google/start?mode=login${redirectNext ? `&next=${encodeURIComponent(redirectNext)}` : ""}`}
+              className="w-full flex items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-semibold py-3 px-4 text-sm transition"
+            >
+              <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-slate-100 text-xs font-bold text-slate-700 border border-slate-200">
+                G
+              </span>
+              <span>Continue with Google</span>
+            </a>
+            {!googleOAuthEnabled && (
+              <p className="text-[11px] text-center text-slate-400">
+                {tr(
+                  "Akun Google hanya berlaku untuk akun LMS yang sudah dihubungkan di Profil Saya.",
+                  "Google Sign-In works after connecting Google in Profile Settings."
+                )}
+              </p>
+            )}
           </form>
 
           <div className="pt-4 border-t border-slate-100 text-center space-y-2">

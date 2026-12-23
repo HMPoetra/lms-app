@@ -204,7 +204,7 @@ function RaportPrintContent() {
                 <img
                   src="/logo.png"
                   alt="MEGAVISION Logo"
-                  className="w-full h-full object-contain filter drop-shadow-xs"
+                  className="w-full h-full object-contain filter drop-shadow-sm"
                 />
               </div>
               <div>
@@ -215,7 +215,7 @@ function RaportPrintContent() {
                   MEGAVISION TRAINING CENTER (TC) INDONESIA
                 </div>
                 <div className="text-[11px] text-slate-500 font-medium">
-                  Jl. Terusan Buah Batu No. 128, Bandung • www.megavision.net.id
+                  Jl. Batununggal Indah Raya No.396, Batununggal, Kec. Bandung Kidul, Kota Bandung, Jawa Barat 40266 • training@megavision.net.id
                 </div>
               </div>
             </div>

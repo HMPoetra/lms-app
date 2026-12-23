@@ -39,7 +39,12 @@ import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } fr
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
-import { matchUserAgainstInvitationRule } from "@/lib/lms-audience";
+import {
+  formatOptionalMinutes,
+  getScheduleSyllabusComponents,
+  matchUserAgainstInvitationRule,
+} from "@/lib/lms-audience";
+import { resolveModuleApprovalStatus } from "@/lib/lms-approval";
 import { FutureLeaderTraineeSection } from "@/components/trainee/FutureLeaderTraineeSection";
 import type {
   TraineeKindChartDatum,
@@ -56,14 +61,18 @@ const TraineeOverviewCharts = dynamic(
     ssr: false,
     loading: () => (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-5 h-[284px] rounded-2xl border border-slate-200 bg-white p-5 lms-skeleton" />
-        <div className="lg:col-span-7 h-[284px] rounded-2xl border border-slate-200 bg-white p-5 lms-skeleton" />
+        <div className="lg:col-span-5">
+          <DataLoading variant="chart" heightClass="h-[284px]" label="Memuat ringkasan jenis modul..." />
+        </div>
+        <div className="lg:col-span-7">
+          <DataLoading variant="chart" heightClass="h-[284px]" label="Memuat progres evaluasi..." />
+        </div>
       </div>
     ),
   }
 );
 import { useFeedback } from "@/context/FeedbackContext";
-import { dispatchNavigationStart } from "@/components/LoadingIndicators";
+import { DataLoading, dispatchNavigationStart } from "@/components/loading";
 import { StaggerContainer, StaggerItem } from "@/components/motion/MotionPrimitives";
 import {
   buildTraineeModuleTranscript,
@@ -173,6 +182,8 @@ export function TraineePortalClient({
     moduleWeights,
     moduleEnabledCategories,
     assessmentSubmissions,
+    learningAssignments,
+    materialProgressLogs,
     getQuizPackagesForModule,
     getModuleActiveCategories,
     evaluateEnrollmentEligibility,
@@ -344,7 +355,7 @@ export function TraineePortalClient({
   const approvedModules = useMemo(
     () =>
       modules.filter((m) => {
-        if (m.verificationStatus === "Archived") return false;
+        if (resolveModuleApprovalStatus(m) !== "Approved") return false;
         if (m.invitedAudience?.mode === "targeted") {
           return matchUserAgainstInvitationRule(
             activeTrainee,
@@ -352,7 +363,7 @@ export function TraineePortalClient({
             jobPositions
           ).matched;
         }
-        return m.verificationStatus === "Approved";
+        return true;
       }),
     [modules, activeTrainee, jobPositions]
   );
@@ -515,9 +526,31 @@ export function TraineePortalClient({
 
   const totalQueueCount = unifiedQueue.length;
   const completedQueueCount = unifiedQueue.filter((it) => isQueueItemDone(it)).length;
+  const lockedQueueCount = unifiedQueue.filter((it) => !isQueueItemDone(it) && Boolean(queueLockMap.get(it.key)?.locked)).length;
+  const inProgressQueueCount = Math.max(0, totalQueueCount - completedQueueCount - lockedQueueCount);
   const remainingQueueCount = Math.max(0, totalQueueCount - completedQueueCount);
   const progressPercent =
     totalQueueCount > 0 ? Math.round((completedQueueCount / totalQueueCount) * 100) : 0;
+
+  const myAssignments = useMemo(() => {
+    return (learningAssignments || [])
+      .filter((a) => a.userId === activeTrainee.id)
+      .sort((a, b) => a.sequenceOrder - b.sequenceOrder);
+  }, [learningAssignments, activeTrainee.id]);
+
+  const activeAssignment = useMemo(() => {
+    if (!activeModule) return null;
+    return myAssignments.find((a) => a.moduleId === activeModule.id) || null;
+  }, [myAssignments, activeModule]);
+
+  const recentProgressLogs = useMemo(() => {
+    const logs = (materialProgressLogs || []).filter(
+      (log) =>
+        log.userId === activeTrainee.id &&
+        (!activeModule || log.moduleId === activeModule.id)
+    );
+    return [...logs].sort((a, b) => b.id - a.id).slice(0, 6);
+  }, [materialProgressLogs, activeTrainee.id, activeModule]);
 
   const remainingMinutes = unifiedQueue
     .filter((it) => !isQueueItemDone(it))
@@ -927,7 +960,7 @@ export function TraineePortalClient({
                                     : "bg-slate-100 text-slate-600"
                               }`}
                             >
-                              {pct}% â€¢ {statusText}
+                              {pct}% • {statusText}
                             </span>
                           </div>
                           <div className="text-sm font-semibold text-slate-900 leading-snug break-words">
@@ -948,7 +981,7 @@ export function TraineePortalClient({
               {/* Mobile bottom-sheet picker */}
               {modulePickerOpen && (
                 <div
-                  className="sm:hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-end"
+                  className="sm:hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-end"
                   onClick={() => setModulePickerOpen(false)}
                 >
                   <div
@@ -1017,7 +1050,7 @@ export function TraineePortalClient({
                                         : "bg-slate-200/80 text-slate-700"
                                   }`}
                                 >
-                                  {pct}% â€¢ {statusText}
+                                  {pct}% • {statusText}
                                 </span>
                               </div>
                               <div className="text-sm font-semibold text-slate-900 leading-snug break-words">
@@ -1112,17 +1145,21 @@ export function TraineePortalClient({
               <BookOpen className="w-6 h-6 text-slate-400" />
             </div>
             <h2 className="text-base sm:text-lg font-bold text-slate-900">
-              Belum Ada Program Pelatihan Terdaftar
+              {myAssignments.length === 0
+                ? "Belum ada modul pembelajaran yang ditugaskan."
+                : "Menyiapkan Modul Pembelajaran Anda"}
             </h2>
             <p className="text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
-              Pilih modul pelatihan yang tersedia di katalog atau program undangan di bawah ini untuk mulai belajar.
+              {myAssignments.length === 0
+                ? "Admin atau Trainer belum menetapkan penugasan modul awal untuk akun Anda. Anda dapat menunggu penugasan atau memilih modul yang tersedia di katalog di bawah."
+                : "Penugasan modul dari Admin telah tersedia. Buka modul pertama sesuai urutan penugasan di bawah untuk mulai belajar."}
             </p>
             {approvedModules.length > 0 && (
               <div className="pt-1">
                 <button
                   type="button"
                   onClick={() => setCatalogOpen(true)}
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs transition"
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Lihat Katalog Modul ({approvedModules.length})</span>
@@ -1130,6 +1167,56 @@ export function TraineePortalClient({
               </div>
             )}
           </div>
+
+          {myAssignments.length > 0 && (
+            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">
+                Daftar Penugasan Pembelajaran ({myAssignments.length})
+              </h3>
+              <div className="space-y-2">
+                {myAssignments.map((assign) => {
+                  const mod = modules.find((m) => m.id === assign.moduleId);
+                  if (!mod) return null;
+                  return (
+                    <div
+                      key={assign.id}
+                      className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white font-semibold tabular-nums">
+                            Urutan #{assign.sequenceOrder}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-semibold capitalize">
+                            Prioritas: {assign.priority}
+                          </span>
+                          {assign.startDate && (
+                            <span className="text-slate-600">Mulai: {assign.startDate}</span>
+                          )}
+                          {assign.dueDate && (
+                            <span className="text-amber-700 font-medium">Batas: {assign.dueDate}</span>
+                          )}
+                        </div>
+                        <div className="text-sm font-bold text-slate-900 truncate">
+                          {mod.moduleCode} • {mod.moduleTitle}
+                        </div>
+                        {assign.notes && (
+                          <div className="text-xs text-slate-600">{assign.notes}</div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleJoinOrOpenFutureLeaderModule(mod.id)}
+                        className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition shrink-0"
+                      >
+                        Buka Modul
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <FutureLeaderTraineeSection
             activeTrainee={activeTrainee}
@@ -1262,7 +1349,7 @@ export function TraineePortalClient({
                         <span className="text-slate-600 tabular-nums">
                           <strong className="text-blue-700">{progressPercent}%</strong>
                           {remainingQueueCount > 0 && remainingMinutes > 0
-                            ? ` â€¢ Sisa sekitar ${formatDurationId(remainingMinutes)}`
+                            ? ` • Sisa sekitar ${formatDurationId(remainingMinutes)}`
                             : ""}
                         </span>
                       </div>
@@ -1287,7 +1374,7 @@ export function TraineePortalClient({
                               ? "Langkah Berikutnya"
                               : "Mulai dari Sini"}
                           </span>
-                          <span className="text-slate-400">â€¢</span>
+                          <span className="text-slate-400">•</span>
                           <span className="font-semibold text-slate-700 tabular-nums whitespace-nowrap">
                             Pelajaran #{nextActionableItem.queueOrder}
                           </span>
@@ -1298,9 +1385,11 @@ export function TraineePortalClient({
                               {nextItemStyle.groupLabel}
                             </span>
                           )}
-                          <span className="text-slate-500 whitespace-nowrap">
-                            {nextActionableItem.estimatedMinutes} menit
-                          </span>
+                          {formatOptionalMinutes(nextActionableItem.estimatedMinutes, "lower") && (
+                            <span className="text-slate-500 whitespace-nowrap">
+                              {formatOptionalMinutes(nextActionableItem.estimatedMinutes, "lower")}
+                            </span>
+                          )}
                         </div>
                         <div className="text-sm sm:text-base font-bold text-slate-900 leading-snug break-words">
                           {nextActionableItem.title}
@@ -1311,7 +1400,7 @@ export function TraineePortalClient({
                         <Link
                           href={nextItemHref}
                           onClick={() => dispatchNavigationStart(nextItemHref)}
-                          className="w-full sm:w-auto justify-center px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs inline-flex items-center gap-2 transition whitespace-nowrap"
+                          className="w-full sm:w-auto justify-center px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm inline-flex items-center gap-2 transition whitespace-nowrap"
                         >
                           <Play className="w-4 h-4 shrink-0" />
                           <span>
@@ -1403,7 +1492,7 @@ export function TraineePortalClient({
                       </span>
                     </div>
                     <div className="text-xs text-blue-100 truncate">
-                      {gradeMeta.predicate} â€¢ Min. {activeModule.passingGrade}
+                      {gradeMeta.predicate} • Min. {activeModule.passingGrade}
                     </div>
                   </StaggerItem>
 
@@ -1432,7 +1521,9 @@ export function TraineePortalClient({
                     </div>
                     <div className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums leading-tight">
                       {remainingQueueCount > 0
-                        ? formatDurationId(remainingMinutes)
+                        ? remainingMinutes > 0
+                          ? formatDurationId(remainingMinutes)
+                          : "Fleksibel"
                         : "Selesai"}
                     </div>
                     <div className="text-xs text-slate-500">
@@ -1531,6 +1622,103 @@ export function TraineePortalClient({
                     </div>
                   </div>
                 )}
+
+                {/* PROGRES BERJENJANG & RIWAYAT AKTIVITAS PEMBELAJARAN */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                  <div className="lg:col-span-5 bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-sm space-y-3">
+                    <h2 className="text-base font-bold text-slate-900">
+                      Status Progres Pelajaran
+                    </h2>
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                        <div className="text-lg font-bold text-emerald-700 tabular-nums">
+                          {completedQueueCount}
+                        </div>
+                        <div className="text-[11px] font-semibold text-emerald-800">Completed</div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200">
+                        <div className="text-lg font-bold text-blue-700 tabular-nums">
+                          {inProgressQueueCount}
+                        </div>
+                        <div className="text-[11px] font-semibold text-blue-800">In Progress</div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200">
+                        <div className="text-lg font-bold text-slate-700 tabular-nums">
+                          {lockedQueueCount}
+                        </div>
+                        <div className="text-[11px] font-semibold text-slate-700">Locked</div>
+                      </div>
+                    </div>
+                    {activeAssignment && (
+                      <div className="rounded-xl border border-blue-200/80 bg-blue-50/50 p-3 text-xs space-y-1">
+                        <div className="font-semibold text-blue-900 flex flex-wrap items-center justify-between gap-2">
+                          <span>Penugasan #{activeAssignment.sequenceOrder} • Prioritas {activeAssignment.priority}</span>
+                          {activeAssignment.dueDate && (
+                            <span className="text-amber-800">Deadline: {activeAssignment.dueDate}</span>
+                          )}
+                        </div>
+                        {activeAssignment.assignedTrainerId && (
+                          <div className="text-slate-600">
+                            Trainer Penanggung Jawab: {getUserName(activeAssignment.assignedTrainerId)}
+                          </div>
+                        )}
+                        {activeAssignment.notes && (
+                          <div className="text-slate-700">{activeAssignment.notes}</div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="lg:col-span-7 bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-base font-bold text-slate-900">
+                        Riwayat Aktivitas Pembelajaran
+                      </h2>
+                      <span className="text-xs text-slate-500 tabular-nums">
+                        {recentProgressLogs.length} catatan terbaru
+                      </span>
+                    </div>
+                    {recentProgressLogs.length === 0 ? (
+                      <div className="p-4 rounded-xl border border-dashed border-slate-200 text-xs text-slate-500 text-center">
+                        Belum ada aktivitas pembelajaran tercatat pada modul ini.
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                        {recentProgressLogs.map((log) => {
+                          const mat = materials.find((m) => m.id === log.materialId);
+                          const eventLabel =
+                            log.eventType === "completed"
+                              ? "Diselesaikan"
+                              : log.eventType === "media_heartbeat"
+                                ? "Menonton/Menyimak"
+                                : log.eventType === "blocked_attempt"
+                                  ? "Akses Terkunci"
+                                  : log.eventType === "uncompleted"
+                                    ? "Dibatalkan Selesai"
+                                    : "Dibuka";
+                          return (
+                            <div
+                              key={log.id}
+                              className="px-3 py-2 rounded-xl border border-slate-200/80 bg-slate-50/70 flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-semibold text-slate-800 truncate">
+                                  {mat?.materialTitle || `Materi #${log.materialId}`}
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  {eventLabel} • Progres {log.progressPercent}%
+                                </div>
+                              </div>
+                              <span className="text-[11px] text-slate-400 shrink-0 tabular-nums">
+                                {log.createdAt}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
 
                 {/* 4. DETAIL 2 KOLOM: SYARAT + NILAI (KIRI) & JADWAL + MEETING + MODUL LAIN (KANAN) */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
@@ -1762,6 +1950,29 @@ export function TraineePortalClient({
                           <div className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200/80 px-2.5 py-1 rounded-lg">
                             {linkedBatchSchedule.batchCode}
                           </div>
+                          {(() => {
+                            const comps = getScheduleSyllabusComponents(
+                              linkedBatchSchedule,
+                              materials,
+                              tieredPrograms
+                            );
+                            if (comps.length === 0) return null;
+                            return (
+                              <div className="flex flex-wrap gap-1.5">
+                                {comps.map((c, idx) => (
+                                  <span
+                                    key={`tp-sched-comp-${idx}`}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-[11px] font-semibold text-indigo-900"
+                                  >
+                                    <span>{c.title}</span>
+                                    <span className="text-[10px] font-bold text-indigo-600">
+                                      ({c.contentType})
+                                    </span>
+                                  </span>
+                                ))}
+                              </div>
+                            );
+                          })()}
                           <div className="space-y-2.5 text-xs sm:text-sm text-slate-600">
                             <div className="flex items-start gap-2.5">
                               <Calendar className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
@@ -1788,7 +1999,7 @@ export function TraineePortalClient({
                               <div className="min-w-0">
                                 <div className="text-xs text-slate-500">Lokasi / Ruang</div>
                                 <div className="font-semibold text-slate-900 break-words">
-                                  {getPlacementName(linkedBatchSchedule.placementId)} â€¢{" "}
+                                  {getPlacementName(linkedBatchSchedule.placementId)} •{" "}
                                   {linkedBatchSchedule.roomOrLink}
                                 </div>
                               </div>
@@ -1848,7 +2059,10 @@ export function TraineePortalClient({
                                     #{mItem.queueOrder} {mItem.title}
                                   </div>
                                   <div className="text-xs text-slate-500">
-                                    {mDone ? "Sudah selesai" : `${mItem.estimatedMinutes} menit`}
+                                    {mDone
+                                      ? "Sudah selesai"
+                                      : formatOptionalMinutes(mItem.estimatedMinutes, "lower") ||
+                                        "Siap dipelajari"}
                                   </div>
                                 </div>
                                 <ChevronRight className="w-4 h-4 text-blue-600 shrink-0" />
@@ -1963,35 +2177,35 @@ export function TraineePortalClient({
                     {
                       id: "all",
                       label: `Semua (${unifiedQueue.length})`,
-                      activeCls: "bg-white text-slate-900 font-semibold shadow-xs",
+                      activeCls: "bg-white text-slate-900 font-semibold shadow-sm",
                     },
                     {
                       id: "material",
                       label: `Materi (${
                         unifiedQueue.filter((i) => getQueueVisualKind(i) === "material").length
                       })`,
-                      activeCls: "bg-white text-sky-700 font-semibold shadow-xs",
+                      activeCls: "bg-white text-sky-700 font-semibold shadow-sm",
                     },
                     {
                       id: "quiz",
                       label: `Kuis (${
                         unifiedQueue.filter((i) => getQueueVisualKind(i) === "quiz").length
                       })`,
-                      activeCls: "bg-white text-violet-700 font-semibold shadow-xs",
+                      activeCls: "bg-white text-violet-700 font-semibold shadow-sm",
                     },
                     {
                       id: "games",
                       label: `Games (${
                         unifiedQueue.filter((i) => getQueueVisualKind(i) === "games").length
                       })`,
-                      activeCls: "bg-white text-orange-700 font-semibold shadow-xs",
+                      activeCls: "bg-white text-orange-700 font-semibold shadow-sm",
                     },
                     {
                       id: "exam",
                       label: `Ujian (${
                         unifiedQueue.filter((i) => getQueueVisualKind(i) === "exam").length
                       })`,
-                      activeCls: "bg-white text-rose-700 font-semibold shadow-xs",
+                      activeCls: "bg-white text-rose-700 font-semibold shadow-sm",
                     },
                   ] as const
                 ).map((f) => (
@@ -2085,7 +2299,7 @@ export function TraineePortalClient({
                           {!lockState.locked && isDone && !isPendingReview && (
                             <span
                               title="Selesai"
-                              className="absolute -bottom-1 -right-1 w-4.5 h-4.5 rounded-full bg-emerald-500 border-2 border-white text-white flex items-center justify-center shadow-2xs"
+                              className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white text-white flex items-center justify-center shadow-sm"
                             >
                               <CheckCircle2 className="w-3 h-3" />
                             </span>
@@ -2105,11 +2319,13 @@ export function TraineePortalClient({
                               }`}
                             >
                               {vStyle.groupLabel}
-                              {visualKind !== "exam" ? ` â€¢ ${subtypeLabel}` : ""}
+                              {visualKind !== "exam" ? ` • ${subtypeLabel}` : ""}
                             </span>
-                            <span className="whitespace-nowrap">
-                              {item.estimatedMinutes} menit
-                            </span>
+                            {formatOptionalMinutes(item.estimatedMinutes, "lower") && (
+                              <span className="whitespace-nowrap">
+                                {formatOptionalMinutes(item.estimatedMinutes, "lower")}
+                              </span>
+                            )}
                           </div>
 
                           <div
@@ -2126,7 +2342,7 @@ export function TraineePortalClient({
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-200/90 text-slate-700 border border-slate-300">
                                 <Lock className="w-3 h-3 shrink-0" />
-                                <span>Terkunci</span>
+                                <span>Locked (Terkunci)</span>
                               </span>
                               {lockState.reason && (
                                 <span className="text-xs text-slate-500 leading-snug">
@@ -2137,7 +2353,7 @@ export function TraineePortalClient({
                           ) : item.kind === "quiz" && isPendingReview ? (
                             <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
                               <Hourglass className="w-3 h-3 shrink-0" />
-                              <span>Menunggu koreksi trainer</span>
+                              <span>In Progress • Menunggu koreksi trainer</span>
                             </span>
                           ) : item.kind === "quiz" && matchedSub ? (
                             <span
@@ -2149,7 +2365,7 @@ export function TraineePortalClient({
                             >
                               <CheckCircle2 className="w-3 h-3 shrink-0" />
                               <span>
-                                Skor: {matchedSub.score}/100
+                                {isQuizPassed ? "Completed" : "In Progress"} • Skor: {matchedSub.score}/100
                                 {!isQuizPassed ? ` (Minimal ${subPassingGrade})` : ""}
                               </span>
                             </span>
@@ -2164,19 +2380,19 @@ export function TraineePortalClient({
                             >
                               <ShieldCheck className="w-3 h-3 shrink-0" />
                               <span>
-                                Skor: {activeEnrollment.finalExamScore}/100 (
+                                {activeEnrollment.finalExamPassed ? "Completed" : "In Progress"} • Skor: {activeEnrollment.finalExamScore}/100 (
                                 {activeEnrollment.finalExamPassed ? "Lulus" : "Remedial"})
                               </span>
                             </span>
                           ) : isDone ? (
                             <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                               <CheckCircle2 className="w-3 h-3 shrink-0" />
-                              <span>Selesai</span>
+                              <span>Completed</span>
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
                               <Play className="w-3 h-3 shrink-0" />
-                              <span>Belum dikerjakan</span>
+                              <span>In Progress</span>
                             </span>
                           )}
                         </div>
@@ -2217,7 +2433,7 @@ export function TraineePortalClient({
                         key={item.key}
                         href={lessonHref}
                         onClick={() => dispatchNavigationStart(lessonHref)}
-                        className={`group w-full text-left p-4 rounded-2xl border transition-all flex items-start gap-3 sm:gap-4 bg-white border-slate-200/90 ${vStyle.stripClass} hover:border-blue-400 hover:bg-blue-50/20 hover:shadow-xs`}
+                        className={`group w-full text-left p-4 rounded-2xl border transition-all flex items-start gap-3 sm:gap-4 bg-white border-slate-200/90 ${vStyle.stripClass} hover:border-blue-400 hover:bg-blue-50/20 hover:shadow-sm`}
                       >
                         {cardInner}
                       </Link>
@@ -2295,7 +2511,7 @@ export function TraineePortalClient({
                       <button
                         type="button"
                         onClick={() => setModulePickerOpen(true)}
-                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs transition"
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition"
                       >
                         <Layers className="w-4 h-4 shrink-0" />
                         <span>Pilih Ruang Belajar</span>
@@ -2336,7 +2552,7 @@ export function TraineePortalClient({
                       <Link
                         href={learnPageHref}
                         onClick={() => dispatchNavigationStart(learnPageHref)}
-                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs transition"
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition"
                       >
                         <Play className="w-4 h-4 shrink-0" />
                         <span>Mulai Belajar Modul Ini</span>
@@ -2369,7 +2585,7 @@ export function TraineePortalClient({
                           {mod?.moduleCode || `MOD-${enr.moduleId}`}
                         </span>
                         <span className="text-xs text-slate-600 whitespace-nowrap">
-                          {enr.method} â€¢ {enr.hours} Jam
+                          {enr.method} • {enr.hours} Jam
                         </span>
                       </div>
                       <h2 className="text-lg sm:text-2xl font-bold text-slate-900 tracking-tight leading-snug break-words">
@@ -2380,7 +2596,7 @@ export function TraineePortalClient({
                         <strong className="text-slate-700">
                           {getUserName(enr.trainerId)}
                         </strong>{" "}
-                        â€¢ Aktivitas terakhir: {selectedWorkedEntry.lastActivityAt}
+                        • Aktivitas terakhir: {selectedWorkedEntry.lastActivityAt}
                       </p>
                     </div>
 
@@ -2396,7 +2612,7 @@ export function TraineePortalClient({
                                 : "bg-rose-50 border-rose-200 text-rose-700"
                         }`}
                       >
-                        {Number(selectedWorkedEntry.finalGrade ?? 0).toFixed(1)} â€¢{" "}
+                        {Number(selectedWorkedEntry.finalGrade ?? 0).toFixed(1)} •{" "}
                         {selectedWorkedEntry.letter}
                       </div>
                       {switchableEnrollments.length > 1 && (

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import {
   AlertTriangle,
@@ -10,7 +10,6 @@ import {
   Clock,
   Eye,
   Hourglass,
-  Loader2,
   Lock,
   Maximize2,
   Minimize2,
@@ -33,6 +32,8 @@ import {
   UserTrainingEnrollment,
 } from "@/context/LMSContext";
 import { createScrambledSteps } from "@/components/QuizCardHelpers";
+import { ActionLoading } from "@/components/loading";
+import { withCsrfHeaders } from "@/lib/client-csrf";
 import {
   deriveQuizShareCode,
   formatMcOptionWithLetter,
@@ -42,9 +43,12 @@ import {
 import { getQuizOptionPalette } from "@/lib/quiz-arena-theme";
 import type { LiveQuizCheatEventType } from "@/lib/live-quiz-types";
 import { validateSafeUrl } from "@/lib/lms-validation";
+import { formatOptionalMinutes } from "@/lib/lms-audience";
+import { setViraAssessmentLock } from "@/lib/vira-assessment-lock";
 import { MaterialFileDropzone } from "@/components/MaterialFileDropzone";
 import { InAppResourceModal } from "@/components/InAppMaterialViewer";
 import { ModalPortal } from "@/components/ui/ModalPortal";
+import { GamesActivityPlayer } from "@/components/GamesActivityPlayer";
 
 interface TraineeQuizRunnerProps {
   pkg?: ModuleQuizPackage | null;
@@ -121,10 +125,15 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
   const effectiveCategoryLabel = isExamMode
     ? "UJIAN AKHIR (EXAM)"
     : pkg?.category || "Pilihan Ganda";
-  const durationMinutes = isExamMode
-    ? examMaterial!.estimatedMinutes || 60
-    : pkg?.estimatedMinutes || 20;
-  const totalSeconds = Math.max(60, durationMinutes * 60);
+  const rawDurationMinutes = isExamMode
+    ? examMaterial?.estimatedMinutes
+    : pkg?.estimatedMinutes;
+  const hasTimeLimit =
+    rawDurationMinutes !== undefined ? Number(rawDurationMinutes) > 0 : true;
+  const durationMinutes = hasTimeLimit
+    ? Math.max(1, Number(rawDurationMinutes ?? (isExamMode ? 60 : 20)))
+    : 0;
+  const totalSeconds = hasTimeLimit ? Math.max(60, durationMinutes * 60) : 0;
   const kkm = isExamMode
     ? resolveExamPassingGrade(examMaterial!, activeMod?.passingGrade)
     : pkg?.passingGrade || activeMod?.passingGrade || 75;
@@ -135,6 +144,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
   const [hasStarted, setHasStarted] = useState<boolean>(!requiresFullscreenProctoring);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [secondsLeft, setSecondsLeft] = useState<number>(totalSeconds);
+  const [unlimitedElapsed, setUnlimitedElapsed] = useState<number>(0);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [proctoringActive] = useState<boolean>(requiresFullscreenProctoring);
   const [violationCount, setViolationCount] = useState<number>(0);
@@ -156,6 +166,15 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
   const hasSubmittedRef = useRef<boolean>(false);
   const enteredFullscreenRef = useRef<boolean>(false);
   const startedServerSessionRef = useRef<boolean>(false);
+
+  // Lock Vira Virtual Assistant while any quiz/task/exam/TTS/games runner is active
+  useEffect(() => {
+    const active = !isAttemptLimitReached && !resultSummary;
+    setViraAssessmentLock("trainee-quiz-runner", active);
+    return () => {
+      setViraAssessmentLock("trainee-quiz-runner", false);
+    };
+  }, [isAttemptLimitReached, resultSummary]);
 
   // Filter items belonging to package (without trusting or needing answer keys)
   const pkgMcQuestions = useMemo<RunnerQuestion[]>(() => {
@@ -220,6 +239,11 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
   } | null>(null);
   const [ttsGridAnswers, setTtsGridAnswers] = useState<Record<string, string>>({});
   const [shuffledSteps, setShuffledSteps] = useState<string[]>([]);
+  const [customGameState, setCustomGameState] = useState<{
+    pairs: Record<string, string>;
+    buckets: Record<string, string>;
+    scenarioText: string;
+  }>({ pairs: {}, buckets: {}, scenarioText: "" });
 
   useEffect(() => {
     if (!isExamMode && pkg?.category === "Games" && pkgGame) {
@@ -244,9 +268,11 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
     });
     if (res.ok && res.data) {
       setAttemptSessionId(res.data.id);
-      const remainingMs = Date.parse(res.data.expiresAt) - Date.now();
-      if (Number.isFinite(remainingMs) && remainingMs > 0) {
-        setSecondsLeft(Math.min(totalSeconds, Math.ceil(remainingMs / 1000)));
+      if (hasTimeLimit) {
+        const remainingMs = Date.parse(res.data.expiresAt) - Date.now();
+        if (Number.isFinite(remainingMs) && remainingMs > 0) {
+          setSecondsLeft(Math.min(totalSeconds, Math.ceil(remainingMs / 1000)));
+        }
       }
     } else if (!res.ok && res.error) {
       notify({
@@ -264,6 +290,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
     isExamMode,
     pkg?.id,
     examMaterial?.id,
+    hasTimeLimit,
     totalSeconds,
     notify,
   ]);
@@ -319,12 +346,12 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
       if (!liveShareCode || !hasStarted || resultSummary || hasSubmittedRef.current) {
         return;
       }
-      const elapsedNow = Math.max(1, totalSeconds - secondsLeft);
+      const elapsedNow = hasTimeLimit
+        ? Math.max(1, totalSeconds - secondsLeft)
+        : Math.max(1, unlimitedElapsed);
       try {
         await fetch(`/api/quiz/public/${encodeURIComponent(liveShareCode)}/live`, {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
+          method: "POST", credentials: "same-origin", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             action: "heartbeat",
             enrollmentId: enrollment.id,
@@ -347,8 +374,10 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
       liveShareCode,
       hasStarted,
       resultSummary,
+      hasTimeLimit,
       totalSeconds,
       secondsLeft,
+      unlimitedElapsed,
       enrollment.id,
       enrollment.fullName,
       participantUnitName,
@@ -388,6 +417,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
     startedServerSessionRef.current = false;
     setCurrentMcIdx(0);
     setSecondsLeft(totalSeconds);
+    setUnlimitedElapsed(0);
     await beginServerSession();
     setHasStarted(true);
   };
@@ -409,9 +439,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
 
       if (liveShareCode) {
         fetch(`/api/quiz/public/${encodeURIComponent(liveShareCode)}/live`, {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
+          method: "POST", credentials: "same-origin", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             action: "cheat",
             enrollmentId: enrollment.id,
@@ -470,10 +498,14 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
   useEffect(() => {
     if (!hasStarted || resultSummary) return;
     const timer = setInterval(() => {
-      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      if (hasTimeLimit) {
+        setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      } else {
+        setUnlimitedElapsed((prev) => prev + 1);
+      }
     }, 1000);
     return () => clearInterval(timer);
-  }, [hasStarted, resultSummary]);
+  }, [hasStarted, resultSummary, hasTimeLimit]);
 
   // Crossword Grid Layout without requiring plaintext answers in client state
   const ttsLayout = useMemo(() => {
@@ -489,7 +521,9 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
     return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   };
 
-  const elapsedSeconds = Math.max(1, totalSeconds - secondsLeft);
+  const elapsedSeconds = hasTimeLimit
+    ? Math.max(1, totalSeconds - secondsLeft)
+    : Math.max(1, unlimitedElapsed);
 
   const executeServerSubmit = useCallback(
     async (autoSubmitted = false) => {
@@ -560,13 +594,13 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
           const examLimit = linkedExamPkg?.attemptLimit || 0;
           const examUsedNow = linkedExamPkg
             ? getParticipantAttemptCount({
-                moduleId,
-                category: linkedExamPkg.category,
-                quizPackageId: linkedExamPkg.id,
-                enrollmentId: enrollment.id,
-                participantName: enrollment.fullName,
-                isExam: true,
-              }) + 1
+              moduleId,
+              category: linkedExamPkg.category,
+              quizPackageId: linkedExamPkg.id,
+              enrollmentId: enrollment.id,
+              participantName: enrollment.fullName,
+              isExam: true,
+            }) + 1
             : 1;
           setResultSummary({
             score,
@@ -596,6 +630,9 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
           essayText: essayText.trim(),
           taskUrl: taskUrl.trim(),
           taskNotes: taskNotes.trim(),
+          customActivityPairs: customGameState.pairs,
+          customActivityBuckets: customGameState.buckets,
+          customActivitySummary: customGameState.scenarioText,
           durationSeconds: elapsedSeconds,
           isRemedial: usedAttempts > 0,
           autoSubmittedOnTimeout: autoSubmitted,
@@ -659,17 +696,18 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
       submitQuizAttempt,
       ttsGridAnswers,
       shuffledSteps,
+      customGameState,
       usedAttempts,
       attemptLimit,
     ]
   );
 
-  // Auto-submit once countdown hits 00:00
+  // Auto-submit once countdown hits 00:00 (only when duration is enabled)
   useEffect(() => {
-    if (hasStarted && !resultSummary && secondsLeft === 0 && !hasSubmittedRef.current) {
+    if (hasTimeLimit && hasStarted && !resultSummary && secondsLeft === 0 && !hasSubmittedRef.current) {
       void executeServerSubmit(true);
     }
-  }, [hasStarted, resultSummary, secondsLeft, executeServerSubmit]);
+  }, [hasTimeLimit, hasStarted, resultSummary, secondsLeft, executeServerSubmit]);
 
   const handleRetry = async () => {
     if (!resultSummary?.canRetryAfterSubmit) return;
@@ -680,6 +718,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
     setCurrentMcIdx(0);
     setTtsGridAnswers({});
     setSecondsLeft(totalSeconds);
+    setUnlimitedElapsed(0);
     if (requiresFullscreenProctoring) {
       await enterFullscreen();
     }
@@ -738,19 +777,23 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
         className={`bg-white flex flex-col border border-slate-200 overflow-hidden transition-all ${isFullscreen
           ? "w-full h-full max-w-none max-h-none rounded-none"
           : "rounded-2xl shadow-2xl max-w-4xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] my-auto"
-        }`}
+          }`}
       >
         <div className="px-5 sm:px-6 py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div>
             <div className="flex items-center gap-2 text-[11px] font-medium text-blue-300">
               <span>{effectiveCategoryLabel}</span>
-              <span>â€¢</span>
+              <span>•</span>
               <span>KKM: {kkm}</span>
-              <span>â€¢</span>
-              <span>{durationMinutes} Menit</span>
+              {formatOptionalMinutes(durationMinutes) && (
+                <>
+                  <span>•</span>
+                  <span>{formatOptionalMinutes(durationMinutes)}</span>
+                </>
+              )}
               {attemptLimit > 0 && (
                 <>
-                  <span>â€¢</span>
+                  <span>•</span>
                   <span>
                     Percobaan {usedAttempts + (resultSummary ? 0 : 1)}/{attemptLimit}
                   </span>
@@ -763,15 +806,20 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {hasStarted && (
+            {hasStarted && hasTimeLimit ? (
               <span
                 className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border font-mono text-xs font-semibold ${timerWarningClass}`}
-                title="Waktu tersisa â€” jawaban dikirim otomatis saat 00:00"
+                title="Waktu tersisa — jawaban dikirim otomatis saat 00:00"
               >
                 <Clock className="w-3.5 h-3.5" />
                 {formatTimer(secondsLeft)}
               </span>
-            )}
+            ) : hasStarted ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border bg-slate-800 text-slate-300 border-slate-700 font-mono text-xs font-medium">
+                <Clock className="w-3.5 h-3.5" />
+                Tanpa Batas Waktu
+              </span>
+            ) : null}
             {proctoringActive && hasStarted && (
               <span
                 className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium ${violationCount > 0
@@ -828,13 +876,15 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
                 </p>
               </div>
 
-              <div className="grid grid-cols-3 gap-3 text-left bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
-                <div>
-                  <div className="text-[11px] font-medium text-slate-500">Durasi</div>
-                  <div className="font-bold text-slate-900 mt-0.5">
-                    {durationMinutes} Menit
+              <div className={`grid ${hasTimeLimit ? "grid-cols-3" : "grid-cols-2"} gap-3 text-left bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs`}>
+                {hasTimeLimit && (
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500">Durasi</div>
+                    <div className="font-bold text-slate-900 mt-0.5">
+                      {durationMinutes} Menit
+                    </div>
                   </div>
-                </div>
+                )}
                 <div>
                   <div className="text-[11px] font-medium text-slate-500">Jumlah Soal</div>
                   <div className="font-bold text-slate-900 mt-0.5">
@@ -865,7 +915,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
                   type="button"
                   disabled={pkgMcQuestions.length === 0}
                   onClick={() => void handleStartEvaluation()}
-                  className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-45 disabled:cursor-not-allowed text-white shadow-xs text-xs font-semibold flex items-center gap-2 transition-colors"
+                  className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-45 disabled:cursor-not-allowed text-white shadow-sm text-xs font-semibold flex items-center gap-2 transition-colors"
                 >
                   <Maximize2 className="w-3.5 h-3.5" />
                   <span>Mulai Sekarang (Mode Fullscreen)</span>
@@ -954,7 +1004,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
                     )}
                     <button
                       onClick={handleSafeClose}
-                      className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-xs"
+                      className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm"
                     >
                       Selesai &amp; Kembali ke Portal
                     </button>
@@ -986,31 +1036,31 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
                         const progressPct = Math.round(
                           ((safeMcIdx + (hasSelectedCurrent ? 1 : 0)) /
                             pkgMcQuestions.length) *
-                            100
+                          100
                         );
 
                         return (
                           <div className="space-y-4">
                             {/* Single-Question Animated Progress Bar & Read-Only Step Badges (NO Back / NO Jumping Backward) */}
-                            <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-50/80 via-violet-50/70 to-fuchsia-50/70 border border-indigo-100 space-y-3">
+                            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
                               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                                 <div className="inline-flex items-center gap-2">
-                                  <span className="px-3 py-1 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 text-white font-extrabold shadow-2xs tabular-nums">
+                                  <span className="px-3 py-1 rounded-full bg-blue-600 text-white font-bold shadow-sm tabular-nums">
                                     Soal {safeMcIdx + 1} dari {pkgMcQuestions.length}
                                   </span>
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-violet-200 text-violet-800 text-[11px] font-bold">
-                                    <Lock className="w-3 h-3 text-violet-600" />
-                                    <span>1 Arah â€¢ Tanpa Kembali</span>
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 text-[11px] font-semibold">
+                                    <Lock className="w-3 h-3 text-blue-600" />
+                                    <span>1 Arah • Tanpa Kembali</span>
                                   </span>
                                 </div>
-                                <span className="text-xs font-extrabold text-indigo-700 tabular-nums">
+                                <span className="text-xs font-bold text-blue-700 tabular-nums">
                                   Progres {progressPct}%
                                 </span>
                               </div>
 
-                              <div className="h-2.5 w-full rounded-full bg-white/90 border border-indigo-100 overflow-hidden p-0.5">
+                              <div className="h-2.5 w-full rounded-full bg-white border border-slate-200 overflow-hidden p-0.5">
                                 <div
-                                  className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500 transition-all duration-500 ease-out"
+                                  className="h-full rounded-full bg-blue-600 transition-all duration-500 ease-out"
                                   style={{ width: `${Math.max(6, progressPct)}%` }}
                                 />
                               </div>
@@ -1023,13 +1073,12 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
                                     return (
                                       <span
                                         key={qItem.id}
-                                        className={`inline-flex items-center justify-center h-6 min-w-6 px-1.5 rounded-lg text-[10px] font-extrabold select-none tabular-nums transition-all ${
-                                          isActive
-                                            ? "bg-gradient-to-r from-indigo-600 to-fuchsia-600 text-white shadow-2xs scale-105"
-                                            : isDone
-                                              ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
-                                              : "bg-white text-slate-400 border border-slate-200"
-                                        }`}
+                                        className={`inline-flex items-center justify-center h-6 min-w-6 px-1.5 rounded-lg text-[10px] font-bold select-none tabular-nums transition-all ${isActive
+                                          ? "bg-blue-600 text-white shadow-sm"
+                                          : isDone
+                                            ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                            : "bg-white text-slate-400 border border-slate-200"
+                                          }`}
                                       >
                                         {isDone ? (
                                           <Check className="w-3 h-3 stroke-[3]" />
@@ -1046,12 +1095,12 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
                             {/* Active Single Question & Colorful 2-Column Option Grid */}
                             <div
                               key={activeQ.id}
-                              className="lms-quiz-card-enter rounded-2xl border border-indigo-100 bg-white shadow-md shadow-indigo-500/5 overflow-hidden"
+                              className="lms-quiz-card-enter rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden"
                             >
-                              <div className="h-1.5 w-full bg-gradient-to-r from-blue-500 via-violet-500 via-pink-500 to-amber-400" />
+                              <div className="h-1 w-full bg-blue-600" />
                               <div className="p-4 sm:p-6 space-y-5">
                                 <div className="space-y-1.5">
-                                  <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-violet-600">
+                                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-blue-600">
                                     <Sparkles className="w-3.5 h-3.5" />
                                     <span>Pertanyaan #{safeMcIdx + 1}</span>
                                   </div>
@@ -1080,28 +1129,25 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
                                             [activeQ.id]: optIdx,
                                           }))
                                         }
-                                        className={`lms-quiz-option-enter group relative flex items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl border-2 text-left transition-all duration-200 active:scale-[0.985] ${
-                                          selected
-                                            ? palette.selectedCard
-                                            : palette.idleCard
-                                        }`}
+                                        className={`lms-quiz-option-enter group relative flex items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl border-2 text-left transition-all duration-200 active:scale-[0.985] ${selected
+                                          ? palette.selectedCard
+                                          : palette.idleCard
+                                          }`}
                                       >
                                         <div className="flex items-center gap-3 min-w-0">
                                           <span
-                                            className={`w-9 h-9 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${
-                                              selected
-                                                ? palette.selectedBadge
-                                                : palette.idleBadge
-                                            }`}
+                                            className={`w-9 h-9 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${selected
+                                              ? palette.selectedBadge
+                                              : palette.idleBadge
+                                              }`}
                                           >
                                             {letter}
                                           </span>
                                           <span
-                                            className={`text-xs sm:text-sm leading-snug break-words ${
-                                              selected
-                                                ? "font-extrabold text-white"
-                                                : "font-bold text-slate-800"
-                                            }`}
+                                            className={`text-xs sm:text-sm leading-snug break-words ${selected
+                                              ? "font-extrabold text-white"
+                                              : "font-bold text-slate-800"
+                                              }`}
                                           >
                                             {cleanText}
                                           </span>
@@ -1144,7 +1190,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
                                         );
                                         void sendLiveHeartbeat(mcAnswers);
                                       }}
-                                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 hover:from-indigo-700 hover:via-violet-700 hover:to-fuchsia-700 disabled:from-slate-200 disabled:via-slate-200 disabled:to-slate-200 disabled:text-slate-400 disabled:shadow-none text-white text-xs sm:text-sm font-extrabold shadow-md shadow-indigo-500/20 transition-all active:scale-[0.99]"
+                                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors"
                                     >
                                       <span>Lanjutkan</span>
                                       <ArrowRight className="w-4 h-4" />
@@ -1157,16 +1203,16 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
                                         if (!hasSelectedCurrent || submitting) return;
                                         await executeServerSubmit(false);
                                       }}
-                                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-600 hover:from-emerald-600 hover:via-teal-600 hover:to-cyan-700 disabled:from-slate-200 disabled:via-slate-200 disabled:to-slate-200 disabled:text-slate-400 disabled:shadow-none text-white text-xs sm:text-sm font-extrabold shadow-md shadow-emerald-500/20 transition-all active:scale-[0.99]"
+                                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors"
                                     >
                                       {submitting ? (
-                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                        <ActionLoading inline tone="dark" label="Memproses di Server..." />
                                       ) : (
-                                        <CheckCircle2 className="w-4 h-4" />
+                                        <>
+                                          <CheckCircle2 className="w-4 h-4" />
+                                          <span>Selesai</span>
+                                        </>
                                       )}
-                                      <span>
-                                        {submitting ? "Memproses di Server..." : "Selesai"}
-                                      </span>
                                     </button>
                                   )}
                                 </div>
@@ -1210,10 +1256,55 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
 
                   {!isExamMode && pkg?.category === "Tugas" && (
                     <div className="space-y-4">
-                      <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium">
-                        Catatan: Bukti tugas akan masuk ke antrean{" "}
-                        <strong>Menunggu Koreksi Trainer</strong> untuk diperiksa kelengkapannya sebelum nilai final masuk ke rapor.
+                      <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium space-y-1.5">
+                        <div>
+                          Catatan: Bukti tugas akan masuk ke antrean{" "}
+                          <strong>Menunggu Koreksi Trainer</strong> untuk diperiksa kelengkapannya sebelum nilai final masuk ke rapor.
+                        </div>
+                        {pkg.dueAt && (
+                          <div className="text-[11px] font-semibold">
+                            Batas Waktu Pengumpulan: {pkg.dueAt.replace("T", " ")}
+                          </div>
+                        )}
                       </div>
+                      {pkg.attachmentUrl && (
+                        <div className="p-3 rounded-xl border border-blue-200 bg-blue-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-blue-900">
+                            File Pendukung Tugas / Soal TTS
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewTaskAttachment({
+                                url: pkg.attachmentUrl!,
+                                title: `File Pendukung — ${pkg.title}`,
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-blue-700 font-semibold hover:bg-blue-50"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            Buka Berkas Soal
+                          </button>
+                        </div>
+                      )}
+                      {pkg.rubricCriteria && pkg.rubricCriteria.length > 0 && (
+                        <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-1.5 text-xs">
+                          <p className="font-bold text-slate-800">Rubrik Penilaian Trainer:</p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            {pkg.rubricCriteria.map((rc) => (
+                              <div
+                                key={rc.id}
+                                className="flex items-center justify-between rounded-lg bg-white border border-slate-200 px-2.5 py-1.5"
+                              >
+                                <span className="text-slate-700 font-medium">{rc.title}</span>
+                                <span className="font-bold text-slate-900 tabular-nums">
+                                  {rc.weight ?? 0}% (Maks {rc.maxPoints})
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       {pkgTasks.map((t) => (
                         <div
                           key={t.id}
@@ -1248,7 +1339,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
                                 onClick={() =>
                                   setPreviewTaskAttachment({
                                     url: taskUrl.trim(),
-                                    title: `Pratinjau Lampiran Tugas â€” ${pkg?.title || "Tugas"}`,
+                                    title: `Pratinjau Lampiran Tugas — ${pkg?.title || "Tugas"}`,
                                   })
                                 }
                                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline"
@@ -1359,7 +1450,12 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
 
                   {!isExamMode && pkg?.category === "Games" && (
                     <div className="space-y-3">
-                      {!pkgGame ? (
+                      {pkg.activityType && pkg.activityType !== "sop_ordering" ? (
+                        <GamesActivityPlayer
+                          pkg={pkg}
+                          onStateChange={setCustomGameState}
+                        />
+                      ) : !pkgGame ? (
                         <div className="text-center py-8 text-xs text-slate-500">
                           Belum ada tantangan Game SOP pada paket ini.
                         </div>
@@ -1377,7 +1473,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
                             {shuffledSteps.map((step, idx) => (
                               <div
                                 key={`${idx}-${step.slice(0, 16)}`}
-                                className="p-3 rounded-xl bg-white border border-slate-200 shadow-xs flex items-center justify-between gap-3"
+                                className="p-3 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-between gap-3"
                               >
                                 <div className="flex items-center gap-3 min-w-0">
                                   <span className="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 font-semibold text-xs flex items-center justify-center shrink-0">
@@ -1451,7 +1547,7 @@ export const TraineeQuizRunner: React.FC<TraineeQuizRunnerProps> = ({
                     if (!ok) return;
                     await executeServerSubmit(false);
                   }}
-                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 disabled:opacity-60 text-white text-xs font-semibold shadow-xs flex items-center gap-2"
+                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold shadow-sm flex items-center gap-2"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>

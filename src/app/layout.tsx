@@ -1,4 +1,15 @@
 import type { Metadata } from "next";
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/500.css";
+import "@fontsource/inter/600.css";
+import "@fontsource/inter/700.css";
+import "@fontsource/plus-jakarta-sans/400-italic.css";
+import "@fontsource/plus-jakarta-sans/600.css";
+import "@fontsource/plus-jakarta-sans/600-italic.css";
+import "@fontsource/plus-jakarta-sans/700.css";
+import "@fontsource/plus-jakarta-sans/800.css";
+import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource/jetbrains-mono/600.css";
 import "./globals.css";
 
 import { LMSProvider } from "@/context/LMSContext";
@@ -8,7 +19,9 @@ import { GlobalFeedbackHost, LMSFeedbackBridge } from "@/components/GlobalFeedba
 import { MotionProvider } from "@/components/motion/MotionPrimitives";
 import { AppShell } from "@/components/AppShell";
 import { NavigationProgressOverlay } from "@/components/LoadingIndicators";
+import { GlobalLoading } from "@/components/loading";
 import { PageSecurityShield } from "@/components/PageSecurityShield";
+import { UmamiAnalytics } from "@/components/integrations/UmamiAnalytics";
 
 export const metadata: Metadata = {
   title: "MEGAVISION Training Center",
@@ -35,7 +48,9 @@ export default function RootLayout({
               <LMSProvider>
                 <LMSFeedbackBridge />
                 <PageSecurityShield />
+                <UmamiAnalytics />
                 <NavigationProgressOverlay />
+                <GlobalLoading />
                 <GlobalFeedbackHost />
                 <AppShell>{children}</AppShell>
               </LMSProvider>

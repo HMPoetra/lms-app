@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { OpenBookAnimation } from "@/components/loading";
 import {
   ArrowLeft,
   CalendarClock,
@@ -90,7 +91,7 @@ export default function KelasOnlineLocalAttendanceHubPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 sm:p-6 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="space-y-1">
             <Link
@@ -115,7 +116,11 @@ export default function KelasOnlineLocalAttendanceHubPage() {
             onClick={() => void loadRooms()}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold self-start transition"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            {loading ? (
+              <OpenBookAnimation size="xs" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5" />
+            )}
             <span>Muat Ulang Data</span>
           </button>
         </div>
@@ -155,7 +160,7 @@ export default function KelasOnlineLocalAttendanceHubPage() {
       )}
 
       {/* TABEL DAFTAR SESI KELAS ONLINE LOCAL */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-2">
             <ClipboardCheck className="w-4 h-4 text-blue-600" />

@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
+import { OpenBookAnimation } from "@/components/loading";
 import {
   BookOpen,
   Calendar,
@@ -28,6 +29,7 @@ import type {
   HistoryResourceSnapshot,
   ModuleTrainingHistoryRecord,
 } from "@/lib/module-history-types";
+import { withCsrfHeaders } from "@/lib/client-csrf";
 import { ModalPortal } from "@/components/ui/ModalPortal";
 
 export interface ModuleTrainingHistorySectionProps {
@@ -156,6 +158,8 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
     try {
       const res = await fetch(`/api/module-history/${record.id}`, {
         method: "DELETE",
+        credentials: "same-origin",
+        headers: withCsrfHeaders(),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -235,7 +239,11 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
             disabled={loading}
             className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            {loading ? (
+              <OpenBookAnimation size="xs" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5" />
+            )}
             <span>{tr("Muat Ulang", "Refresh")}</span>
           </button>
 
@@ -243,7 +251,7 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
             <button
               type="button"
               onClick={onCreateClick}
-              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition"
+              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{tr("Catat ke History Pelatihan", "Add Training History")}</span>
@@ -298,7 +306,7 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
               <option value="ALL">Semua Modul ({modules.length})</option>
               {modules.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.moduleCode} â€” {m.moduleTitle}
+                  {m.moduleCode} — {m.moduleTitle}
                 </option>
               ))}
             </select>
@@ -341,7 +349,7 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
           visibleHistories.map((record) => (
             <article
               key={record.id}
-              className="rounded-2xl border border-slate-200 bg-white hover:border-blue-200 shadow-xs transition overflow-hidden"
+              className="rounded-2xl border border-slate-200 bg-white hover:border-blue-200 shadow-sm transition overflow-hidden"
             >
               {/* Card Header */}
               <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/60 flex flex-wrap items-start justify-between gap-3">
@@ -357,7 +365,7 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold hover:bg-blue-100"
                       >
                         <Layers className="w-2.5 h-2.5" />
-                        {record.moduleCode} â€” {record.moduleTitle}
+                        {record.moduleCode} — {record.moduleTitle}
                       </Link>
                     )}
                     {record.batchCode && (
@@ -377,7 +385,7 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
                   </h3>
                   <p className="text-[11px] text-slate-500">
                     Pemateri / Host:{" "}
-                    <strong className="text-slate-700">{record.instructorName || "-"}</strong> â€¢
+                    <strong className="text-slate-700">{record.instructorName || "-"}</strong> •
                     Dicatat oleh <span className="text-slate-700">{record.createdByName}</span>
                   </p>
                 </div>
@@ -441,12 +449,12 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
                             </div>
                             <div className="font-bold text-slate-900">{m.roomName}</div>
                             <div className="text-[10px] text-slate-600">
-                              Host: {m.hostName} â€¢ {m.joinedParticipantCount} Peserta â€¢{" "}
+                              Host: {m.hostName} • {m.joinedParticipantCount} Peserta •{" "}
                               {m.messageCount} Chat
                             </div>
                             {m.endedAt && (
                               <div className="text-[10px] text-slate-500">
-                                {formatDateTimeShort(m.startedAt)} â†’ {formatDateTimeShort(m.endedAt)}
+                                {formatDateTimeShort(m.startedAt)} → {formatDateTimeShort(m.endedAt)}
                               </div>
                             )}
                             {m.participantNames.length > 0 && (
@@ -486,7 +494,7 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
                             <div className="font-bold text-slate-900">{qz.title}</div>
                             <div className="text-[10px] text-slate-600">
                               {qz.submissionCount} Pengumpulan ({qz.uniqueParticipantCount} Peserta)
-                              {qz.averageScore !== null ? ` â€¢ Rata-rata ${qz.averageScore}` : ""}
+                              {qz.averageScore !== null ? ` • Rata-rata ${qz.averageScore}` : ""}
                             </div>
                           </div>
                         ))}
@@ -515,7 +523,7 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
                             >
                               <div className="flex items-center justify-between gap-1.5">
                                 <span
-                                  className={`text-[10px] font-bold px-1.5 py-0.2 rounded border ${badge.cls}`}
+                                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${badge.cls}`}
                                 >
                                   {badge.label}
                                 </span>

@@ -35,6 +35,7 @@ import {
 } from "@/components/repository";
 import { CertificateInspectorModal } from "@/components/CertificateInspectorModal";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
+import { getScheduleSyllabusComponents } from "@/lib/lms-audience";
 
 type OpsTab =
   | "schedules"
@@ -56,6 +57,7 @@ export default function RepositoryOperationsPage() {
     personalNotesByUserMaterial,
     modules,
     materials,
+    tieredPrograms,
     users,
     getModuleTitle,
     getPlacementName,
@@ -213,14 +215,19 @@ export default function RepositoryOperationsPage() {
       if (dateFrom && s.endDate < dateFrom) return false;
       if (dateTo && s.startDate > dateTo) return false;
       if (!q) return true;
+      const compText = getScheduleSyllabusComponents(s, materials, tieredPrograms)
+        .map((c) => `${c.title} ${c.contentType}`)
+        .join(" ")
+        .toLowerCase();
       return (
         s.batchCode.toLowerCase().includes(q) ||
         getModuleTitle(s.moduleId).toLowerCase().includes(q) ||
+        compText.includes(q) ||
         getPlacementName(s.placementId).toLowerCase().includes(q) ||
         getUserName(s.trainerId).toLowerCase().includes(q)
       );
     });
-  }, [schedules, search, statusFilter, moduleFilter, dateFrom, dateTo, getModuleTitle, getPlacementName, getUserName]);
+  }, [schedules, materials, tieredPrograms, search, statusFilter, moduleFilter, dateFrom, dateTo, getModuleTitle, getPlacementName, getUserName]);
 
   const filteredEnrollments = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -367,15 +374,31 @@ export default function RepositoryOperationsPage() {
     },
     {
       key: "mod",
-      header: "Modul & System Operasi",
-      render: (s) => (
-        <div>
-          <div className="font-semibold text-slate-900">{getModuleTitle(s.moduleId)}</div>
-          <div className="text-[11px] text-slate-500">
-            {s.method} • {getPlacementName(s.placementId)} • Trainer: {getUserName(s.trainerId)}
+      header: "Modul, Komponen Silabus & System Operasi",
+      render: (s) => {
+        const comps = getScheduleSyllabusComponents(s, materials, tieredPrograms);
+        return (
+          <div>
+            <div className="font-semibold text-slate-900">{getModuleTitle(s.moduleId)}</div>
+            {comps.length > 0 && (
+              <div className="mt-1 flex flex-wrap gap-1">
+                {comps.map((c, idx) => (
+                  <span
+                    key={`${s.id}-ops-comp-${idx}`}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-semibold text-indigo-800"
+                  >
+                    <span>{c.title}</span>
+                    <span className="text-indigo-600 font-bold">({c.contentType})</span>
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              {s.method} • {getPlacementName(s.placementId)} • Trainer: {getUserName(s.trainerId)}
+            </div>
           </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       key: "quota",
@@ -969,20 +992,36 @@ export default function RepositoryOperationsPage() {
         status={detailSchedule?.scheduleStatus || detailEnrollment?.status}
         generalFields={
           detailSchedule
-            ? [
-                { label: "Kode Batch", value: detailSchedule.batchCode },
-                { label: "Modul", value: getModuleTitle(detailSchedule.moduleId) },
-                { label: "Trainer", value: getUserName(detailSchedule.trainerId) },
-                { label: "Lokasi / Link", value: detailSchedule.roomOrLink },
-                {
-                  label: "Jadwal",
-                  value: `${detailSchedule.startDate} s/d ${detailSchedule.endDate} (${detailSchedule.startTime}-${detailSchedule.endTime})`,
-                },
-                {
-                  label: "Kapasitas",
-                  value: `${(detailSchedule.participantEnrollmentIds || []).length} / ${detailSchedule.maxQuota} peserta`,
-                },
-              ]
+            ? (() => {
+                const comps = getScheduleSyllabusComponents(
+                  detailSchedule,
+                  materials,
+                  tieredPrograms
+                );
+                return [
+                  { label: "Kode Batch", value: detailSchedule.batchCode },
+                  { label: "Modul", value: getModuleTitle(detailSchedule.moduleId) },
+                  ...(comps.length > 0
+                    ? [
+                        {
+                          label: "Komponen Silabus",
+                          value: comps.map((c) => `${c.title} (${c.contentType})`).join(", "),
+                          fullWidth: true,
+                        },
+                      ]
+                    : []),
+                  { label: "Trainer", value: getUserName(detailSchedule.trainerId) },
+                  { label: "Lokasi / Link", value: detailSchedule.roomOrLink },
+                  {
+                    label: "Jadwal",
+                    value: `${detailSchedule.startDate} s/d ${detailSchedule.endDate} (${detailSchedule.startTime}-${detailSchedule.endTime})`,
+                  },
+                  {
+                    label: "Kapasitas",
+                    value: `${(detailSchedule.participantEnrollmentIds || []).length} / ${detailSchedule.maxQuota} peserta`,
+                  },
+                ];
+              })()
             : detailEnrollment
               ? [
                   { label: "Peserta", value: detailEnrollment.fullName },

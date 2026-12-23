@@ -4,12 +4,16 @@ import {
   isSameOriginRequest,
   rateLimiter,
   readJsonBodyBounded,
+  verifyCsrfDoubleSubmit,
 } from "@/lib/server-security";
 import {
   deleteLibraryItem,
   getLibraryItemById,
   updateLibraryItem,
 } from "@/lib/server-library-service";
+import { readFullSnapshotFromDb } from "@/lib/server-db";
+import { notifyLibraryApprovalChange } from "@/lib/server-actions-approval";
+import { rebuildLocalKbIndex } from "@/lib/kb-extractor";
 
 export const dynamic = "force-dynamic";
 
@@ -68,7 +72,7 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  if (!isSameOriginRequest(request)) {
+  if (!isSameOriginRequest(request) || !verifyCsrfDoubleSubmit(request)) {
     return NextResponse.json(
       { ok: false, error: "Origin permintaan tidak diizinkan." },
       { status: 403, headers: NO_STORE_HEADERS }
@@ -117,6 +121,26 @@ export async function PATCH(
       );
     }
 
+    if (result.item?.approvalStatus === "Pending Approval" && actor.role !== "kepala_admin") {
+      try {
+        const snap = await readFullSnapshotFromDb({ forceFresh: false });
+        await notifyLibraryApprovalChange({
+          snap,
+          actor,
+          itemId: result.item.id,
+          itemTitle: result.item.title,
+          toStatus: "Pending Approval",
+          submittedBy: actor.id,
+        });
+      } catch {
+        // Non-fatal notification delivery
+      }
+    }
+
+    if (result.item?.approvalStatus === "Approved") {
+      void rebuildLocalKbIndex().catch(() => undefined);
+    }
+
     return NextResponse.json(result, { status: 200, headers: NO_STORE_HEADERS });
   } catch (err) {
     console.error("[API_LIBRARY_ITEM_PATCH_ERROR]", err);
@@ -131,7 +155,7 @@ export async function DELETE(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  if (!isSameOriginRequest(request)) {
+  if (!isSameOriginRequest(request) || !verifyCsrfDoubleSubmit(request)) {
     return NextResponse.json(
       { ok: false, error: "Origin permintaan tidak diizinkan." },
       { status: 403, headers: NO_STORE_HEADERS }
@@ -172,6 +196,7 @@ export async function DELETE(
       );
     }
 
+    void rebuildLocalKbIndex().catch(() => undefined);
     return NextResponse.json(result, { status: 200, headers: NO_STORE_HEADERS });
   } catch (err) {
     console.error("[API_LIBRARY_ITEM_DELETE_ERROR]", err);

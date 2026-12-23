@@ -30,7 +30,11 @@ import {
   XCircle,
 } from "lucide-react";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
-import { formatInvitationSummary } from "@/lib/lms-audience";
+import { formatInvitationSummary, formatOptionalMinutes } from "@/lib/lms-audience";
+import {
+  getApprovalBadgeMeta,
+  resolveProgramApprovalStatus,
+} from "@/lib/lms-approval";
 import { useFeedback } from "@/context/FeedbackContext";
 import {
   computeTieredProgramStats,
@@ -90,6 +94,8 @@ export const TieredSchoolProgramsSection: React.FC<
     deleteTieredProgramSession,
     reorderTieredProgramSessions,
     getUserName,
+    submitForApproval,
+    decideApproval,
   } = useLMS();
   const router = useRouter();
   const { notify: pushToast, confirm } = useFeedback();
@@ -643,6 +649,12 @@ export const TieredSchoolProgramsSection: React.FC<
                           {prog.programCode}
                         </span>
                         <span
+                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${getApprovalBadgeMeta(resolveProgramApprovalStatus(prog)).badgeClass
+                            }`}
+                        >
+                          {getApprovalBadgeMeta(resolveProgramApprovalStatus(prog)).label}
+                        </span>
+                        <span
                           className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${programBadge(
                             prog.status
                           )}`}
@@ -791,6 +803,17 @@ export const TieredSchoolProgramsSection: React.FC<
                     <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-600 text-white">
                       {activeProgram.programCode}
                     </span>
+                    {(() => {
+                      const apSt = resolveProgramApprovalStatus(activeProgram);
+                      const apMeta = getApprovalBadgeMeta(apSt);
+                      return (
+                        <span
+                          className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${apMeta.badgeClass}`}
+                        >
+                          {apMeta.label}
+                        </span>
+                      );
+                    })()}
                     <span
                       className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${programBadge(
                         activeProgram.status
@@ -808,10 +831,60 @@ export const TieredSchoolProgramsSection: React.FC<
                   <p className="text-xs text-slate-600 max-w-3xl leading-relaxed">
                     {activeProgram.description}
                   </p>
+                  {activeProgram.rejectionReason && (
+                    <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                      <span className="font-semibold">Catatan Head Admin: </span>
+                      {activeProgram.rejectionReason}
+                    </div>
+                  )}
                 </div>
 
                 {canManage && (
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {(resolveProgramApprovalStatus(activeProgram) === "Draft" ||
+                      resolveProgramApprovalStatus(activeProgram) === "Revision Required" ||
+                      resolveProgramApprovalStatus(activeProgram) === "Rejected") && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await submitForApproval({
+                              entityType: "program",
+                              entityId: activeProgram.id,
+                            });
+                            if (!res.ok) {
+                              emitNotice("error", res.error || "Gagal mengajukan program ke Head Admin.");
+                              return;
+                            }
+                            emitNotice("success", `Program "${activeProgram.title}" diajukan ke Head Admin.`);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold transition"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>Ajukan Approval</span>
+                        </button>
+                      )}
+                    {currentUser?.role === "kepala_admin" &&
+                      resolveProgramApprovalStatus(activeProgram) !== "Approved" && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await decideApproval({
+                              entityType: "program",
+                              entityId: activeProgram.id,
+                              toStatus: "Approved",
+                            });
+                            if (!res.ok) {
+                              emitNotice("error", res.error || "Gagal menyetujui program.");
+                              return;
+                            }
+                            emitNotice("success", `Program "${activeProgram.title}" disetujui (Approved).`);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Approve Program</span>
+                        </button>
+                      )}
                     <Link
                       href={`/modules/future-leader/${activeProgram.id}#mfl-audience-invite`}
                       onClick={() =>
@@ -1182,7 +1255,12 @@ export const TieredSchoolProgramsSection: React.FC<
                                         {pkg.title}
                                       </div>
                                       <div className="text-[10px] text-slate-500 mt-0.5">
-                                        KKM {pkg.passingGrade}% • {pkg.estimatedMinutes} menit
+                                        {[
+                                          `KKM ${pkg.passingGrade}%`,
+                                          formatOptionalMinutes(pkg.estimatedMinutes, "lower"),
+                                        ]
+                                          .filter(Boolean)
+                                          .join(" • ")}
                                       </div>
                                     </Link>
                                   </div>

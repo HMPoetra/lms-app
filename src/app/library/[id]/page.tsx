@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { ContentLoading } from "@/components/loading";
 import { useParams, useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -45,6 +46,7 @@ import {
   resolveLibraryResourceDisplayTitle,
   resolveLibraryViewerContentType,
 } from "@/lib/library-types";
+import { withCsrfHeaders } from "@/lib/client-csrf";
 
 const CATEGORY_ICON_MAP: Record<
   LibraryCategory,
@@ -180,7 +182,7 @@ export default function LibraryDetailPage() {
 
     setDeleting(true);
     try {
-      const res = await fetch(`/api/library/${item.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/library/${item.id}`, { method: "DELETE", headers: withCsrfHeaders() });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
         notify({
@@ -215,19 +217,12 @@ export default function LibraryDetailPage() {
 
   if (loading) {
     return (
-      <div className="w-full max-w-none space-y-5 animate-pulse">
-        <div className="h-10 w-48 rounded-xl bg-slate-200/70" />
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-          <div className="flex gap-2">
-            <div className="h-6 w-28 rounded-full bg-slate-100" />
-            <div className="h-6 w-32 rounded-full bg-slate-100" />
-          </div>
-          <div className="h-8 w-3/4 rounded bg-slate-100" />
-          <div className="h-4 w-full rounded bg-slate-100" />
-          <div className="h-4 w-2/3 rounded bg-slate-100" />
-        </div>
-        <div className="bg-white rounded-2xl border border-slate-200 h-64" />
-      </div>
+      <ContentLoading
+        size="lg"
+        title="Memuat Detail Pustaka Kerja..."
+        subtitle="Mengambil deskripsi materi dan berkas lampiran terotorisasi..."
+        statusText="Memuat konten..."
+      />
     );
   }
 
@@ -392,7 +387,7 @@ export default function LibraryDetailPage() {
                 <Link
                   href={`/library/${item.id}/manage`}
                   onClick={() => dispatchNavigationStart(`/library/${item.id}/manage`)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold inline-flex items-center gap-2 transition shadow-xs"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold inline-flex items-center gap-2 transition shadow-sm"
                 >
                   <Layers className="w-4 h-4" />
                   <span>{tr("Kelola Bahan Ajar", "Manage Materials")}</span>
@@ -724,7 +719,7 @@ export default function LibraryDetailPage() {
                                   onClick={() => {
                                     if (nextGlobalIdx !== null) jumpToResource(nextGlobalIdx);
                                   }}
-                                  className="min-h-[40px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 disabled:bg-slate-300 transition shadow-2xs"
+                                  className="min-h-[40px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 disabled:bg-slate-300 transition shadow-sm"
                                 >
                                   <span>
                                     {tr("Lanjut ke Bagian Berikutnya", "Next Section")}
@@ -793,7 +788,7 @@ export default function LibraryDetailPage() {
                   key={rel.id}
                   href={relHref}
                   onClick={() => dispatchNavigationStart(relHref)}
-                  className="group bg-white rounded-2xl border border-slate-200 hover:border-blue-300 hover:shadow-xs p-4 space-y-2 transition"
+                  className="group bg-white rounded-2xl border border-slate-200 hover:border-blue-300 hover:shadow-sm p-4 space-y-2 transition"
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span

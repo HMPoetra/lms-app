@@ -82,7 +82,7 @@ export const RepositoryToolbar: React.FC<RepositoryToolbarProps> = ({
   }, [draftSearch, search, onSearchChange]);
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3.5 sm:p-4 space-y-3 text-xs">
+    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3.5 sm:p-4 space-y-3 text-xs">
       <div className="flex flex-wrap items-center gap-2.5">
         {/* Debounced Search */}
         <div className="relative flex-1 min-w-[220px]">

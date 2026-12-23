@@ -24,6 +24,7 @@ import {
   QUIZ_CATEGORIES,
   computeAnalyticsMetrics,
 } from "@/context/LMSContext";
+import { resolveModuleApprovalStatus } from "@/lib/lms-approval";
 import { useFeedback } from "@/context/FeedbackContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { ChartSkeleton } from "@/components/PageLoadingView";
@@ -97,6 +98,8 @@ export default function DashboardPage() {
     users,
     enrollments,
     modules,
+    materials,
+    tieredPrograms,
     schedules,
     assessmentSubmissions,
     companies,
@@ -196,7 +199,7 @@ export default function DashboardPage() {
   );
 
   const verifiedModulesCount = (modules || []).filter(
-    (m) => m?.verificationStatus === "Approved"
+    (m) => m && resolveModuleApprovalStatus(m) === "Approved"
   ).length;
 
   const pendingGradingCount = useMemo(
@@ -282,9 +285,10 @@ export default function DashboardPage() {
     });
   }, [filteredEnrollments]);
 
-  const pendingModules = modules.filter(
-    (m) => m.verificationStatus === "Pending Verification"
-  );
+  const pendingModules = modules.filter((m) => {
+    const st = resolveModuleApprovalStatus(m);
+    return st === "Pending Approval" || st === "Under Review";
+  });
   const totalPending = pendingModules.length;
 
   const handleExportAnalyticsCsv = () => {
@@ -609,7 +613,7 @@ export default function DashboardPage() {
           </div>
         </StaggerItem>
 
-        <StaggerItem className="bg-gradient-to-br from-blue-600 to-blue-700 text-white rounded-2xl p-5 shadow-md flex flex-col justify-between">
+        <StaggerItem className="bg-slate-900 text-white rounded-2xl border border-slate-800 p-5 shadow-sm flex flex-col justify-between">
           <div className="flex items-start justify-between">
             <div>
               <span className="text-xs font-medium text-blue-100">
@@ -783,6 +787,8 @@ export default function DashboardPage() {
         filteredEnrollments={filteredEnrollments}
         filteredSchedules={filteredSchedules}
         modules={modules || []}
+        materials={materials || []}
+        tieredPrograms={tieredPrograms || []}
         companies={companies || []}
         placements={placements || []}
         jobPositions={jobPositions || []}
@@ -857,7 +863,7 @@ export default function DashboardPage() {
                   {pendingModules.map((mod) => (
                     <div
                       key={mod.id}
-                      className="bg-white rounded-xl p-4 border border-slate-200 space-y-2 shadow-xs"
+                      className="bg-white rounded-xl p-4 border border-slate-200 space-y-2 shadow-sm"
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700">
@@ -914,13 +920,25 @@ export default function DashboardPage() {
               )}
             </div>
 
-            <Link
-              href="/modules"
-              className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline flex items-center justify-center gap-1.5 pt-2 border-t border-slate-200/70"
-            >
-              {tr("Buka Manajemen Modul", "Open Module Management")}
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+            <div className="flex flex-col gap-1.5 pt-2 border-t border-slate-200/70">
+              {currentUser?.role === "kepala_admin" && (
+                <Link
+                  href="/approval"
+                  className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 hover:underline flex items-center justify-center gap-1.5"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {tr("Buka Approval Center Lengkap", "Open Full Approval Center")}
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              )}
+              <Link
+                href="/modules"
+                className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline flex items-center justify-center gap-1.5"
+              >
+                {tr("Buka Manajemen Modul", "Open Module Management")}
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           </div>
         </div>
       </RevealSection>

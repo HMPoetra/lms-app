@@ -485,7 +485,7 @@ export default function QuizDetailReportPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href={kelolaSoalHref}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 hover:text-blue-700 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:border-blue-200 transition shadow-2xs"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 hover:text-blue-700 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:border-blue-200 transition shadow-sm"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Kembali ke Kelola Soal</span>
@@ -520,7 +520,7 @@ export default function QuizDetailReportPage() {
             <button
               type="button"
               onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-2xs transition"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition"
               title="Unduh Laporan Matriks & Nilai (.CSV untuk Excel)"
             >
               <Download className="w-3.5 h-3.5" />
@@ -530,7 +530,7 @@ export default function QuizDetailReportPage() {
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-2xs transition"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition"
               title="Cetak Laporan Detail Quiz atau Simpan ke PDF"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -570,13 +570,13 @@ export default function QuizDetailReportPage() {
 
           {/* Scope Picker inside Banner */}
           <div className="no-print flex flex-col sm:flex-row lg:flex-col gap-2 shrink-0">
-            <div className="inline-flex rounded-xl bg-white p-1 border border-slate-200 text-[11px] font-bold shadow-2xs">
+            <div className="inline-flex rounded-xl bg-white p-1 border border-slate-200 text-[11px] font-bold shadow-sm">
               <button
                 type="button"
                 onClick={() => setScope("latest_per_participant")}
                 className={`px-2.5 py-1 rounded-lg transition ${
                   scope === "latest_per_participant"
-                    ? "bg-purple-700 text-white shadow-2xs"
+                    ? "bg-purple-700 text-white shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -587,7 +587,7 @@ export default function QuizDetailReportPage() {
                 onClick={() => setScope("all_attempts")}
                 className={`px-2.5 py-1 rounded-lg transition ${
                   scope === "all_attempts"
-                    ? "bg-purple-700 text-white shadow-2xs"
+                    ? "bg-purple-700 text-white shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -803,7 +803,7 @@ export default function QuizDetailReportPage() {
                     onClick={() => setActiveReportTab(tab.id)}
                     className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition whitespace-nowrap ${
                       active
-                        ? "bg-purple-700 text-white shadow-xs"
+                        ? "bg-purple-700 text-white shadow-sm"
                         : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
@@ -1399,7 +1399,7 @@ export default function QuizDetailReportPage() {
         }
       >
           {isObjectiveCategory && (
-            <div className="no-print bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+            <div className="no-print bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
               <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 text-[11px] font-bold">
                 <button
                   type="button"

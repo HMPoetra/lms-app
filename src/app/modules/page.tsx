@@ -24,6 +24,7 @@ import React, { Suspense, useCallback, useEffect, useMemo, useState } from "reac
 import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { ActionLoading, DataLoading } from "@/components/loading";
 import { useFeedback } from "@/context/FeedbackContext";
 import { MasterTrainingProgramCard } from "@/components/MasterTrainingProgramCard";
 import type {
@@ -38,7 +39,7 @@ const TieredSchoolProgramsSection = dynamic(
     ),
   {
     loading: () => (
-      <div className="h-64 rounded-2xl border border-slate-200 bg-white p-6 lms-skeleton" />
+      <DataLoading label="Memuat Program Megavision Future Leader..." variant="list" rows={3} />
     ),
   }
 );
@@ -50,7 +51,7 @@ const QuizManagementSection = dynamic(
     ),
   {
     loading: () => (
-      <div className="h-64 rounded-2xl border border-slate-200 bg-white p-6 lms-skeleton" />
+      <DataLoading label="Memuat Manajemen Quiz & TTS..." variant="list" rows={3} />
     ),
   }
 );
@@ -62,7 +63,7 @@ const ModuleTrainingHistorySection = dynamic(
     ),
   {
     loading: () => (
-      <div className="h-48 rounded-2xl border border-slate-200 bg-white p-6 lms-skeleton" />
+      <DataLoading label="Memuat Riwayat Pelatihan..." variant="table" rows={3} />
     ),
   }
 );
@@ -84,6 +85,11 @@ import {
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
 import { ModalPortal } from "@/components/ui/ModalPortal";
 import { formatInvitationSummary } from "@/lib/lms-audience";
+import {
+  getApprovalBadgeMeta,
+  normalizeApprovalStatus,
+  resolveModuleApprovalStatus,
+} from "@/lib/lms-approval";
 
 type ModulePageSection = "modules" | "quiz" | "programs" | "training_names" | "history";
 
@@ -126,6 +132,8 @@ export default function ModulesPage() {
     updateModule,
     deleteModule,
     verifyModule,
+    submitForApproval,
+    decideApproval,
     addMasterTrainingName,
     getTrainingTitle,
     getUserName,
@@ -252,7 +260,7 @@ export default function ModulesPage() {
   const [standardHours, setStandardHours] = useState<number>(16);
   const [passingGrade, setPassingGrade] = useState<number>(75);
   const [verificationStatus, setVerificationStatus] =
-    useState<ApprovalStatus>("Pending Verification");
+    useState<ApprovalStatus>("Pending Approval");
 
   // Rejection Reason Modal
   const [rejectModalMod, setRejectModalMod] = useState<ModuleItem | null>(null);
@@ -266,7 +274,7 @@ export default function ModulesPage() {
 
   const { notify: pushToast, confirm } = useFeedback();
 
-  const notify = (type: "success" | "error", text: string) => {
+  const showModuleNotice = (type: "success" | "error", text: string) => {
     setPageFeedback({ type, text });
     pushToast({
       type,
@@ -307,7 +315,7 @@ export default function ModulesPage() {
     setStandardHours(16);
     setPassingGrade(75);
     setVerificationStatus(
-      currentUser.role === "kepala_admin" ? "Approved" : "Pending Verification"
+      currentUser.role === "kepala_admin" ? "Approved" : "Draft"
     );
     setInlineTrnOpen(false);
     setInlineTrnCode("");
@@ -366,14 +374,14 @@ export default function ModulesPage() {
         });
     if (res.ok) {
       setModModalOpen(false);
-      notify(
+      showModuleNotice(
         "success",
         editingModId !== null
           ? "Perubahan modul & relasi berhasil disimpan."
           : "Modul baru berhasil dibuat dan tersinkronisasi."
       );
     } else {
-      notify("error", res.error || "Gagal menyimpan modul.");
+      showModuleNotice("error", res.error || "Gagal menyimpan modul.");
     }
   };
 
@@ -387,9 +395,9 @@ export default function ModulesPage() {
     if (!ok) return;
     const res = deleteModule(mod.id);
     if (res.ok) {
-      notify("success", `Modul ${mod.moduleCode} dihapus.`);
+      showModuleNotice("success", `Modul ${mod.moduleCode} dihapus.`);
     } else if (res.error) {
-      notify("error", res.error);
+      showModuleNotice("error", res.error);
     }
   };
 
@@ -402,39 +410,28 @@ export default function ModulesPage() {
       rejectionNoteInput.trim() || "Perlu perbaikan kelengkapan silabus & evaluasi."
     );
     if (res.ok) {
-      notify("success", `Modul ${rejectModalMod.moduleCode} dikembalikan ke status Rejected.`);
+      showModuleNotice("success", `Modul ${rejectModalMod.moduleCode} dikembalikan ke status Rejected.`);
       setRejectModalMod(null);
       setRejectionNoteInput("");
     } else if (res.error) {
-      notify("error", res.error);
+      showModuleNotice("error", res.error);
     }
   };
 
-  const badgeStyle = (st: ApprovalStatus) => {
-    switch (st) {
-      case "Approved":
-        return "bg-emerald-50 text-emerald-800 border-emerald-200";
-      case "Done":
-        return "bg-cyan-50 text-cyan-800 border-cyan-200";
-      case "Pending Verification":
-        return "bg-amber-50 text-amber-800 border-amber-200";
-      case "Draft":
-        return "bg-slate-100 text-slate-700 border-slate-200";
-      case "Rejected":
-        return "bg-rose-50 text-rose-800 border-rose-200";
-      case "Archived":
-        return "bg-slate-200 text-slate-700 border-slate-300";
-    }
-  };
+  const badgeStyle = (st: ApprovalStatus) => getApprovalBadgeMeta(st).badgeClass;
 
   const topAccentStyle = (st: ApprovalStatus) => {
-    switch (st) {
+    switch (normalizeApprovalStatus(st)) {
       case "Approved":
         return "border-t-emerald-600";
       case "Done":
         return "border-t-cyan-600";
-      case "Pending Verification":
+      case "Pending Approval":
         return "border-t-amber-500";
+      case "Under Review":
+        return "border-t-blue-600";
+      case "Revision Required":
+        return "border-t-orange-500";
       case "Draft":
         return "border-t-slate-400";
       case "Rejected":
@@ -457,8 +454,8 @@ export default function ModulesPage() {
             <span>Manajemen Modul, Materi &amp; Silabus Pembelajaran</span>
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Alur lifecycle <code>Draft → Pending Verification → Approved → Done → Archived</code>. Hanya modul{" "}
-            <span className="font-semibold text-emerald-700">Approved</span> yang tersedia untuk penjadwalan &amp; enrollment reguler.
+            Alur lifecycle <code>Draft → Pending Approval → Under Review → Approved / Revision Required</code>. Hanya modul{" "}
+            <span className="font-semibold text-emerald-700">Approved</span> yang dapat diakses oleh Trainee.
           </p>
         </div>
 
@@ -468,7 +465,7 @@ export default function ModulesPage() {
               type="button"
               onClick={() => switchSection("modules")}
               className={`min-h-10 w-full min-w-0 justify-start px-2.5 py-2 text-left text-[11px] leading-tight rounded-lg font-semibold transition inline-flex items-center gap-2 sm:min-h-0 sm:w-auto sm:justify-center sm:px-3 sm:py-1.5 sm:text-xs sm:gap-1.5 ${activeSection === "modules"
-                ? "bg-white text-slate-900 shadow-xs"
+                ? "bg-white text-slate-900 shadow-sm"
                 : "text-slate-600 hover:text-slate-900"
                 }`}
             >
@@ -479,7 +476,7 @@ export default function ModulesPage() {
               type="button"
               onClick={() => switchSection("quiz")}
               className={`min-h-10 w-full min-w-0 justify-start px-2.5 py-2 text-left text-[11px] leading-tight rounded-lg font-semibold transition inline-flex items-center gap-2 sm:min-h-0 sm:w-auto sm:justify-center sm:px-3 sm:py-1.5 sm:text-xs sm:gap-1.5 ${activeSection === "quiz"
-                ? "bg-white text-purple-700 shadow-xs"
+                ? "bg-white text-purple-700 shadow-sm"
                 : "text-slate-600 hover:text-slate-900"
                 }`}
             >
@@ -490,7 +487,7 @@ export default function ModulesPage() {
               type="button"
               onClick={() => switchSection("programs")}
               className={`min-h-10 w-full min-w-0 justify-start px-2.5 py-2 text-left text-[11px] leading-tight rounded-lg font-semibold transition inline-flex items-center gap-2 sm:min-h-0 sm:w-auto sm:justify-center sm:px-3 sm:py-1.5 sm:text-xs sm:gap-1.5 ${activeSection === "programs"
-                ? "bg-white text-blue-700 shadow-xs"
+                ? "bg-white text-blue-700 shadow-sm"
                 : "text-slate-600 hover:text-slate-900"
                 }`}
             >
@@ -501,7 +498,7 @@ export default function ModulesPage() {
               type="button"
               onClick={() => switchSection("training_names")}
               className={`min-h-10 w-full min-w-0 justify-start px-2.5 py-2 text-left text-[11px] leading-tight rounded-lg font-semibold transition inline-flex items-center gap-2 sm:min-h-0 sm:w-auto sm:justify-center sm:px-3 sm:py-1.5 sm:text-xs sm:gap-1.5 ${activeSection === "training_names"
-                ? "bg-white text-purple-700 shadow-xs"
+                ? "bg-white text-purple-700 shadow-sm"
                 : "text-slate-600 hover:text-slate-900"
                 }`}
             >
@@ -512,7 +509,7 @@ export default function ModulesPage() {
               type="button"
               onClick={() => switchSection("history")}
               className={`col-span-2 min-h-10 w-full min-w-0 justify-start px-2.5 py-2 text-left text-[11px] leading-tight rounded-lg font-semibold transition inline-flex items-center gap-2 sm:min-h-0 sm:w-auto sm:justify-center sm:px-3 sm:py-1.5 sm:text-xs sm:gap-1.5 ${activeSection === "history"
-                ? "bg-white text-blue-700 shadow-xs"
+                ? "bg-white text-blue-700 shadow-sm"
                 : "text-slate-600 hover:text-slate-900"
                 }`}
             >
@@ -530,8 +527,9 @@ export default function ModulesPage() {
               >
                 <option value="ALL">Semua Status ({modules.length})</option>
                 <option value="Approved">Approved (Tersedia di Sistem)</option>
-                <option value="Done">Done (Selesai)</option>
-                <option value="Pending Verification">Pending Verification</option>
+                <option value="Pending Approval">Pending Approval</option>
+                <option value="Under Review">Under Review</option>
+                <option value="Revision Required">Revision Required</option>
                 <option value="Draft">Draft</option>
                 <option value="Rejected">Rejected</option>
                 <option value="Archived">Archived</option>
@@ -551,7 +549,7 @@ export default function ModulesPage() {
               {canManageModules && (
                 <button
                   onClick={openAddModule}
-                  className="flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-xs transition whitespace-nowrap"
+                  className="flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-sm transition whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Buat Modul &amp; Silabus Baru
@@ -600,12 +598,12 @@ export default function ModulesPage() {
       ) : activeSection === "programs" ? (
         <TieredSchoolProgramsSection
           canManage={canManageModules}
-          onFeedback={notify}
+          onFeedback={showModuleNotice}
         />
       ) : activeSection === "training_names" ? (
         <MasterTrainingProgramCard
           canManage={canManageModules}
-          onFeedback={notify}
+          onFeedback={showModuleNotice}
         />
       ) : activeSection === "quiz" ? (
         <QuizManagementSection />
@@ -639,13 +637,14 @@ export default function ModulesPage() {
                   materials,
                   quizPackages: getQuizPackagesForModule(mod.id),
                 }).length;
+                const canonicalModStatus = resolveModuleApprovalStatus(mod);
 
                 return (
                   <div
                     key={mod.id}
                     className={`bg-white rounded-2xl border border-slate-200 border-t-4 ${topAccentStyle(
-                      mod.verificationStatus
-                    )} shadow-xs hover:border-blue-300 hover:shadow-md transition flex flex-col justify-between`}
+                      canonicalModStatus
+                    )} shadow-sm hover:border-blue-300 hover:shadow-md transition flex flex-col justify-between`}
                   >
                     {/* Top Bar: Kode, Status & Action Buttons */}
                     <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50">
@@ -655,10 +654,10 @@ export default function ModulesPage() {
                         </span>
                         <span
                           className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${badgeStyle(
-                            mod.verificationStatus
+                            canonicalModStatus
                           )}`}
                         >
-                          {mod.verificationStatus}
+                          {getApprovalBadgeMeta(canonicalModStatus).label}
                         </span>
                         {mod.level && (
                           <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
@@ -669,35 +668,43 @@ export default function ModulesPage() {
 
                       {canManageModules && (
                         <div className="flex items-center gap-1 shrink-0 flex-wrap">
-                          {(mod.verificationStatus === "Draft" ||
-                            mod.verificationStatus === "Rejected") && (
+                          {(canonicalModStatus === "Draft" ||
+                            canonicalModStatus === "Revision Required" ||
+                            canonicalModStatus === "Rejected") && (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  const res = verifyModule(mod.id, "Pending Verification");
+                                onClick={async () => {
+                                  const res = await submitForApproval({
+                                    entityType: "module",
+                                    entityId: mod.id,
+                                  });
                                   if (res.ok) {
-                                    notify(
+                                    showModuleNotice(
                                       "success",
-                                      `${mod.moduleCode} diajukan ke Kepala Admin untuk verifikasi.`
+                                      `${mod.moduleCode} diajukan ke Kepala Admin untuk approval.`
                                     );
                                   }
                                 }}
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-semibold"
-                                title="Ajukan Verifikasi"
+                                title="Ajukan Persetujuan Head Admin"
                               >
                                 <Send className="w-2.5 h-2.5" />
-                                {mod.verificationStatus === "Rejected" ? "Ajukan Ulang" : "Ajukan"}
+                                {canonicalModStatus === "Rejected" || canonicalModStatus === "Revision Required" ? "Ajukan Ulang" : "Ajukan"}
                               </button>
                             )}
 
                           {currentUser.role === "kepala_admin" &&
-                            mod.verificationStatus !== "Approved" &&
-                            mod.verificationStatus !== "Archived" && (
+                            canonicalModStatus !== "Approved" &&
+                            canonicalModStatus !== "Archived" && (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  const res = verifyModule(mod.id, "Approved");
-                                  if (res.ok) notify("success", `${mod.moduleCode} disetujui (Approved).`);
+                                onClick={async () => {
+                                  const res = await decideApproval({
+                                    entityType: "module",
+                                    entityId: mod.id,
+                                    toStatus: "Approved",
+                                  });
+                                  if (res.ok) showModuleNotice("success", `${mod.moduleCode} disetujui (Approved).`);
                                 }}
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold"
                                 title="Approve Modul"
@@ -708,7 +715,9 @@ export default function ModulesPage() {
                             )}
 
                           {currentUser.role === "kepala_admin" &&
-                            mod.verificationStatus === "Pending Verification" && (
+                            (mod.verificationStatus === "Pending Verification" ||
+                              mod.verificationStatus === "Pending Approval" ||
+                              mod.verificationStatus === "Under Review") && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -729,7 +738,7 @@ export default function ModulesPage() {
                                 type="button"
                                 onClick={() => {
                                   const res = verifyModule(mod.id, "Done");
-                                  if (res.ok) notify("success", `${mod.moduleCode} ditandai Done (Selesai).`);
+                                  if (res.ok) showModuleNotice("success", `${mod.moduleCode} ditandai Done (Selesai).`);
                                 }}
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-[10px] font-semibold"
                                 title="Tandai Modul Selesai (Done)"
@@ -744,7 +753,7 @@ export default function ModulesPage() {
                               type="button"
                               onClick={() => {
                                 const res = verifyModule(mod.id, "Archived");
-                                if (res.ok) notify("success", `${mod.moduleCode} diarsipkan.`);
+                                if (res.ok) showModuleNotice("success", `${mod.moduleCode} diarsipkan.`);
                               }}
                               className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600"
                               title="Arsipkan Modul"
@@ -756,7 +765,7 @@ export default function ModulesPage() {
                               type="button"
                               onClick={() => {
                                 const res = verifyModule(mod.id, "Draft");
-                                if (res.ok) notify("success", `${mod.moduleCode} dipulihkan ke Draft.`);
+                                if (res.ok) showModuleNotice("success", `${mod.moduleCode} dipulihkan ke Draft.`);
                               }}
                               className="px-2 py-1 rounded-xl border border-blue-200 bg-blue-50 text-blue-700 text-[10px] font-bold"
                             >
@@ -897,13 +906,13 @@ export default function ModulesPage() {
                       >
                         <span className="flex items-center gap-2">
                           {navigatingModuleId === mod.id ? (
-                            <span className="w-3.5 h-3.5 rounded-full border-2 border-blue-200 border-t-transparent animate-spin shrink-0" />
+                            <ActionLoading inline tone="dark" label="Membuka Halaman Modul..." />
                           ) : (
-                            <Layers className="w-3.5 h-3.5 text-blue-300 group-hover:text-white" />
+                            <>
+                              <Layers className="w-3.5 h-3.5 text-blue-300 group-hover:text-white" />
+                              <span>Manajemen Sub-Materi Dinamis</span>
+                            </>
                           )}
-                          {navigatingModuleId === mod.id
-                            ? "Membuka Halaman Modul..."
-                            : "Manajemen Sub-Materi Dinamis"}
                         </span>
                         <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition" />
                       </Link>
@@ -967,7 +976,9 @@ export default function ModulesPage() {
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 disabled:bg-slate-100"
                   >
                     <option value="Draft">Draft</option>
-                    <option value="Pending Verification">Pending Verification</option>
+                    <option value="Pending Approval">Pending Approval</option>
+                    <option value="Under Review">Under Review</option>
+                    <option value="Revision Required">Revision Required</option>
                     {currentUser.role === "kepala_admin" && (
                       <>
                         <option value="Approved">Approved (Kepala Admin)</option>
@@ -1058,12 +1069,12 @@ export default function ModulesPage() {
                               setInlineTrnCode("");
                               setInlineTrnTitle("");
                               setInlineTrnOpen(false);
-                              notify(
+                              showModuleNotice(
                                 "success",
                                 `Program "${res.data.trainingCode} — ${res.data.trainingTitle}" ditambahkan & dipilih.`
                               );
                             } else {
-                              notify(
+                              showModuleNotice(
                                 "error",
                                 res.error || "Gagal menambah Master Program Pelatihan."
                               );

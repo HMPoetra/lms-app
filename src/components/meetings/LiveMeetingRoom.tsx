@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { OpenBookAnimation } from "@/components/loading";
 import {
   ConnectionQuality,
   ConnectionState,
@@ -38,6 +39,7 @@ import {
   VirtualParticipantDTO,
   VirtualRoomDTO,
 } from "@/lib/meeting-types";
+import { withCsrfHeaders } from "@/lib/client-csrf";
 import {
   buildMeetingInviteUrl,
   clearPreJoinPasscode,
@@ -128,7 +130,7 @@ function getScreenShareProfile(mode: ScreenShareQualityMode): {
       label: "Tajam Teks (1080p Detail)",
     };
   }
-  // Default: "smooth" â€” 720p 30fps single-layer hardware friendly, zero CPU stutter
+  // Default: "smooth" — 720p 30fps single-layer hardware friendly, zero CPU stutter
   return {
     capture: {
       audio: true,
@@ -298,14 +300,14 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
     onRecordingStarted: () => {
       void fetch(`/api/meetings/${encodeURIComponent(roomCode)}/events`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ eventType: "recording_started" }),
       }).catch(() => undefined);
     },
     onRecordingStopped: (files) => {
       void fetch(`/api/meetings/${encodeURIComponent(roomCode)}/events`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ eventType: "recording_stopped" }),
       }).catch(() => undefined);
       notify({
@@ -401,8 +403,14 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
       if (!res.ok || !data.ok) return;
       if (data.room) {
         setRoomMeta(data.room);
-        if (data.room.roomStatus === "ended") {
+        if (
+          data.room.roomStatus === "ended" ||
+          (data.room.isLocked && !data.room.canModerate && bootState === "waiting")
+        ) {
+          intentionalLeaveRef.current = true;
+          await disconnectCleanupRef.current();
           setBootState("ended");
+          setBootError("Sesi Kelas Online telah diakhiri oleh Trainer/Host dan otomatis dikunci.");
         }
       }
       if (Array.isArray(data.participants)) {
@@ -530,7 +538,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
         `/api/meetings/${encodeURIComponent(roomCode)}/token`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             displayName: displayName || undefined,
             passcode: prefs?.passcode,
@@ -545,7 +553,11 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
           router.replace(`/meetings/${encodeURIComponent(roomCode)}`);
           return;
         }
-        if (tokenData.code === "ROOM_ENDED") {
+        if (
+          tokenData.code === "ROOM_ENDED" ||
+          tokenData.code === "ROOM_LOCKED" ||
+          tokenData.code === "ROOM_NO_HOST_LOCKED"
+        ) {
           setBootState("ended");
         } else if (tokenData.code === "PARTICIPANT_REMOVED") {
           setBootState("removed");
@@ -700,7 +712,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
               const onEnded = () => {
                 fetch(`/api/meetings/${encodeURIComponent(roomCode)}/events`, {
                   method: "POST",
-                  headers: { "Content-Type": "application/json" },
+                  headers: withCsrfHeaders({ "Content-Type": "application/json" }),
                   body: JSON.stringify({ eventType: "screen_share_stopped" }),
                 })
                   .then((r) => r.json())
@@ -999,7 +1011,10 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
   const isHost = Boolean(
     roomMeta &&
       isAuthenticated &&
-      (roomMeta.hostUserId === currentUser?.id || currentUser?.role === "kepala_admin")
+      (roomMeta.hostUserId === currentUser?.id ||
+        currentUser?.role === "trainer" ||
+        currentUser?.role === "admin" ||
+        currentUser?.role === "kepala_admin")
   );
 
   // Media Control Handlers
@@ -1078,7 +1093,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
         await lkRoom.localParticipant.setScreenShareEnabled(false);
         const res = await fetch(`/api/meetings/${encodeURIComponent(roomCode)}/events`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ eventType: "screen_share_stopped" }),
         });
         const data = await res.json();
@@ -1102,7 +1117,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
         );
         const res = await fetch(`/api/meetings/${encodeURIComponent(roomCode)}/events`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ eventType: "screen_share_started" }),
         });
         const data = await res.json();
@@ -1160,7 +1175,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
 
     fetch(`/api/meetings/${encodeURIComponent(roomCode)}/events`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: withCsrfHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ eventType: "reaction_sent", reactionKey: key }),
     }).catch(() => undefined);
   };
@@ -1177,7 +1192,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
       )}`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ action: nextAction }),
       }
     );
@@ -1201,7 +1216,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
         `/api/meetings/${encodeURIComponent(roomCode)}/messages`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ content }),
         }
       );
@@ -1273,7 +1288,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
         )}`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ action, value }),
         }
       );
@@ -1309,7 +1324,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
     try {
       const res = await fetch(`/api/meetings/${encodeURIComponent(roomCode)}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(patch),
       });
       const data = await res.json();
@@ -1343,7 +1358,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
     try {
       const res = await fetch(
         `/api/meetings/${encodeURIComponent(roomCode)}/mute-all`,
-        { method: "POST" }
+        { method: "POST", headers: withCsrfHeaders() }
       );
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -1378,6 +1393,8 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
     try {
       await fetch(`/api/meetings/${encodeURIComponent(roomCode)}/leave`, {
         method: "POST",
+        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ lockOnLeave: isHost }),
       });
     } catch {
       // ignore
@@ -1394,8 +1411,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
     setLeaveDialogOpen(false);
     try {
       const res = await fetch(`/api/meetings/${encodeURIComponent(roomCode)}/end`, {
-        method: "POST",
-      });
+        method: "POST", headers: withCsrfHeaders() },);
       const data = await res.json();
       if (!res.ok || !data.ok) {
         intentionalLeaveRef.current = false;
@@ -1440,7 +1456,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
         <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 text-center space-y-5 shadow-2xl">
           {bootState === "connecting" && (
             <>
-              <RefreshCw className="w-10 h-10 text-blue-500 animate-spin mx-auto" />
+              <OpenBookAnimation size="lg" tone="dark" label="Menghubungkan ke ruang Kelas Online..." />
               <div className="space-y-1">
                 <h1 className="text-lg font-bold text-white">
                   Menghubungkan ke Ruang Kelas Online...
@@ -1757,7 +1773,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
               <h2 className="text-base font-bold text-white">Keluar dari Meeting?</h2>
               <p className="text-xs text-slate-400 leading-relaxed">
                 {isHost
-                  ? "Sebagai Host, Anda dapat meninggalkan ruangan saja (peserta lain tetap terhubung) atau mengakhiri meeting untuk semua peserta."
+                  ? "Sebagai Trainer/Host, mengakhiri atau meninggalkan kelas tanpa Host lain aktif akan otomatis mengunci sesi sehingga Trainee tidak dapat masuk atau melanjutkan sendirian."
                   : "Kamera dan mikrofon Anda akan dimatikan secara otomatis saat meninggalkan ruangan."}
               </p>
             </div>
@@ -1770,7 +1786,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
                   className="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition"
                 >
                   <Power className="w-4 h-4" />
-                  Akhiri Meeting untuk Semua
+                  Akhiri &amp; Kunci Sesi untuk Semua
                 </button>
               )}
 
@@ -1783,7 +1799,7 @@ export const LiveMeetingRoom: React.FC<LiveMeetingRoomProps> = ({ roomCode }) =>
                     : "bg-rose-600 hover:bg-rose-700 text-white"
                 }`}
               >
-                Tinggalkan Ruangan
+                {isHost ? "Tinggalkan & Kunci Sesi" : "Tinggalkan Ruangan"}
               </button>
 
               <button

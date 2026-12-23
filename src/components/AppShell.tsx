@@ -5,9 +5,13 @@ import {
   Award,
   Bell,
   BookOpen,
+  Bot,
   CalendarRange,
   ChevronLeft,
+  ClipboardCheck,
+  Clock,
   Database,
+  FileBadge2,
   Gamepad2,
   Globe,
   GraduationCap,
@@ -23,16 +27,24 @@ import {
   RefreshCw,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   UserCog,
   Users,
   Video,
   X,
 } from "lucide-react";
+import {
+  resolveModuleApprovalStatus,
+  resolveProgramApprovalStatus,
+  resolveQuizPackageApprovalStatus,
+} from "@/lib/lms-approval";
+import { LmsAssistantWidget } from "@/components/chatbot/LmsAssistantWidget";
 import { useFeedback } from "@/context/FeedbackContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { translateIdToEn } from "@/lib/i18n-dictionary";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { PageTransitionFrame, ScrollProgressRule } from "@/components/motion/MotionPrimitives";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
@@ -48,12 +60,18 @@ import {
   ROLE_METADATA,
 } from "@/context/LMSContext";
 import { PageLoadingView } from "@/components/PageLoadingView";
-import { dispatchNavigationStart } from "@/components/LoadingIndicators";
+import { ContentLoading, dispatchNavigationStart } from "@/components/loading";
 import { isPublicQuizCodeEntryPage } from "@/lib/public-routes";
 import {
   REPOSITORY_GROUPS,
   canAccessRepositoryGroup,
 } from "@/lib/lms-repository";
+import {
+  hasActiveQuizAttemptSession,
+  hasLocalViraAssessmentLock,
+  isAssessmentRoutePath,
+  VIRA_ASSESSMENT_LOCK_EVENT,
+} from "@/lib/vira-assessment-lock";
 
 type TraineePortalSection = "dashboard" | "learn" | "grades";
 
@@ -65,6 +83,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     isAuthenticated,
     isStoreHydrated,
     sessionCheckError,
+    sessionRemainingSeconds,
     retrySessionHydration,
     logout,
     modules,
@@ -76,7 +95,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     enrollments,
     reports,
     assessmentSubmissions,
+    quizAttemptSessions,
+    tieredPrograms,
     getQuizPackagesForModule,
+    unreadServerNotificationCount,
     storageError,
     clearStorageError,
     actionNotice,
@@ -89,16 +111,31 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [localViraLocked, setLocalViraLocked] = useState(false);
+  const [sidebarPhotoBroken, setSidebarPhotoBroken] = useState(false);
   const recheckedPathRef = useRef<string | null>(pathname || null);
 
   useEffect(() => {
     setMounted(true);
+    setLocalViraLocked(hasLocalViraAssessmentLock());
+    const onLockChange = () => setLocalViraLocked(hasLocalViraAssessmentLock());
+    window.addEventListener(VIRA_ASSESSMENT_LOCK_EVENT, onLockChange);
     try {
       setSidebarCollapsed(window.localStorage.getItem("lms_sidebar_collapsed") === "1");
     } catch {
       // ignore
     }
+    return () => window.removeEventListener(VIRA_ASSESSMENT_LOCK_EVENT, onLockChange);
   }, []);
+
+  useEffect(() => {
+    setSidebarPhotoBroken(false);
+  }, [currentUser?.profilePhotoUrl]);
+
+  const isViraLocked =
+    localViraLocked ||
+    isAssessmentRoutePath(pathname) ||
+    hasActiveQuizAttemptSession(quizAttemptSessions, currentUser?.id);
 
   const toggleSidebarCollapsed = () => {
     const next = !sidebarCollapsed;
@@ -108,12 +145,42 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   // Public Information Dashboard, Login Page, Quiz Code Entry, Authenticated Quiz Player, and Print Views render standalone without Workspace shell
   const isPrintRoute = pathname?.startsWith("/print");
+  const isOnboardingRoute =
+    pathname === "/complete-profile" ||
+    Boolean(pathname?.startsWith("/complete-profile/")) ||
+    pathname === "/profile/complete" ||
+    Boolean(pathname?.startsWith("/profile/complete/"));
   const isPublicRoute =
     !pathname ||
     pathname === "/" ||
     pathname === "/login" ||
+    pathname === "/certifications/verify" ||
     isPublicQuizCodeEntryPage(pathname) ||
     (isAuthenticated && Boolean(pathname?.startsWith("/quiz/play/")));
+
+  useEffect(() => {
+    if (
+      mounted &&
+      isStoreHydrated &&
+      isAuthenticated &&
+      (currentUser?.accountStatus === "Pending Profile Completion" ||
+        currentUser?.profileStatus === "Incomplete") &&
+      !isOnboardingRoute &&
+      !isPublicRoute &&
+      !isPrintRoute
+    ) {
+      window.location.replace("/profile/complete");
+    }
+  }, [
+    mounted,
+    isStoreHydrated,
+    isAuthenticated,
+    currentUser?.accountStatus,
+    currentUser?.profileStatus,
+    isOnboardingRoute,
+    isPublicRoute,
+    isPrintRoute,
+  ]);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -138,8 +205,28 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     pathname,
     retrySessionHydration,
   ]);
-  if (isPublicRoute || isPrintRoute) {
+  if (isPublicRoute || isPrintRoute || isOnboardingRoute) {
     return <>{children}</>;
+  }
+
+  if (
+    mounted &&
+    isStoreHydrated &&
+    isAuthenticated &&
+    (currentUser?.accountStatus === "Pending Profile Completion" ||
+      currentUser?.profileStatus === "Incomplete")
+  ) {
+    return (
+      <PageLoadingView
+        variant="workspace"
+        fullScreen
+        title={tr("Aktivasi Profil Wajib", "Profile Activation Required")}
+        subtitle={tr(
+          "Mengalihkan ke halaman Lengkapi Profil Anda...",
+          "Redirecting to Complete Your Profile..."
+        )}
+      />
+    );
   }
 
   // Protected Workspace routes stay on branded loading view until BOTH mount and server session hydration complete
@@ -159,21 +246,33 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           "Memverifikasi sesi peran aktif dan menyinkronkan data pelatihan MEGAVISION TC 2026...",
           "Verifying active role session and syncing MEGAVISION TC 2026 training data..."
         )}
+        errorMessage={sessionCheckError}
+        onRetry={() => void retrySessionHydration()}
       />
     );
   }
 
   // Calculate pending approvals for Kepala Admin indicator with null-safety
-  const pendingModulesCount = (modules || []).filter(
-    (m) => m?.verificationStatus === "Pending Verification"
-  ).length;
+  const pendingModulesCount = (modules || []).filter((m) => {
+    const st = m ? resolveModuleApprovalStatus(m) : "Draft";
+    return st === "Pending Approval" || st === "Under Review";
+  }).length;
+  const pendingProgramsCount = (tieredPrograms || []).filter((pr) => {
+    const st = pr ? resolveProgramApprovalStatus(pr) : "Draft";
+    return st === "Pending Approval" || st === "Under Review";
+  }).length;
+  const pendingQuizzesCount = (quizPackages || []).filter((q) => {
+    const st = q ? resolveQuizPackageApprovalStatus(q) : "Approved";
+    return st === "Pending Approval" || st === "Under Review";
+  }).length;
   const pendingGradingCount = (assessmentSubmissions || []).filter(
     (s) => s?.reviewStatus === "pending_review"
   ).length;
-  const totalPendingApprovals = pendingModulesCount;
+  const totalPendingApprovals = pendingModulesCount + pendingProgramsCount + pendingQuizzesCount;
 
   const navIconByHref: Record<string, React.ComponentType<{ className?: string }>> = {
     "/dashboard": currentUser?.role === "admin" ? Home : LayoutDashboard,
+    "/approval": ShieldCheck,
     "/repository": Database,
     "/schedule": CalendarRange,
     "/meetings": Video,
@@ -181,7 +280,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     "/library": Library,
     "/modules": BookOpen,
     "/quiz": Gamepad2,
-    "/users-data": Users,
+    "/assessments": ClipboardCheck,
+    "/certifications": FileBadge2,
+    "/assistant": Bot,
+    "/users": Users,
+    "/users-data": GraduationCap,
     "/trainee-portal": GraduationCap,
     "/settings": Settings,
     "/profile": UserCog,
@@ -191,6 +294,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     {
       href: "/dashboard",
       label: currentUser?.role === "admin" ? tr("Beranda", "Home") : t("nav.dashboard"),
+      badge:
+        currentUser?.role === "kepala_admin" && totalPendingApprovals > 0
+          ? totalPendingApprovals
+          : undefined,
+    },
+    {
+      href: "/approval",
+      label: tr("Approval Center", "Approval Center"),
       badge:
         currentUser?.role === "kepala_admin" && totalPendingApprovals > 0
           ? totalPendingApprovals
@@ -209,6 +320,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           : undefined,
     },
     {
+      href: "/assessments",
+      label: tr("Manajemen Assessment", "Assessment Management"),
+      badge: pendingGradingCount > 0 ? pendingGradingCount : undefined,
+    },
+    {
+      href: "/certifications",
+      label: tr("Sertifikat Pemateri", "Trainer Certifications"),
+    },
+    {
       href: "/schedule",
       label: t("nav.schedule"),
     },
@@ -225,8 +345,16 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       label: t("nav.library"),
     },
     {
+      href: "/assistant",
+      label: tr("Vira", "Vira"),
+    },
+    {
+      href: "/users",
+      label: tr("Manajemen Pengguna", "Users"),
+    },
+    {
       href: "/users-data",
-      label: t("nav.usersData"),
+      label: tr("Peserta Training", "Trainee Matrix"),
     },
     {
       href: "/repository",
@@ -246,47 +374,114 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     },
   ];
 
+  interface SidebarGroupSpec {
+    id: string;
+    labelId: string;
+    labelEn: string;
+    hrefs: string[];
+  }
+
+  const staffNavGroupsByRole: Record<Exclude<UserRole, "trainee">, SidebarGroupSpec[]> = {
+    kepala_admin: [
+      {
+        id: "utama-approval",
+        labelId: "Utama & Persetujuan",
+        labelEn: "Priority & Approvals",
+        hrefs: ["/dashboard", "/approval", "/users", "/repository"],
+      },
+      {
+        id: "kurikulum-evaluasi",
+        labelId: "Kurikulum & Evaluasi",
+        labelEn: "Curriculum & Evaluation",
+        hrefs: ["/modules", "/assessments", "/certifications", "/library"],
+      },
+      {
+        id: "pelaksanaan-peserta",
+        labelId: "Pelaksanaan & Peserta",
+        labelEn: "Delivery & Learners",
+        hrefs: ["/schedule", "/kelas-online-local", "/meetings", "/users-data", "/trainee-portal"],
+      },
+      {
+        id: "asisten-sistem",
+        labelId: "Asisten & Pengaturan",
+        labelEn: "Assistant & System",
+        hrefs: ["/assistant", "/settings", "/profile"],
+      },
+    ],
+    admin: [
+      {
+        id: "operasional-rutin",
+        labelId: "Operasional Utama & Rutin",
+        labelEn: "Core & Routine Operations",
+        hrefs: ["/dashboard", "/users", "/schedule", "/users-data", "/assessments"],
+      },
+      {
+        id: "materi-kelas",
+        labelId: "Materi & Kelas Online",
+        labelEn: "Content & Online Classes",
+        hrefs: ["/modules", "/kelas-online-local", "/meetings", "/library"],
+      },
+      {
+        id: "laporan-sertifikasi",
+        labelId: "Laporan & Sertifikasi",
+        labelEn: "Reports & Certifications",
+        hrefs: ["/repository", "/certifications"],
+      },
+      {
+        id: "asisten-sistem",
+        labelId: "Asisten & Pengaturan",
+        labelEn: "Assistant & System",
+        hrefs: ["/assistant", "/settings", "/profile"],
+      },
+    ],
+    trainer: [
+      {
+        id: "pengajaran-rutin",
+        labelId: "Pengajaran & Tugas Rutin",
+        labelEn: "Core Teaching & Routine",
+        hrefs: ["/modules", "/assessments", "/schedule", "/kelas-online-local", "/meetings"],
+      },
+      {
+        id: "referensi-peserta",
+        labelId: "Referensi & Sertifikasi",
+        labelEn: "References & Certifications",
+        hrefs: ["/library", "/users-data", "/certifications"],
+      },
+      {
+        id: "asisten-akun",
+        labelId: "Asisten & Akun",
+        labelEn: "Assistant & Account",
+        hrefs: ["/assistant", "/profile"],
+      },
+    ],
+  };
+
   // Transient network/server failure during session check: allow retrying in place instead of falsely showing "Silakan Masuk Dulu"
   if (!isAuthenticated && sessionCheckError) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="bg-white max-w-none w-full p-7 sm:p-8 rounded-2xl border border-slate-200 shadow-sm text-center space-y-6">
-          <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
-            <RefreshCw className="w-6 h-6" />
-          </div>
-
-          <div className="space-y-2">
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-              {tr("Gagal Memuat Halaman", "Failed to Load Page")}
-            </h1>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              {tr(
-                sessionCheckError,
-                "The connection to the server was interrupted while verifying your session. Please try again."
-              )}
-            </p>
-          </div>
-
-          <div className="space-y-2.5 pt-1">
-            <button
-              type="button"
-              onClick={() => void retrySessionHydration()}
-              className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-xl shadow-xs transition text-sm"
-            >
-              <RefreshCw className="w-4 h-4" />
-              {tr("Coba Muat Ulang", "Try Again")}
-            </button>
-
-            <Link
-              href="/"
-              className="w-full flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-700 font-medium py-3 px-4 rounded-xl border border-slate-200 transition text-sm"
-            >
-              <Globe className="w-4 h-4 text-slate-500" />
-              {tr("Kembali ke Beranda", "Back to Home")}
-            </Link>
-          </div>
-        </div>
-      </div>
+      <ContentLoading
+        fullScreen
+        size="lg"
+        title={tr("Gagal Memuat Halaman", "Failed to Load Page")}
+        subtitle={tr(
+          "Koneksi ke server terputus saat memverifikasi sesi Anda.",
+          "The connection to the server was interrupted while verifying your session."
+        )}
+        errorMessage={tr(
+          sessionCheckError,
+          "The connection to the server was interrupted while verifying your session. Please try again."
+        )}
+        onRetry={() => void retrySessionHydration()}
+        footer={
+          <Link
+            href="/"
+            className="inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-700 font-medium py-2.5 px-4 rounded-xl border border-slate-200 transition text-xs sm:text-sm"
+          >
+            <Globe className="w-4 h-4 text-slate-500" />
+            <span>{tr("Kembali ke Beranda", "Back to Home")}</span>
+          </Link>
+        }
+      />
     );
   }
 
@@ -321,7 +516,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <div className="space-y-2.5 pt-1">
             <Link
               href={loginHref}
-              className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-xl shadow-xs transition text-sm"
+              className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-xl shadow-sm transition text-sm"
             >
               <LogIn className="w-4 h-4" />
               {tr("Masuk", "Sign In")}
@@ -396,10 +591,48 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       .toUpperCase()
     : "TC";
 
-  // Filter sidebar nav items strictly based on role permissions
-  const authorizedNavItems = allNavItems.filter((item) =>
-    userPermittedRoutes.includes(item.href)
-  );
+  // Filter sidebar nav items strictly based on role permissions and group by operational priority
+  const navItemByHref = new Map(allNavItems.map((item) => [item.href, item]));
+  const authorizedNavGroups: Array<{
+    id: string;
+    label: string;
+    items: typeof allNavItems;
+  }> = (() => {
+    if (activeRole === "trainee") return [];
+    const roleSpecs = staffNavGroupsByRole[activeRole] || [];
+    const usedHrefs = new Set<string>();
+    const groups: Array<{ id: string; label: string; items: typeof allNavItems }> = [];
+    for (const spec of roleSpecs) {
+      const items = spec.hrefs
+        .filter((href) => userPermittedRoutes.includes(href))
+        .map((href) => navItemByHref.get(href))
+        .filter((item): item is (typeof allNavItems)[number] => Boolean(item));
+      if (items.length > 0) {
+        items.forEach((it) => usedHrefs.add(it.href));
+        groups.push({
+          id: spec.id,
+          label: tr(spec.labelId, spec.labelEn),
+          items,
+        });
+      }
+    }
+    const leftover = allNavItems.filter(
+      (item) => userPermittedRoutes.includes(item.href) && !usedHrefs.has(item.href)
+    );
+    if (leftover.length > 0) {
+      groups.push({
+        id: "lainnya",
+        label: tr("Lainnya", "Others"),
+        items: leftover,
+      });
+    }
+    return groups;
+  })();
+
+  const authorizedNavItems =
+    activeRole === "trainee"
+      ? allNavItems.filter((item) => userPermittedRoutes.includes(item.href))
+      : authorizedNavGroups.flatMap((g) => g.items);
 
   const traineeMatchedEnrollments = (enrollments || []).filter(
     (e) => Boolean(currentUser?.id) && e.traineeId === currentUser?.id
@@ -508,6 +741,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   const mobileShortLabelByHref: Record<string, string> = {
     "/dashboard": activeRole === "admin" ? tr("Beranda", "Home") : "Dashboard",
+    "/approval": tr("Approval", "Approval"),
     "/repository": tr("Pusat Data", "Data"),
     "/schedule": tr("Jadwal", "Schedule"),
     "/meetings": tr("Kelas Online", "Online Class"),
@@ -515,7 +749,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     "/library": tr("Pustaka", "Library"),
     "/modules": tr("Modul", "Modules"),
     "/quiz": tr("Kuis", "Quiz"),
-    "/users-data": tr("Peserta", "Learners"),
+    "/assessments": tr("Evaluasi", "Assessments"),
+    "/certifications": tr("Sertifikat", "Certs"),
+    "/assistant": tr("Vira", "Vira"),
+    "/users": tr("Pengguna", "Users"),
+    "/users-data": tr("Training", "Training"),
     "/trainee-portal": tr("Belajar", "Learn"),
     "/settings": tr("Setelan", "Settings"),
     "/profile": tr("Profil", "Profile"),
@@ -586,11 +824,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       <ScrollProgressRule />
 
       {/* Desktop Left Sidebar (hidden on mobile; mobile uses Bottom Navigation Bar + Menu Sheet) */}
-      <aside className={`no-print hidden lg:flex lg:sticky lg:top-0 lg:h-screen z-30 shrink-0 flex-col border-r border-slate-200 bg-white shadow-[4px_0_16px_-12px_rgba(15,23,42,0.2)] transition-[width] duration-150 motion-reduce:transition-none ${sidebarCollapsed ? "w-[88px]" : "w-72 xl:w-80"}`}>
+      <aside className={`no-print hidden lg:flex lg:sticky lg:top-0 lg:h-screen z-30 shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-150 motion-reduce:transition-none ${sidebarCollapsed ? "w-[88px]" : "w-72 xl:w-80"}`}>
         {/* Brand Header */}
-        <div className={`h-16 border-b border-white/50 flex items-center ${sidebarCollapsed ? "px-3 justify-center" : "px-4 justify-between"} gap-2`}>
+        <div className={`h-16 border-b border-slate-200 flex items-center ${sidebarCollapsed ? "px-3 justify-center" : "px-4 justify-between"} gap-2`}>
           <div className={`flex items-center min-w-0 ${sidebarCollapsed ? "justify-center" : "gap-3"}`}>
-            <div className="w-10 h-10 rounded-2xl border border-white/70 bg-white/70 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_8px_20px_-12px_rgba(37,99,235,0.55)] p-1.5 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl border border-slate-200 bg-slate-50 p-1.5 flex items-center justify-center shrink-0">
               <img src="/logo.png" alt="MEGAVISION Logo" className="w-full h-full object-contain" />
             </div>
             {!sidebarCollapsed && (
@@ -601,14 +839,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             )}
           </div>
           {!sidebarCollapsed && (
-            <button type="button" onClick={toggleSidebarCollapsed} className="w-9 h-9 rounded-xl border border-white/70 bg-white/60 hover:bg-white/90 text-slate-500 hover:text-slate-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_6px_14px_-10px_rgba(15,23,42,0.45)] flex items-center justify-center transition" title={tr("Kecilkan sidebar", "Collapse sidebar")} aria-label={tr("Kecilkan sidebar", "Collapse sidebar")}>
+            <button type="button" onClick={toggleSidebarCollapsed} className="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-slate-800 flex items-center justify-center transition" title={tr("Kecilkan sidebar", "Collapse sidebar")} aria-label={tr("Kecilkan sidebar", "Collapse sidebar")}>
               <ChevronLeft className="w-4 h-4" />
             </button>
           )}
         </div>
         {sidebarCollapsed && (
           <div className="px-3 pt-3">
-            <button type="button" onClick={toggleSidebarCollapsed} className="w-full h-10 rounded-xl border border-white/70 bg-white/60 hover:bg-white/90 text-slate-500 hover:text-slate-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_6px_14px_-10px_rgba(15,23,42,0.45)] flex items-center justify-center transition" title={tr("Perluas sidebar", "Expand sidebar")} aria-label={tr("Perluas sidebar", "Expand sidebar")}>
+            <button type="button" onClick={toggleSidebarCollapsed} className="w-full h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-slate-800 flex items-center justify-center transition" title={tr("Perluas sidebar", "Expand sidebar")} aria-label={tr("Perluas sidebar", "Expand sidebar")}>
               <Menu className="w-4 h-4" />
             </button>
           </div>
@@ -623,10 +861,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 const NavIcon = item.icon;
                 return (
                   <Link key={item.tab} href={item.href} onClick={() => { setMobileMoreOpen(false); dispatchNavigationStart(item.href); }} title={sidebarCollapsed ? item.label : undefined}
-                    className={`group relative flex items-center rounded-xl text-sm transition-colors duration-150 motion-reduce:transition-none border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-3"} ${isActive ? "bg-blue-50 text-blue-700 font-semibold border-blue-100" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-slate-100"}`}>
-                    {isActive && !sidebarCollapsed && <span className="absolute left-1.5 top-2.5 bottom-2.5 w-1 rounded-full bg-blue-600 shadow-[0_0_0_1px_rgba(255,255,255,0.7)]" />}
+                    className={`group relative flex items-center rounded-xl text-sm transition-colors duration-150 motion-reduce:transition-none border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-2.5"} ${isActive ? "bg-blue-50 text-blue-700 font-semibold border-blue-200" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-slate-100"}`}>
+                    {isActive && !sidebarCollapsed && <span className="absolute left-1.5 top-2.5 bottom-2.5 w-1 rounded-full bg-blue-600" />}
                     <div className={`flex items-center min-w-0 ${sidebarCollapsed ? "" : "gap-3 pl-0.5"}`}>
-                      <span className={`shrink-0 flex items-center justify-center ${sidebarCollapsed ? "w-9 h-9 rounded-xl " + (isActive ? "bg-blue-50/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_12px_-10px_rgba(37,99,235,0.8)]" : "bg-white/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]") : ""}`}>
+                      <span className={`shrink-0 flex items-center justify-center ${sidebarCollapsed ? "w-9 h-9 rounded-xl " + (isActive ? "bg-blue-50" : "bg-slate-50") : ""}`}>
                         <NavIcon className={`w-[18px] h-[18px] ${isActive ? "text-blue-600" : "text-slate-500"}`} />
                       </span>
                       {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
@@ -634,14 +872,38 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   </Link>
                 );
               })}
-              <div className={`my-3 border-t border-white/50 ${sidebarCollapsed ? "mx-1" : "mx-2"}`} />
-              {[{href:'/library',label:t('nav.library'),icon:Library,active:pathname?.startsWith('/library')},{href:'/meetings',label:t('nav.meetings'),icon:Video,active:Boolean(pathname?.startsWith('/meetings'))},{href:'/kelas-online-local',label:tr('Kelas Online Local','Local Online Class'),icon:Radio,active:Boolean(pathname?.startsWith('/kelas-online-local'))},{href:'/profile',label:t('nav.profile'),icon:UserCog,active:pathname?.startsWith('/profile')}].map((item)=>{
-                const NavIcon=item.icon; const isActive=!!item.active; return (
+              <div className={`my-3 border-t border-slate-200 ${sidebarCollapsed ? "mx-1" : "mx-2"}`} />
+              {[{href:'/library',label:t('nav.library'),icon:Library,active:pathname?.startsWith('/library')},{href:'/meetings',label:t('nav.meetings'),icon:Video,active:Boolean(pathname?.startsWith('/meetings'))},{href:'/kelas-online-local',label:tr('Kelas Online Local','Local Online Class'),icon:Radio,active:Boolean(pathname?.startsWith('/kelas-online-local'))},{href:'/assistant',label:tr('Vira','Vira'),icon:Bot,active:Boolean(pathname?.startsWith('/assistant'))},{href:'/profile',label:t('nav.profile'),icon:UserCog,active:pathname?.startsWith('/profile')}].map((item)=>{
+                const NavIcon=item.icon; const isActive=!!item.active;
+                const itemLocked = item.href === '/assistant' && isViraLocked;
+                if (itemLocked) {
+                  return (
+                    <div
+                      key={item.href}
+                      aria-disabled="true"
+                      title={tr("Vira terkunci selama mengerjakan Quiz / Tugas", "Vira is locked during active Quiz / Assignment")}
+                      className={`group relative flex items-center rounded-xl text-sm border opacity-55 cursor-not-allowed bg-slate-50 text-slate-500 border-slate-200 ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-2.5"}`}
+                    >
+                      <div className={`flex items-center min-w-0 ${sidebarCollapsed ? "" : "gap-3 pl-0.5"}`}>
+                        <span className={`shrink-0 flex items-center justify-center ${sidebarCollapsed ? "w-9 h-9 rounded-xl bg-slate-100" : ""}`}>
+                          <Lock className="w-[18px] h-[18px] text-amber-600" />
+                        </span>
+                        {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                      </div>
+                      {!sidebarCollapsed && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                          Terkunci
+                        </span>
+                      )}
+                    </div>
+                  );
+                }
+                return (
                 <Link key={item.href} href={item.href} onClick={() => { setMobileMoreOpen(false); dispatchNavigationStart(item.href); }} title={sidebarCollapsed ? item.label : undefined}
-                  className={`group relative flex items-center rounded-xl text-sm transition-colors duration-150 motion-reduce:transition-none border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-3"} ${isActive ? "bg-blue-50 text-blue-700 font-semibold border-blue-100" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-slate-100"}`}>
-                  {isActive && !sidebarCollapsed && <span className="absolute left-1.5 top-2.5 bottom-2.5 w-1 rounded-full bg-blue-600 shadow-[0_0_0_1px_rgba(255,255,255,0.7)]" />}
+                  className={`group relative flex items-center rounded-xl text-sm transition-colors duration-150 motion-reduce:transition-none border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-2.5"} ${isActive ? "bg-blue-50 text-blue-700 font-semibold border-blue-200" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-slate-100"}`}>
+                  {isActive && !sidebarCollapsed && <span className="absolute left-1.5 top-2.5 bottom-2.5 w-1 rounded-full bg-blue-600" />}
                   <div className={`flex items-center min-w-0 ${sidebarCollapsed ? "" : "gap-3 pl-0.5"}`}>
-                    <span className={`shrink-0 flex items-center justify-center ${sidebarCollapsed ? "w-9 h-9 rounded-xl " + (isActive ? "bg-blue-50/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_12px_-10px_rgba(37,99,235,0.8)]" : "bg-white/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]") : ""}`}>
+                    <span className={`shrink-0 flex items-center justify-center ${sidebarCollapsed ? "w-9 h-9 rounded-xl " + (isActive ? "bg-blue-50" : "bg-slate-50") : ""}`}>
                       <NavIcon className={`w-[18px] h-[18px] ${isActive ? "text-blue-600" : "text-slate-500"}`} />
                     </span>
                     {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
@@ -649,9 +911,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 </Link>
               );})}
               {traineeActiveModule && traineePrimaryEnrollment && !sidebarCollapsed && (
-                <div className="mt-5 pt-4 border-t border-white/50 px-1 space-y-2">
+                <div className="mt-5 pt-4 border-t border-slate-200 px-1 space-y-2">
                   <div className="text-xs font-medium text-slate-500 px-1">{tr("Sedang Dipelajari", "Currently Learning")}</div>
-                  <div className="p-3.5 rounded-2xl bg-white/55 border border-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_10px_20px_-16px_rgba(15,23,42,0.35)] space-y-1.5">
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
                     <div className="text-xs font-semibold text-slate-900 leading-snug line-clamp-2">{traineeActiveModule.moduleTitle}</div>
                     <div className="text-xs text-slate-600 tabular-nums">{traineeCompletedQueueCount} / {traineeQueue.length} {tr("selesai", "completed")}</div>
                   </div>
@@ -659,55 +921,88 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               )}
             </>
           ) : (
-            authorizedNavItems.map((item) => {
-              const NavIcon = navIconByHref[item.href] || Award;
-              const isActive = isNavHrefActive(item.href);
-              return (
-                <div key={item.href} className="space-y-1">
-                  <Link
-                    href={item.href}
-                    onClick={() => {
-                      setMobileMoreOpen(false);
-                      dispatchNavigationStart(item.href);
-                    }}
-                    title={sidebarCollapsed ? item.label : undefined}
-                    className={`group relative flex items-center rounded-xl text-sm transition-colors duration-150 motion-reduce:transition-none border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-2.5"} ${isActive ? "bg-blue-50 text-blue-700 font-semibold border-blue-100" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-slate-100"}`}>
-                    {isActive && !sidebarCollapsed && <span className="absolute left-1.5 top-2.5 bottom-2.5 w-1 rounded-full bg-blue-600 shadow-[0_0_0_1px_rgba(255,255,255,0.7)]" />}
-                    <div className={`flex items-center min-w-0 ${sidebarCollapsed ? "" : "gap-3 pl-0.5"}`}>
-                      <span className={`shrink-0 flex items-center justify-center ${sidebarCollapsed ? "w-9 h-9 rounded-xl " + (isActive ? "bg-blue-50/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_12px_-10px_rgba(37,99,235,0.8)]" : "bg-white/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]") : ""}`}>
-                        <NavIcon className={`w-[18px] h-[18px] ${isActive ? "text-blue-600" : "text-slate-500"}`} />
-                      </span>
-                      {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
-                    </div>
-                    {!sidebarCollapsed && item.badge !== undefined && (
-                      <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums ${isActive ? "bg-blue-600 text-white shadow-sm" : "bg-amber-50/90 text-amber-700 border border-amber-200/80"}`}>{item.badge}</span>
-                    )}
-                    {sidebarCollapsed && item.badge !== undefined && (
-                      <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[9px] font-bold flex items-center justify-center shadow">{item.badge}</span>
-                    )}
-                  </Link>
-                  {item.href === "/repository" && isInRepositoryArea && authorizedRepoGroups.length > 0 && !sidebarCollapsed && (
-                    <div className="ml-4 pl-2.5 border-l border-white/60 space-y-1 py-1">
-                      {authorizedRepoGroups.map((grp) => {
-                        const grpActive = grp.id === "overview" ? pathname === "/repository" : grp.id === "master" ? pathname?.startsWith("/repository/master") : pathname === grp.href || pathname?.startsWith(`${grp.href}/`);
-                        return (
-                          <Link key={grp.id} href={grp.href} onClick={() => { setMobileMoreOpen(false); dispatchNavigationStart(grp.href); }}
-                            className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] transition-colors duration-150 motion-reduce:transition-none border ${grpActive ? "bg-blue-50 text-blue-700 font-semibold border-blue-100" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 border-transparent"}`}>
-                            <span className="truncate">{grp.label}</span>
+            authorizedNavGroups.map((group, groupIdx) => (
+              <div
+                key={group.id}
+                className={groupIdx === 0 ? "space-y-1" : "mt-3 pt-3 border-t border-slate-100 space-y-1"}
+              >
+                {!sidebarCollapsed && (
+                  <div className="px-3.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 select-none">
+                    {group.label}
+                  </div>
+                )}
+                {group.items.map((item) => {
+                  const NavIcon = navIconByHref[item.href] || Award;
+                  const isActive = isNavHrefActive(item.href);
+                  const itemLocked = item.href === "/assistant" && isViraLocked;
+                  return (
+                    <div key={item.href} className="space-y-1">
+                      {itemLocked ? (
+                        <div
+                          aria-disabled="true"
+                          title={tr("Vira terkunci selama mengerjakan Quiz / Tugas", "Vira is locked during active Quiz / Assignment")}
+                          className={`group relative flex items-center rounded-xl text-sm border opacity-55 cursor-not-allowed bg-slate-50 text-slate-500 border-slate-200 ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-2.5"}`}
+                        >
+                          <div className={`flex items-center min-w-0 ${sidebarCollapsed ? "" : "gap-3 pl-0.5"}`}>
+                            <span className={`shrink-0 flex items-center justify-center ${sidebarCollapsed ? "w-9 h-9 rounded-xl bg-slate-100" : ""}`}>
+                              <Lock className="w-[18px] h-[18px] text-amber-600" />
+                            </span>
+                            {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                          </div>
+                          {!sidebarCollapsed && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                              Terkunci
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                      <Link
+                        href={item.href}
+                        onClick={() => {
+                          setMobileMoreOpen(false);
+                          dispatchNavigationStart(item.href);
+                        }}
+                        title={sidebarCollapsed ? item.label : undefined}
+                        className={`group relative flex items-center rounded-xl text-sm transition-colors duration-150 motion-reduce:transition-none border ${sidebarCollapsed ? "justify-center px-2 py-3" : "justify-between px-3.5 py-2.5"} ${isActive ? "bg-blue-50 text-blue-700 font-semibold border-blue-200" : "bg-transparent text-slate-700 font-medium border-transparent hover:bg-slate-100"}`}>
+                        {isActive && !sidebarCollapsed && <span className="absolute left-1.5 top-2.5 bottom-2.5 w-1 rounded-full bg-blue-600" />}
+                        <div className={`flex items-center min-w-0 ${sidebarCollapsed ? "" : "gap-3 pl-0.5"}`}>
+                          <span className={`shrink-0 flex items-center justify-center ${sidebarCollapsed ? "w-9 h-9 rounded-xl " + (isActive ? "bg-blue-50" : "bg-slate-50") : ""}`}>
+                            <NavIcon className={`w-[18px] h-[18px] ${isActive ? "text-blue-600" : "text-slate-500"}`} />
+                          </span>
+                          {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                        </div>
+                        {!sidebarCollapsed && item.badge !== undefined && (
+                          <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums ${isActive ? "bg-blue-600 text-white" : "bg-amber-50 text-amber-700 border border-amber-200"}`}>{item.badge}</span>
+                        )}
+                        {sidebarCollapsed && item.badge !== undefined && (
+                          <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[9px] font-bold flex items-center justify-center">{item.badge}</span>
+                        )}
+                      </Link>
+                      )}
+                      {item.href === "/repository" && isInRepositoryArea && authorizedRepoGroups.length > 0 && !sidebarCollapsed && (
+                        <div className="ml-4 pl-2.5 border-l border-slate-200 space-y-1 py-1">
+                          {authorizedRepoGroups.map((grp) => {
+                            const grpActive = grp.id === "overview" ? pathname === "/repository" : grp.id === "master" ? pathname?.startsWith("/repository/master") : pathname === grp.href || pathname?.startsWith(`${grp.href}/`);
+                            return (
+                              <Link key={grp.id} href={grp.href} onClick={() => { setMobileMoreOpen(false); dispatchNavigationStart(grp.href); }}
+                                className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] transition-colors duration-150 motion-reduce:transition-none border ${grpActive ? "bg-blue-50 text-blue-700 font-semibold border-blue-100" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 border-transparent"}`}>
+                                <span className="truncate">{grp.label}</span>
 
-                          </Link>
-                        );
-                      })}
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              );
-            })
+                  );
+                })}
+              </div>
+            ))
           )}
         </nav>
 
         {/* Sidebar Footer: User Info + Logout */}
-        <div className={`p-3 border-t border-white/50 ${sidebarCollapsed ? "space-y-2" : "space-y-2"}`}>
+        <div className={`p-3 border-t border-slate-200 ${sidebarCollapsed ? "space-y-2" : "space-y-2"}`}>
           <Link
             href="/profile"
             onClick={() => {
@@ -715,9 +1010,20 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               dispatchNavigationStart("/profile");
             }}
             title={sidebarCollapsed ? userFullName : t("shell.profileSecurity")}
-            className={`group flex items-center rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 transition-colors duration-150 motion-reduce:transition-none ${sidebarCollapsed ? "justify-center p-2" : "gap-3 px-3 py-2.5"}`}>
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-slate-800 to-slate-900 text-white font-semibold text-xs flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_8px_14px_-10px_rgba(15,23,42,0.9)]">
-              {userInitials}
+            className={`group flex items-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition-colors duration-150 motion-reduce:transition-none ${sidebarCollapsed ? "justify-center p-2" : "gap-3 px-3 py-2.5"}`}>
+            <div className="w-9 h-9 rounded-lg bg-slate-900 text-white font-semibold text-xs flex items-center justify-center shrink-0 overflow-hidden">
+              {currentUser?.profilePhotoUrl && !sidebarPhotoBroken ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={currentUser.profilePhotoUrl}
+                  alt={userFullName}
+                  className="w-full h-full object-cover"
+                  onError={() => setSidebarPhotoBroken(true)}
+                  onLoad={() => setSidebarPhotoBroken(false)}
+                />
+              ) : (
+                userInitials
+              )}
             </div>
             {!sidebarCollapsed && (
               <div className="min-w-0">
@@ -770,8 +1076,29 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </div>
             </div>
 
-            {/* Right: Language Switcher & Notifications */}
+            {/* Right: Session Timer, Language Switcher & Notifications */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+              {typeof sessionRemainingSeconds === "number" && (
+                <Link
+                  href="/profile"
+                  title={tr(
+                    "Sisa masa berlaku sesi login (maks. 24 jam)",
+                    "Remaining login session time (max 24 hours)"
+                  )}
+                  className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold tabular-nums transition ${
+                    sessionRemainingSeconds <= 300
+                      ? "bg-amber-50 border-amber-200 text-amber-800"
+                      : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {String(Math.floor(Math.max(0, sessionRemainingSeconds) / 3600)).padStart(2, "0")}:
+                    {String(Math.floor((Math.max(0, sessionRemainingSeconds) % 3600) / 60)).padStart(2, "0")}:
+                    {String(Math.max(0, sessionRemainingSeconds) % 60).padStart(2, "0")}
+                  </span>
+                </Link>
+              )}
               <LanguageSwitcher />
               <button
                 type="button"
@@ -781,10 +1108,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 className="relative w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center transition"
               >
                 <Bell className="w-[18px] h-[18px]" />
-                {(unreadCount > 0 ||
+                {(unreadCount + unreadServerNotificationCount > 0 ||
                   (currentUser?.role === "kepala_admin" && totalPendingApprovals > 0)) && (
                   <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-blue-600 border-2 border-white text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-                    {unreadCount > 0 ? unreadCount : totalPendingApprovals}
+                    {unreadCount + unreadServerNotificationCount > 0
+                      ? unreadCount + unreadServerNotificationCount
+                      : totalPendingApprovals}
                   </span>
                 )}
               </button>
@@ -801,7 +1130,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               {children}
             </PageTransitionFrame>
           ) : (
-            <div className="w-full my-12 bg-white rounded-2xl p-7 sm:p-8 border border-slate-200 shadow-sm text-center space-y-5">
+            <div className="max-w-md mx-auto w-full my-12 bg-white rounded-2xl p-7 sm:p-8 border border-slate-200 shadow-sm text-center space-y-5">
               <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
                 <ShieldAlert className="w-6 h-6" />
               </div>
@@ -826,7 +1155,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <div className="flex flex-col gap-2.5 pt-1">
                 <Link
                   href={ROLE_DEFAULT_ROUTES[activeRole] || "/dashboard"}
-                  className="w-full flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-xs transition"
+                  className="w-full flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition"
                 >
                   <span>{tr("Kembali ke Halaman Utama", "Back to Main Page")}</span>
                   <ArrowRight className="w-4 h-4" />
@@ -846,11 +1175,18 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
       {/* MOBILE BOTTOM SHEET MENU (Overflow menus, quick tools & logout for all roles) */}
       {mobileMoreOpen && (
-        <div
-          className="no-print fixed inset-0 z-40 lg:hidden bg-slate-900/45 flex items-end"
-          onClick={() => setMobileMoreOpen(false)}
+        <ModalPortal
+          unbounded
+          scrollInContent
+          closeOnBackdrop
+          onClose={() => setMobileMoreOpen(false)}
+          zIndex={40}
+          className="no-print lg:hidden !bg-slate-900/45 !backdrop-blur-none !items-end !justify-stretch"
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={tr("Menu Navigasi Lainnya", "More Navigation Menu")}
             className="w-full bg-white rounded-t-3xl border-t border-slate-200 p-4 pb-[calc(5.75rem+env(safe-area-inset-bottom))] shadow-2xl space-y-4 max-h-[75dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
@@ -879,6 +1215,18 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 {overflowMobileNavItems.map((item) => {
                   const NavIcon = navIconByHref[item.href] || Award;
                   const isActive = isNavHrefActive(item.href);
+                  if (item.href === "/assistant" && isViraLocked) {
+                    return (
+                      <div
+                        key={item.href}
+                        aria-disabled="true"
+                        className="p-3 rounded-2xl border text-left flex items-center gap-2.5 opacity-55 cursor-not-allowed bg-slate-50 border-slate-200 text-slate-500"
+                      >
+                        <Lock className="w-4 h-4 shrink-0 text-amber-600" />
+                        <span className="text-xs leading-tight flex-1">{item.label}</span>
+                      </div>
+                    );
+                  }
                   return (
                     <Link
                       key={item.href}
@@ -1103,13 +1451,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* NATIVE MOBILE APP BOTTOM NAVIGATION BAR (< lg) */}
       <nav
         aria-label={tr("Navigasi Bawah Mobile", "Mobile Bottom Navigation")}
-        className="no-print fixed bottom-0 inset-x-0 z-40 lg:hidden border-t border-white/70 bg-white/75 backdrop-blur-md shadow-[0_-8px_24px_-12px_rgba(15,23,42,0.28)] pb-[max(0.35rem,env(safe-area-inset-bottom))]"
+        className="no-print fixed bottom-0 inset-x-0 z-40 lg:hidden border-t border-slate-200 bg-white shadow-sm pb-[max(0.35rem,env(safe-area-inset-bottom))]"
       >
         {activeRole === "trainee" ? (
           <div className="grid grid-cols-5 h-16 w-full">
@@ -1137,7 +1485,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   )}
                   <div className={`relative flex h-8 w-10 items-center justify-center rounded-xl border transition-[transform,background-color] duration-200 motion-reduce:transition-none ${
                     isActive
-                      ? "border-white/80 bg-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_14px_-10px_rgba(37,99,235,0.65)]"
+                      ? "border-blue-200 bg-blue-50 text-blue-700"
                       : "border-transparent bg-transparent"
                   }`}>
                     <NavIcon className="w-5 h-5" />
@@ -1177,7 +1525,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               )}
               <span className={`flex h-8 w-10 items-center justify-center rounded-xl border ${
                 pathname?.startsWith("/meetings")
-                  ? "border-white/80 bg-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_14px_-10px_rgba(37,99,235,0.65)]"
+                  ? "border-blue-200 bg-blue-50 text-blue-700"
                   : "border-transparent bg-transparent"
               }`}>
                 <Video className="w-5 h-5" />
@@ -1201,7 +1549,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               )}
               <span className={`flex h-8 w-10 items-center justify-center rounded-xl border ${
                 isTraineeMoreActive
-                  ? "border-white/80 bg-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_14px_-10px_rgba(37,99,235,0.65)]"
+                  ? "border-blue-200 bg-blue-50 text-blue-700"
                   : "border-transparent bg-transparent"
               }`}>
                 <LayoutGrid className="w-5 h-5" />
@@ -1236,7 +1584,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   )}
                   <div className={`relative flex h-8 w-10 items-center justify-center rounded-xl border transition-[transform,background-color] duration-200 motion-reduce:transition-none ${
                     isActive
-                      ? "border-white/80 bg-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_14px_-10px_rgba(37,99,235,0.65)]"
+                      ? "border-blue-200 bg-blue-50 text-blue-700"
                       : "border-transparent bg-transparent"
                   }`}>
                     <NavIcon className="w-5 h-5" />
@@ -1274,7 +1622,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               )}
               <span className={`flex h-8 w-10 items-center justify-center rounded-xl border ${
                 mobileMoreOpen || isOverflowRouteActive
-                  ? "border-white/80 bg-white/80 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_6px_14px_-10px_rgba(37,99,235,0.65)]"
+                  ? "border-blue-200 bg-blue-50 text-blue-700"
                   : "border-transparent bg-transparent"
               }`}>
                 <LayoutGrid className="w-5 h-5" />
@@ -1284,6 +1632,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
         )}
       </nav>
+      <LmsAssistantWidget />
     </div>
   );
 };

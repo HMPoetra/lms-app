@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { DataLoading, OpenBookAnimation } from "@/components/loading";
 import {
   ArrowLeft,
   CalendarClock,
@@ -34,6 +35,7 @@ import {
   VirtualRoomStatus,
   VirtualRoomVisibility,
 } from "@/lib/meeting-types";
+import { withCsrfHeaders } from "@/lib/client-csrf";
 import { buildMeetingInviteUrl } from "@/lib/meeting-client-prefs";
 import { ModalPortal } from "@/components/ui/ModalPortal";
 
@@ -229,8 +231,7 @@ export default function ManageVirtualMeetingsPage() {
       const res = await fetch(
         `/api/meetings/${encodeURIComponent(editingRoom.roomCode)}`,
         {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
+          method: "PATCH", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             roomName: editName.trim(),
             roomDescription: editDesc.trim(),
@@ -280,8 +281,7 @@ export default function ManageVirtualMeetingsPage() {
     setBusyCode(room.roomCode);
     try {
       const res = await fetch(`/api/meetings/${encodeURIComponent(room.roomCode)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        method: "PATCH", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ isLocked: !room.isLocked }),
       });
       const data = await res.json();
@@ -320,6 +320,8 @@ export default function ManageVirtualMeetingsPage() {
     try {
       const res = await fetch(`/api/meetings/${encodeURIComponent(room.roomCode)}/end`, {
         method: "POST",
+        credentials: "same-origin",
+        headers: withCsrfHeaders(),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -359,6 +361,8 @@ export default function ManageVirtualMeetingsPage() {
     try {
       const res = await fetch(`/api/meetings/${encodeURIComponent(room.roomCode)}`, {
         method: "DELETE",
+        credentials: "same-origin",
+        headers: withCsrfHeaders(),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -396,7 +400,7 @@ export default function ManageVirtualMeetingsPage() {
     try {
       const res = await fetch("/api/meetings/bulk-delete", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ roomCodes: codes }),
       });
       const data = await res.json();
@@ -544,7 +548,11 @@ export default function ManageVirtualMeetingsPage() {
               className="p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition"
               title="Muat Ulang Data"
             >
-              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+              {loading ? (
+                <OpenBookAnimation size="xs" />
+              ) : (
+                <RefreshCw className="w-4 h-4" />
+              )}
             </button>
           </div>
         </div>
@@ -668,10 +676,11 @@ export default function ManageVirtualMeetingsPage() {
         )}
 
         {loading ? (
-          <div className="py-12 text-center text-xs text-slate-500">
-            <RefreshCw className="w-5 h-5 text-blue-600 animate-spin mx-auto mb-2" />
-            Memuat daftar Kelas Online...
-          </div>
+          <DataLoading
+            label="Memuat daftar Kelas Online..."
+            variant="table"
+            rows={4}
+          />
         ) : filteredRooms.length === 0 ? (
           <div className="py-12 text-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 space-y-2">
             <div className="text-sm font-bold text-slate-800">

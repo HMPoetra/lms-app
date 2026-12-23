@@ -60,6 +60,7 @@ export interface InAppMaterialViewerProps {
   compact?: boolean;
   hideSource?: boolean;
   onVideoCompleted?: () => void;
+  onMediaHeartbeat?: (watchedSeconds: number, durationSeconds: number, progressPercent: number) => void;
 }
 
 export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
@@ -71,6 +72,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
   compact = false,
   hideSource = false,
   onVideoCompleted,
+  onMediaHeartbeat,
 }) => {
   const [viewerVisible, setViewerVisible] = useState(true);
   const [expandedModal, setExpandedModal] = useState(false);
@@ -91,6 +93,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const youtubeIframeRef = useRef<HTMLIFrameElement | null>(null);
   const lastSaveEpochRef = useRef<number>(0);
+  const lastHeartbeatEpochRef = useRef<number>(0);
   const appliedResumeForUrlRef = useRef<string | null>(null);
   const maxReachedRef = useRef<number>(0);
   const lastWallMsRef = useRef<number>(0);
@@ -459,6 +462,11 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
       duration: dur,
     });
     if (saved) setVideoProgress(saved);
+    if (onMediaHeartbeat && (force || now - lastHeartbeatEpochRef.current >= 10000)) {
+      lastHeartbeatEpochRef.current = now;
+      const pct = dur > 0 ? Math.min(100, Math.round((Math.max(maxReachedRef.current, cur) / dur) * 100)) : 25;
+      onMediaHeartbeat(Math.round(Math.max(maxReachedRef.current, cur)), Math.round(dur), pct);
+    }
   };
 
   const togglePlayPause = () => {
@@ -696,7 +704,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
                 title="Kecepatan putar & skip maju dikunci agar materi ditonton utuh"
               >
                 <Lock className="w-2.5 h-2.5 shrink-0" />
-                <span className="hidden sm:inline">1.0x Normal â€¢ Anti-Skip</span>
+                <span className="hidden sm:inline">1.0x Normal • Anti-Skip</span>
                 <span className="sm:hidden">1.0x</span>
               </span>
               <button
@@ -866,15 +874,15 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
 
         if (resolved.kind === "audio_native") {
       return (
-        <div className="rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50/90 via-white to-blue-50/70 p-4 space-y-3">
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
           <div className="flex items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 font-bold text-indigo-950 min-w-0">
-              <span className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+            <div className="flex items-center gap-2 font-bold text-slate-900 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
                 <Volume2 className="w-4 h-4" />
               </span>
               <div className="min-w-0">
                 <div className="truncate">{title}</div>
-                <div className="text-[11px] font-medium text-indigo-600">
+                <div className="text-[11px] font-medium text-blue-600">
                   Audio / Voice Note (VN)
                 </div>
               </div>
@@ -885,7 +893,10 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
             preload="metadata"
             controlsList="nodownload"
             src={resolved.embedUrl}
-            onEnded={() => onVideoCompleted?.()}
+            onEnded={() => {
+              onMediaHeartbeat?.(0, 0, 100);
+              onVideoCompleted?.();
+            }}
             className="w-full"
           >
             Browser Anda tidak mendukung pemutar audio HTML5.
@@ -932,7 +943,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
                 }
               }
             }}
-            className={`max-w-full ${expandedModal ? "max-h-[74vh]" : compact ? "max-h-[320px]" : "max-h-[480px]"} rounded-lg object-contain shadow-xs bg-white`}
+            className={`max-w-full ${expandedModal ? "max-h-[74vh]" : compact ? "max-h-[320px]" : "max-h-[480px]"} rounded-lg object-contain shadow-sm bg-white`}
           />
           {!hideSource && (
             <a href={resolved.embedUrl} target="_blank" rel="noreferrer noopener" className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 underline underline-offset-2">
@@ -1001,7 +1012,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
                 </button>
               </div>
             </div>
-            <div className="p-5 sm:p-7 min-h-[260px] max-h-[440px] overflow-y-auto bg-gradient-to-br from-white to-slate-50 space-y-4">
+            <div className="p-5 sm:p-7 min-h-[260px] max-h-[440px] overflow-y-auto bg-slate-50 space-y-4">
               <div className="inline-block px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
                 Slide #{currentSlide.slideNumber}
               </div>
@@ -1100,7 +1111,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
           <div className="bg-slate-900 text-white px-3 py-2 flex items-center justify-between gap-2 text-[11px] border-t border-slate-800">
             <span className="text-slate-300 truncate">
               {isVideoFullscreen
-                ? "Mode layar penuh aktif â€” putar perangkat untuk tampilan lanskap."
+                ? "Mode layar penuh aktif — putar perangkat untuk tampilan lanskap."
                 : "Ketuk Layar Penuh untuk menonton lebih lebar."}
             </span>
             <button
@@ -1254,7 +1265,7 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
                 void lockLandscapeOrientation();
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition shadow-2xs"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition shadow-sm"
           >
             <Maximize2 className="w-3.5 h-3.5" />
             <span>Buka Tampilan Penuh</span>

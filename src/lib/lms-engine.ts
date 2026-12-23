@@ -7,6 +7,7 @@ import {
   EnrollmentStatus,
   EssayPrompt,
   GradingWeightsMap,
+  LearningAssignmentRecord,
   ManualTranscriptEntry,
   ModuleArenaWeightConfig,
   ModuleItem,
@@ -323,12 +324,129 @@ export interface MaterialLockEvaluation {
   completedRequirements: string[];
 }
 
+export interface MaterialLockEvaluation {
+  locked: boolean;
+  reason?: string;
+  missingRequirements: string[];
+  completedRequirements: string[];
+}
+
+function isPriorMaterialSatisfied(params: {
+  priorMaterial: ModuleMaterial;
+  module: ModuleItem | null | undefined;
+  completedMaterialIds: number[];
+  submissions?: AssessmentSubmissionRecord[];
+  enrollment?: UserTrainingEnrollment | null;
+  enrollmentId?: number;
+  quizPackages?: ModuleQuizPackage[];
+  schedules: TrainingSchedule[];
+}): { satisfied: boolean; missingReason?: string } {
+  const {
+    priorMaterial,
+    module,
+    completedMaterialIds,
+    submissions = [],
+    enrollment,
+    enrollmentId,
+    quizPackages = [],
+    schedules,
+  } = params;
+
+  const effEnrollmentId = enrollment?.id ?? enrollmentId;
+  const modPass = module?.passingGrade ?? 75;
+
+  if (priorMaterial.contentType === "Exam" || priorMaterial.isExam) {
+    if (enrollment?.finalExamPassed) return { satisfied: true };
+    const kkm = resolveExamPassingGrade(priorMaterial, modPass);
+    const examSubs = submissions.filter(
+      (s) =>
+        Boolean(s.isExam) &&
+        (effEnrollmentId === undefined || s.enrollmentId === effEnrollmentId) &&
+        (s.examMaterialId === priorMaterial.id || s.examMaterialId === undefined)
+    );
+    const passed = examSubs.some(
+      (s) => s.reviewStatus !== "pending_review" && safeFiniteNumber(s.score, 0) >= kkm
+    );
+    if (passed || completedMaterialIds.includes(priorMaterial.id)) {
+      return { satisfied: true };
+    }
+    return {
+      satisfied: false,
+      missingReason: `Selesaikan & lulus "${priorMaterial.materialTitle}" (KKM ${kkm}) terlebih dahulu`,
+    };
+  }
+
+  if (priorMaterial.contentType === "Quiz") {
+    const linkedPkg =
+      (priorMaterial.quizId
+        ? quizPackages.find((p) => p.id === String(priorMaterial.quizId))
+        : undefined) ||
+      quizPackages.find(
+        (p) =>
+          p.title.trim().toLowerCase() ===
+          priorMaterial.materialTitle.trim().toLowerCase()
+      );
+    if (linkedPkg) {
+      const kkm = linkedPkg.passingGrade ?? modPass;
+      const pkgSubs = [...submissions]
+        .filter(
+          (s) =>
+            !s.isExam &&
+            (effEnrollmentId === undefined || s.enrollmentId === effEnrollmentId) &&
+            (s.quizPackageId
+              ? s.quizPackageId === linkedPkg.id
+              : s.category === linkedPkg.category)
+        )
+        .sort((a, b) => b.id - a.id);
+      if (pkgSubs.length > 0 && pkgSubs[0].reviewStatus === "pending_review") {
+        return {
+          satisfied: false,
+          missingReason: `Menunggu penilaian Trainer untuk "${priorMaterial.materialTitle}"`,
+        };
+      }
+      const best = pkgSubs
+        .filter((s) => s.reviewStatus !== "pending_review")
+        .reduce((mx, s) => Math.max(mx, safeFiniteNumber(s.score, 0)), -1);
+      if (best >= kkm) return { satisfied: true };
+      return {
+        satisfied: false,
+        missingReason: `Tuntaskan "${priorMaterial.materialTitle}" hingga mencapai KKM (${kkm})`,
+      };
+    }
+  }
+
+  if (
+    priorMaterial.requireAttendance &&
+    effEnrollmentId !== undefined &&
+    module &&
+    !hasEnrollmentVerifiedVirtualAttendance(schedules, effEnrollmentId, module.id)
+  ) {
+    return {
+      satisfied: false,
+      missingReason: `Kehadiran "Hadir" pada "${priorMaterial.materialTitle}" belum terverifikasi`,
+    };
+  }
+
+  if (completedMaterialIds.includes(priorMaterial.id)) {
+    return { satisfied: true };
+  }
+  return {
+    satisfied: false,
+    missingReason: `Selesaikan materi #${priorMaterial.sequenceOrder} (${priorMaterial.materialTitle}) terlebih dahulu`,
+  };
+}
+
 export function evaluateMaterialLockState(params: {
   material: ModuleMaterial;
   module: ModuleItem | null | undefined;
   moduleMaterials: ModuleMaterial[];
   completedMaterialIds: number[];
   enrollmentId?: number;
+  enrollment?: UserTrainingEnrollment | null;
+  submissions?: AssessmentSubmissionRecord[];
+  quizPackages?: ModuleQuizPackage[];
+  learningAssignments?: LearningAssignmentRecord[];
+  allEnrollments?: UserTrainingEnrollment[];
   schedules: TrainingSchedule[];
 }): MaterialLockEvaluation {
   const {
@@ -337,6 +455,11 @@ export function evaluateMaterialLockState(params: {
     moduleMaterials,
     completedMaterialIds,
     enrollmentId,
+    enrollment,
+    submissions = [],
+    quizPackages = [],
+    learningAssignments = [],
+    allEnrollments = [],
     schedules,
   } = params;
 
@@ -348,6 +471,174 @@ export function evaluateMaterialLockState(params: {
   const priorMaterials = sorted.filter(
     (m) => m.sequenceOrder < material.sequenceOrder
   );
+
+  // Module-level sequential learning assignment check (Initial Learning Assignment order)
+  if (module && enrollment && learningAssignments.length > 0 && allEnrollments.length > 0) {
+    const userAssignments = [...learningAssignments]
+      .filter((a) => a.userId === enrollment.traineeId)
+      .sort((a, b) => a.sequenceOrder - b.sequenceOrder);
+    const currentAssign = userAssignments.find((a) => a.moduleId === module.id);
+    if (currentAssign) {
+      const priorAssigns = userAssignments.filter(
+        (a) => a.sequenceOrder < currentAssign.sequenceOrder
+      );
+      for (const pa of priorAssigns) {
+        const donePrior = allEnrollments.some(
+          (e) =>
+            e.traineeId === enrollment.traineeId &&
+            e.moduleId === pa.moduleId &&
+            e.status === "Completed" &&
+            e.isPassed
+        );
+        if (!donePrior) {
+          missingRequirements.push(
+            `Selesaikan modul urutan #${pa.sequenceOrder} dari penugasan pembelajaran Anda terlebih dahulu`
+          );
+          break;
+        }
+      }
+    }
+  }
+
+  // Sequential progression rule across materials (enabled unless explicitly set to "none" or module disabled)
+  const moduleRequiresSequential = module?.requireSequentialMaterials !== false;
+  const effectivePrereqMode = material.prerequisiteMode || (moduleRequiresSequential ? "sequential" : "none");
+  if (
+    moduleRequiresSequential &&
+    effectivePrereqMode !== "none" &&
+    !material.quizIsManuallyUnlocked &&
+    priorMaterials.length > 0
+  ) {
+    const mandatoryPriors = priorMaterials.filter((m) => m.isMandatory !== false);
+    for (const pMat of mandatoryPriors) {
+      const check = isPriorMaterialSatisfied({
+        priorMaterial: pMat,
+        module,
+        completedMaterialIds,
+        submissions,
+        enrollment,
+        enrollmentId,
+        quizPackages,
+        schedules,
+      });
+      if (!check.satisfied) {
+        missingRequirements.push(
+          check.missingReason ||
+            `Selesaikan materi #${pMat.sequenceOrder} (${pMat.materialTitle}) terlebih dahulu`
+        );
+        break;
+      }
+    }
+    if (mandatoryPriors.length > 0 && missingRequirements.length === 0) {
+      completedRequirements.push(
+        `Urutan bertahap #1-${mandatoryPriors.length} terpenuhi`
+      );
+    }
+  }
+
+  // Explicit specific prerequisite material IDs configured by Admin/Trainer
+  if (Array.isArray(material.prerequisiteMaterialIds) && material.prerequisiteMaterialIds.length > 0) {
+    for (const reqId of material.prerequisiteMaterialIds) {
+      if (reqId === material.id) continue;
+      const reqMat = sorted.find((m) => m.id === reqId);
+      if (!reqMat) continue;
+      const check = isPriorMaterialSatisfied({
+        priorMaterial: reqMat,
+        module,
+        completedMaterialIds,
+        submissions,
+        enrollment,
+        enrollmentId,
+        quizPackages,
+        schedules,
+      });
+      if (!check.satisfied) {
+        const msg =
+          check.missingReason ||
+          `Prasyarat materi "${reqMat.materialTitle}" belum selesai`;
+        if (!missingRequirements.includes(msg)) {
+          missingRequirements.push(msg);
+        }
+      } else {
+        completedRequirements.push(`Prasyarat "${reqMat.materialTitle}" selesai`);
+      }
+    }
+  }
+
+  // Explicit completion type requirements per material
+  const effEnrId = enrollment?.id ?? enrollmentId;
+  if (material.requireAttendance && module) {
+    const attended =
+      effEnrId !== undefined
+        ? hasEnrollmentVerifiedVirtualAttendance(schedules, effEnrId, module.id)
+        : false;
+    if (attended) {
+      completedRequirements.push("Kehadiran sesi pelatihan terverifikasi");
+    } else {
+      missingRequirements.push(
+        "Wajib menyelesaikan kehadiran (Hadir) pada sesi pelatihan terlebih dahulu"
+      );
+    }
+  }
+
+  if (material.requireQuizPass && module) {
+    const quizPriors = priorMaterials.filter((m) => m.contentType === "Quiz" && !m.isExam);
+    const kkm = module.passingGrade ?? 75;
+    const allQuizOk =
+      quizPriors.length > 0
+        ? quizPriors.every((qm) =>
+            isPriorMaterialSatisfied({
+              priorMaterial: qm,
+              module,
+              completedMaterialIds,
+              submissions,
+              enrollment,
+              enrollmentId,
+              quizPackages,
+              schedules,
+            }).satisfied
+          )
+        : submissions.some(
+            (s) =>
+              (effEnrId === undefined || s.enrollmentId === effEnrId) &&
+              !s.isExam &&
+              s.category === "Pilihan Ganda" &&
+              s.reviewStatus !== "pending_review" &&
+              safeFiniteNumber(s.score, 0) >= kkm
+          );
+    if (allQuizOk) {
+      completedRequirements.push(`Syarat lulus quiz (>= ${kkm}) terpenuhi`);
+    } else {
+      missingRequirements.push(`Wajib lulus quiz prasyarat (minimal ${kkm}) terlebih dahulu`);
+    }
+  }
+
+  if (material.requireTaskApproval && module) {
+    const taskSubs = submissions.filter(
+      (s) =>
+        (effEnrId === undefined || s.enrollmentId === effEnrId) &&
+        (s.category === "Tugas" || s.category === "Esay")
+    );
+    const kkm = module.passingGrade ?? 75;
+    const taskApproved = taskSubs.some(
+      (s) => s.reviewStatus !== "pending_review" && safeFiniteNumber(s.score, 0) >= kkm
+    );
+    if (taskApproved) {
+      completedRequirements.push("Tugas prasyarat disetujui & lulus");
+    } else {
+      missingRequirements.push(
+        "Wajib mengumpulkan & lulus persetujuan Trainer pada Tugas prasyarat"
+      );
+    }
+  }
+
+  if (material.requireEvaluation && module) {
+    if (enrollment?.finalExamPassed) {
+      completedRequirements.push("Evaluasi / Ujian prasyarat terpenuhi");
+    } else {
+      missingRequirements.push("Wajib menuntaskan evaluasi / ujian prasyarat terlebih dahulu");
+    }
+  }
 
   // Module-level prerequisite for Quiz & Exam
   if (
@@ -394,13 +685,23 @@ export function evaluateMaterialLockState(params: {
         (m) => m.materialTitle === material.requiredMaterialTitle
       );
       if (reqMat) {
-        if (completedMaterialIds.includes(reqMat.id)) {
+        const reqCheck = isPriorMaterialSatisfied({
+          priorMaterial: reqMat,
+          module,
+          completedMaterialIds,
+          submissions,
+          enrollment,
+          enrollmentId,
+          quizPackages,
+          schedules,
+        });
+        if (reqCheck.satisfied) {
           completedRequirements.push(
             `Materi prasyarat "${reqMat.materialTitle}" selesai`
           );
         } else {
           missingRequirements.push(
-            `Selesaikan materi "${reqMat.materialTitle}" terlebih dahulu`
+            reqCheck.missingReason || `Selesaikan materi "${reqMat.materialTitle}" terlebih dahulu`
           );
         }
       }
@@ -435,7 +736,17 @@ export function evaluateMaterialLockState(params: {
         (m) => m.contentType !== "Exam" && !m.isExam
       );
       const unfinished = nonExamPriors.filter(
-        (m) => !completedMaterialIds.includes(m.id)
+        (m) =>
+          !isPriorMaterialSatisfied({
+            priorMaterial: m,
+            module,
+            completedMaterialIds,
+            submissions,
+            enrollment,
+            enrollmentId,
+            quizPackages,
+            schedules,
+          }).satisfied
       );
       if (unfinished.length > 0) {
         missingRequirements.push(
@@ -453,7 +764,17 @@ export function evaluateMaterialLockState(params: {
           m.id !== material.id
       );
       const unfinished = upToCheckpoint.filter(
-        (m) => !completedMaterialIds.includes(m.id)
+        (m) =>
+          !isPriorMaterialSatisfied({
+            priorMaterial: m,
+            module,
+            completedMaterialIds,
+            submissions,
+            enrollment,
+            enrollmentId,
+            quizPackages,
+            schedules,
+          }).satisfied
       );
       const cpMat = sorted.find(
         (m) => m.sequenceOrder === material.requiredCheckpointOrder
@@ -478,6 +799,138 @@ export function evaluateMaterialLockState(params: {
     reason: missingRequirements[0],
     missingRequirements,
     completedRequirements,
+  };
+}
+
+export type LearningProgressionStatus = "Completed" | "In Progress" | "Locked";
+
+export interface EnrollmentProgressionSummary {
+  progressPercent: number;
+  completedCount: number;
+  inProgressCount: number;
+  lockedCount: number;
+  totalCount: number;
+  itemStates: Record<
+    string,
+    {
+      status: LearningProgressionStatus;
+      reason?: string;
+      missingRequirements: string[];
+    }
+  >;
+}
+
+export function computeEnrollmentProgressionSummary(params: {
+  enrollment: UserTrainingEnrollment;
+  module: ModuleItem | undefined;
+  moduleMaterials: ModuleMaterial[];
+  quizPackages: ModuleQuizPackage[];
+  submissions: AssessmentSubmissionRecord[];
+  schedules: TrainingSchedule[];
+  learningAssignments?: LearningAssignmentRecord[];
+  allEnrollments?: UserTrainingEnrollment[];
+}): EnrollmentProgressionSummary {
+  const {
+    enrollment,
+    module,
+    moduleMaterials,
+    quizPackages,
+    submissions,
+    schedules,
+    learningAssignments = [],
+    allEnrollments = [],
+  } = params;
+
+  const queue = buildUnifiedModuleQueue({
+    moduleId: enrollment.moduleId,
+    materials: moduleMaterials,
+    quizPackages,
+  });
+  const completedIds = enrollment.completedMaterialIds || [];
+  const itemStates: EnrollmentProgressionSummary["itemStates"] = {};
+  let completedCount = 0;
+  let inProgressCount = 0;
+  let lockedCount = 0;
+  let firstPendingSeen = false;
+
+  for (const item of queue) {
+    const done = isUnifiedQueueItemCompleted({
+      item,
+      completedMaterialIds: completedIds,
+      submissions,
+      enrollment,
+      modulePassingGrade: module?.passingGrade ?? 75,
+    });
+
+    if (done) {
+      itemStates[item.key] = {
+        status: "Completed",
+        missingRequirements: [],
+      };
+      completedCount += 1;
+      continue;
+    }
+
+    let locked = false;
+    let reason: string | undefined;
+    let missingRequirements: string[] = [];
+
+    if (item.material) {
+      const matLock = evaluateMaterialLockState({
+        material: item.material,
+        module,
+        moduleMaterials,
+        completedMaterialIds: completedIds,
+        enrollmentId: enrollment.id,
+        enrollment,
+        submissions,
+        quizPackages,
+        learningAssignments,
+        allEnrollments,
+        schedules,
+      });
+      if (matLock.locked) {
+        locked = true;
+        reason = matLock.reason;
+        missingRequirements = [...matLock.missingRequirements];
+      }
+    }
+
+    const seqEnabled = module?.requireSequentialMaterials !== false;
+    if (!locked && seqEnabled && firstPendingSeen && !item.material?.quizIsManuallyUnlocked) {
+      locked = true;
+      reason = "Selesaikan materi/evaluasi sebelumnya secara berurutan terlebih dahulu.";
+      missingRequirements.push(reason);
+    }
+
+    firstPendingSeen = true;
+    if (locked) {
+      itemStates[item.key] = {
+        status: "Locked",
+        reason,
+        missingRequirements,
+      };
+      lockedCount += 1;
+    } else {
+      itemStates[item.key] = {
+        status: "In Progress",
+        missingRequirements: [],
+      };
+      inProgressCount += 1;
+    }
+  }
+
+  const totalCount = queue.length;
+  const progressPercent =
+    totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+
+  return {
+    progressPercent,
+    completedCount,
+    inProgressCount,
+    lockedCount,
+    totalCount,
+    itemStates,
   };
 }
 
@@ -2655,8 +3108,8 @@ export function buildQuizParticipantRoster(params: {
   enrollments: UserTrainingEnrollment[];
   submissions: AssessmentSubmissionRecord[];
   modules: ModuleItem[];
-  getCompanyName: (id: number) => string;
-  getPlacementName: (id: number) => string;
+  getCompanyName: (id?: number | null) => string;
+  getPlacementName: (id?: number | null) => string;
   moduleIdFilter?: number | "all";
 }): QuizRosterParticipantRow[] {
   const {
@@ -3479,8 +3932,8 @@ export function buildQuizParticipantQuestionMatrix(params: {
   submissions: AssessmentSubmissionRecord[];
   enrollments: UserTrainingEnrollment[];
   modules: ModuleItem[];
-  getCompanyName: (id: number) => string;
-  getPlacementName: (id: number) => string;
+  getCompanyName: (id?: number | null) => string;
+  getPlacementName: (id?: number | null) => string;
   moduleIdFilter?: number | "all";
   submissionScope?: QuizAnalyticsSubmissionScope;
 }): QuizReportMatrixResult {

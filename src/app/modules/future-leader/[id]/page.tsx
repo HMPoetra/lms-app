@@ -1,8 +1,10 @@
 "use client";
 
+import { withCsrfHeaders } from "@/lib/client-csrf";
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { OpenBookAnimation } from "@/components/loading";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
@@ -53,8 +55,13 @@ import { detectInternalMeetingCode } from "@/components/meetings/EmbeddedMeeting
 import type { VirtualRoomDTO, VirtualRoomVisibility } from "@/lib/meeting-types";
 import { AudienceInvitationPanel } from "@/components/AudienceInvitationPanel";
 import { SyllabusScheduleInputs } from "@/components/SyllabusScheduleInputs";
-import { computeEndTimeFromStart, formatInvitationSummary } from "@/lib/lms-audience";
+import { OptionalDurationField } from "@/components/OptionalDurationField";
+import { computeEndTimeFromStart, formatInvitationSummary, formatOptionalMinutes } from "@/lib/lms-audience";
 import { ModalPortal } from "@/components/ui/ModalPortal";
+import {
+  getApprovalBadgeMeta,
+  resolveProgramApprovalStatus,
+} from "@/lib/lms-approval";
 
 const InAppResourceModal = dynamic(
   () => import("@/components/InAppMaterialViewer").then((m) => m.InAppResourceModal),
@@ -105,6 +112,8 @@ function MegavisionFutureLeaderManageContent() {
     deleteTieredSyllabusComponent,
     reorderTieredSyllabusComponents,
     getUserName,
+    submitForApproval,
+    decideApproval,
   } = useLMS();
 
   const activeProgram = useMemo(
@@ -432,7 +441,7 @@ function MegavisionFutureLeaderManageContent() {
   const handleInsertManualComponent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeProgram || !activeSession || !matTitle.trim()) return;
-    const durationMinutes = Math.max(1, Number(matMinutes) || 15);
+    const durationMinutes = Number(matMinutes) === 0 ? 0 : Math.max(1, Number(matMinutes) || 15);
     const schedule = buildCurrentSchedulePayload(durationMinutes);
     const res = await addTieredSyllabusComponent({
       programId: activeProgram.id,
@@ -474,7 +483,7 @@ function MegavisionFutureLeaderManageContent() {
   const handleInsertMeetingComponent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeProgram || !activeSession || creatingMeetingSubMat) return;
-    const durationMinutes = Math.max(5, Number(meetingMatMinutes) || 60);
+    const durationMinutes = Number(meetingMatMinutes) === 0 ? 0 : Math.max(5, Number(meetingMatMinutes) || 60);
     const schedule = buildCurrentSchedulePayload(durationMinutes);
 
     let roomUrl = "";
@@ -499,8 +508,7 @@ function MegavisionFutureLeaderManageContent() {
       setCreatingMeetingSubMat(true);
       try {
         const res = await fetch("/api/meetings", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
+          method: "POST", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             roomName: roomTitle,
             roomDescription: desc || `Sesi MFL ${activeProgram.programCode} — ${activeSession.title}`,
@@ -564,7 +572,8 @@ function MegavisionFutureLeaderManageContent() {
   const handleInsertQuizComponent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeProgram || !activeSession || !selectedQuizPkg) return;
-    const durationMinutes = Math.max(5, selectedQuizPkg.estimatedMinutes || 25);
+    const durationMinutes =
+      selectedQuizPkg.estimatedMinutes === 0 ? 0 : Math.max(5, selectedQuizPkg.estimatedMinutes || 25);
     const schedule = buildCurrentSchedulePayload(durationMinutes);
     const res = await addTieredSyllabusComponent({
       programId: activeProgram.id,
@@ -608,7 +617,7 @@ function MegavisionFutureLeaderManageContent() {
       notify({ type: "warning", title: "Judul Ujian Wajib Diisi", message: "Isi judul ujian akhir." });
       return;
     }
-    const durationMinutes = Math.max(5, Number(customExamMinutes) || 60);
+    const durationMinutes = Number(customExamMinutes) === 0 ? 0 : Math.max(5, Number(customExamMinutes) || 60);
     const schedule = buildCurrentSchedulePayload(durationMinutes);
     const examId = picked ? picked.id : `exam-mfl-${Date.now()}`;
     const res = await addTieredSyllabusComponent({
@@ -759,7 +768,16 @@ function MegavisionFutureLeaderManageContent() {
               <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200">
                 {activeProgram.programCode}
               </span>
-              <span className="text-xs font-bold px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-800 border-emerald-200">
+              {(() => {
+                const apSt = resolveProgramApprovalStatus(activeProgram);
+                const apMeta = getApprovalBadgeMeta(apSt);
+                return (
+                  <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${apMeta.badgeClass}`}>
+                    {apMeta.label}
+                  </span>
+                );
+              })()}
+              <span className="text-xs font-bold px-2 py-0.5 rounded-full border bg-slate-100 text-slate-700 border-slate-200">
                 {activeProgram.status}
               </span>
             </div>
@@ -772,8 +790,59 @@ function MegavisionFutureLeaderManageContent() {
               {activeProgram.targetLevel ? ` • Target: ${activeProgram.targetLevel}` : ""}
               {activeProgram.description ? ` — ${activeProgram.description}` : ""}
             </p>
+            {activeProgram.rejectionReason && (
+              <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                <span className="font-semibold">Catatan Head Admin: </span>
+                {activeProgram.rejectionReason}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
+              {canManage &&
+                (resolveProgramApprovalStatus(activeProgram) === "Draft" ||
+                  resolveProgramApprovalStatus(activeProgram) === "Revision Required" ||
+                  resolveProgramApprovalStatus(activeProgram) === "Rejected") && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await submitForApproval({
+                        entityType: "program",
+                        entityId: activeProgram.id,
+                      });
+                      if (!res.ok) {
+                        notify({ type: "error", title: "Pengajuan Gagal", message: res.error || "Gagal mengajukan." });
+                        return;
+                      }
+                      notify({ type: "success", title: "Diajukan", message: `Program "${activeProgram.title}" diajukan ke Head Admin.` });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-[11px] font-bold text-white transition"
+                  >
+                    <ShieldCheck className="w-3 h-3" />
+                    <span>Ajukan Approval Head Admin</span>
+                  </button>
+                )}
+              {currentUser?.role === "kepala_admin" &&
+                resolveProgramApprovalStatus(activeProgram) !== "Approved" && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await decideApproval({
+                        entityType: "program",
+                        entityId: activeProgram.id,
+                        toStatus: "Approved",
+                      });
+                      if (!res.ok) {
+                        notify({ type: "error", title: "Approval Gagal", message: res.error || "Gagal menyetujui." });
+                        return;
+                      }
+                      notify({ type: "success", title: "Program Disetujui", message: `Program "${activeProgram.title}" disetujui (Approved).` });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-[11px] font-bold text-white transition"
+                  >
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>Approve Program</span>
+                  </button>
+                )}
               <Link
                 href="/schedule"
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-slate-200 bg-slate-50 hover:bg-blue-50 text-[11px] font-bold text-slate-700 hover:text-blue-700"
@@ -995,9 +1064,8 @@ function MegavisionFutureLeaderManageContent() {
                             prev.includes(m.id) ? prev.filter((x) => x !== m.id) : [...prev, m.id]
                           )
                         }
-                        className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center justify-between gap-2 ${
-                          checked ? "bg-blue-600 text-white border-blue-600" : "bg-white text-slate-700 border-slate-200"
-                        }`}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center justify-between gap-2 ${checked ? "bg-blue-600 text-white border-blue-600" : "bg-white text-slate-700 border-slate-200"
+                          }`}
                       >
                         <span className="truncate">{m.moduleCode} — {m.moduleTitle}</span>
                         {checked && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
@@ -1021,9 +1089,8 @@ function MegavisionFutureLeaderManageContent() {
                           prev.includes(pkg.id) ? prev.filter((x) => x !== pkg.id) : [...prev, pkg.id]
                         )
                       }
-                      className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center justify-between gap-2 ${
-                        checked ? "bg-purple-600 text-white border-purple-600" : "bg-white text-slate-700 border-slate-200"
-                      }`}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center justify-between gap-2 ${checked ? "bg-purple-600 text-white border-purple-600" : "bg-white text-slate-700 border-slate-200"
+                        }`}
                     >
                       <span className="truncate">[{pkg.category}] {pkg.title}</span>
                       {checked && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
@@ -1094,7 +1161,7 @@ function MegavisionFutureLeaderManageContent() {
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs"
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>{editingSessionId ? "Simpan Perubahan Sesi" : "Simpan & Lanjutkan Isi Silabus"}</span>
@@ -1105,7 +1172,7 @@ function MegavisionFutureLeaderManageContent() {
 
       {/* Session Tabs Switcher */}
       {activeProgram.sessions.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-bold text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
               <Layers className="w-4 h-4 text-blue-600" />
@@ -1151,18 +1218,16 @@ function MegavisionFutureLeaderManageContent() {
                   key={ses.id}
                   type="button"
                   onClick={() => setActiveSessionId(ses.id)}
-                  className={`px-3 py-2 rounded-xl border text-left transition flex items-center gap-2 text-xs ${
-                    selected
-                      ? "bg-slate-900 text-white border-slate-900 shadow-xs"
-                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                  }`}
+                  className={`px-3 py-2 rounded-xl border text-left transition flex items-center gap-2 text-xs ${selected
+                    ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
                 >
                   <span className="font-mono font-bold">Sesi #{ses.sessionNumber}</span>
                   <span className="font-semibold truncate max-w-[180px]">{ses.title}</span>
                   <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                      selected ? "bg-white/20 text-white" : "bg-white border border-slate-200 text-slate-600"
-                    }`}
+                    className={`text-[10px] px-1.5 py-0.5 rounded-full ${selected ? "bg-white/20 text-white" : "bg-white border border-slate-200 text-slate-600"
+                      }`}
                   >
                     {(ses.syllabusComponents || []).length} item
                   </span>
@@ -1186,9 +1251,8 @@ function MegavisionFutureLeaderManageContent() {
                   </h2>
                   <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-slate-500">
                     <span
-                      className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${
-                        UNLOCK_RULE_META[activeSession.provisions?.unlockRule || "open"].badgeClass
-                      }`}
+                      className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${UNLOCK_RULE_META[activeSession.provisions?.unlockRule || "open"].badgeClass
+                        }`}
                     >
                       {UNLOCK_RULE_META[activeSession.provisions?.unlockRule || "open"].label}
                     </span>
@@ -1243,10 +1307,13 @@ function MegavisionFutureLeaderManageContent() {
                             )}
                           </div>
                           <div className="text-xs font-bold text-slate-900">{comp.title}</div>
-                          <div className="text-[11px] text-slate-500">
-                            {comp.estimatedMinutes} menit
-                            {comp.description ? ` • ${comp.description}` : ""}
-                          </div>
+                          {(formatOptionalMinutes(comp.estimatedMinutes, "lower") || comp.description) && (
+                            <div className="text-[11px] text-slate-500">
+                              {[formatOptionalMinutes(comp.estimatedMinutes, "lower"), comp.description]
+                                .filter(Boolean)
+                                .join(" • ")}
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -1295,7 +1362,9 @@ function MegavisionFutureLeaderManageContent() {
                                 setEditCompType(comp.contentType);
                                 setEditCompUrl(comp.contentUrl || "");
                                 setEditCompDesc(comp.description || "");
-                                setEditCompMinutes(String(comp.estimatedMinutes || 30));
+                                setEditCompMinutes(
+                                  String(comp.estimatedMinutes === 0 ? 0 : comp.estimatedMinutes || 30)
+                                );
                               }}
                               className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 text-blue-600"
                               title="Edit Komponen"
@@ -1439,11 +1508,10 @@ function MegavisionFutureLeaderManageContent() {
               <button
                 type="button"
                 onClick={() => setSubMatTab("manual")}
-                className={`py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                  subMatTab === "manual"
-                    ? "bg-white text-slate-900 shadow-xs border border-slate-200"
-                    : "text-slate-500 hover:text-slate-900"
-                }`}
+                className={`py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${subMatTab === "manual"
+                  ? "bg-white text-slate-900 shadow-sm border border-slate-200"
+                  : "text-slate-500 hover:text-slate-900"
+                  }`}
               >
                 <FileText className="w-3 h-3 text-blue-600" />
                 <span>+ Dokumen/Video</span>
@@ -1454,11 +1522,10 @@ function MegavisionFutureLeaderManageContent() {
                   setSubMatTab("meeting");
                   void fetchAvailableMeetingRooms();
                 }}
-                className={`py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                  subMatTab === "meeting"
-                    ? "bg-emerald-600 text-white shadow-xs"
-                    : "text-emerald-700 hover:bg-white/60"
-                }`}
+                className={`py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${subMatTab === "meeting"
+                  ? "bg-emerald-600 text-white shadow-sm"
+                  : "text-emerald-700 hover:bg-white/60"
+                  }`}
               >
                 <Video className="w-3 h-3" />
                 <span>Sesi Meeting</span>
@@ -1466,11 +1533,10 @@ function MegavisionFutureLeaderManageContent() {
               <button
                 type="button"
                 onClick={() => setSubMatTab("quiz")}
-                className={`py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                  subMatTab === "quiz"
-                    ? "bg-purple-600 text-white shadow-xs"
-                    : "text-purple-700 hover:bg-white/60"
-                }`}
+                className={`py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${subMatTab === "quiz"
+                  ? "bg-purple-600 text-white shadow-sm"
+                  : "text-purple-700 hover:bg-white/60"
+                  }`}
               >
                 <Gamepad2 className="w-3 h-3" />
                 <span>Sisipkan Kuis</span>
@@ -1478,11 +1544,10 @@ function MegavisionFutureLeaderManageContent() {
               <button
                 type="button"
                 onClick={() => setSubMatTab("exam")}
-                className={`py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                  subMatTab === "exam"
-                    ? "bg-amber-600 text-white shadow-xs"
-                    : "text-amber-800 hover:bg-white/60"
-                }`}
+                className={`py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${subMatTab === "exam"
+                  ? "bg-amber-600 text-white shadow-sm"
+                  : "text-amber-800 hover:bg-white/60"
+                  }`}
               >
                 <Award className="w-3 h-3" />
                 <span>Ujian di Akhir</span>
@@ -1531,25 +1596,17 @@ function MegavisionFutureLeaderManageContent() {
                       <option value="Kelas Online">Sesi Kelas Online</option>
                     </select>
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1 whitespace-nowrap">
-                      Durasi Baca (Menit)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={600}
-                      value={matMinutes}
-                      onWheel={(e) => e.currentTarget.blur()}
-                      onChange={(e) => setMatMinutes(e.target.value)}
-                      onBlur={() => {
-                        const n = Number(matMinutes);
-                        if (!Number.isFinite(n) || n < 1) setMatMinutes("15");
-                      }}
-                      className="w-full h-9 rounded-xl border border-slate-200 px-2.5 text-xs bg-white tabular-nums"
-                      required
-                    />
-                  </div>
+                  <OptionalDurationField
+                    label="Durasi Baca (Menit)"
+                    labelClassName="block text-[11px] font-semibold text-slate-600 whitespace-nowrap"
+                    value={matMinutes}
+                    onChange={setMatMinutes}
+                    defaultEnabledValue={30}
+                    minWhenEnabled={1}
+                    max={600}
+                    accentColor="blue"
+                    inputClassName="w-full h-9 rounded-xl border border-slate-200 px-2.5 text-xs bg-white tabular-nums"
+                  />
                 </div>
                 <MaterialFileDropzone
                   contentType={matType}
@@ -1602,13 +1659,13 @@ function MegavisionFutureLeaderManageContent() {
                   onMethodChange={setSchedMethod}
                   roomOrLink={schedRoomOrLink}
                   onRoomOrLinkChange={setSchedRoomOrLink}
-                  durationMinutes={Math.max(1, Number(matMinutes) || 30)}
+                  durationMinutes={Number(matMinutes) === 0 ? 0 : Math.max(1, Number(matMinutes) || 30)}
                   accent="indigo"
                 />
 
                 <button
                   type="submit"
-                  className="w-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold py-2.5 rounded-xl shadow-xs transition"
+                  className="w-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold py-2.5 rounded-xl shadow-sm transition"
                 >
                   Tambahkan ke Silabus Sesi
                 </button>
@@ -1631,7 +1688,11 @@ function MegavisionFutureLeaderManageContent() {
                     onClick={() => void fetchAvailableMeetingRooms()}
                     className="p-1 rounded-lg bg-white border border-emerald-200 text-emerald-700"
                   >
-                    <RefreshCw className={`w-3 h-3 ${loadingMeetingRooms ? "animate-spin" : ""}`} />
+                    {loadingMeetingRooms ? (
+                      <OpenBookAnimation size="xs" />
+                    ) : (
+                      <RefreshCw className="w-3 h-3" />
+                    )}
                   </button>
                 </div>
 
@@ -1639,18 +1700,16 @@ function MegavisionFutureLeaderManageContent() {
                   <button
                     type="button"
                     onClick={() => setMeetingInsertMode("existing")}
-                    className={`py-1.5 px-2 rounded-lg ${
-                      meetingInsertMode === "existing" ? "bg-emerald-600 text-white" : "text-slate-600"
-                    }`}
+                    className={`py-1.5 px-2 rounded-lg ${meetingInsertMode === "existing" ? "bg-emerald-600 text-white" : "text-slate-600"
+                      }`}
                   >
                     Pilih Room ({meetingRooms.length})
                   </button>
                   <button
                     type="button"
                     onClick={() => setMeetingInsertMode("create")}
-                    className={`py-1.5 px-2 rounded-lg ${
-                      meetingInsertMode === "create" ? "bg-emerald-600 text-white" : "text-slate-600"
-                    }`}
+                    className={`py-1.5 px-2 rounded-lg ${meetingInsertMode === "create" ? "bg-emerald-600 text-white" : "text-slate-600"
+                      }`}
                   >
                     + Buat Room Baru
                   </button>
@@ -1712,20 +1771,20 @@ function MegavisionFutureLeaderManageContent() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                      Durasi (Menit)
-                    </label>
-                    <input
-                      type="number"
-                      min={5}
-                      value={meetingMatMinutes}
-                      onChange={(e) => setMeetingMatMinutes(Number(e.target.value) || 60)}
-                      className="w-full rounded-xl border border-emerald-200 px-3 py-1.5 text-xs bg-white"
-                    />
-                  </div>
-                  <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 pt-4 cursor-pointer">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
+                  <OptionalDurationField
+                    label="Durasi (Menit)"
+                    labelClassName="block text-[10px] font-semibold text-slate-600"
+                    value={meetingMatMinutes}
+                    onChange={(v) => setMeetingMatMinutes(Number(v))}
+                    defaultEnabledValue={60}
+                    minWhenEnabled={5}
+                    max={480}
+                    accentColor="emerald"
+                    compact
+                    inputClassName="w-full rounded-xl border border-emerald-200 px-3 py-1.5 text-xs bg-white"
+                  />
+                  <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 pb-2 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={meetingMandatory}
@@ -1748,7 +1807,7 @@ function MegavisionFutureLeaderManageContent() {
                   onMethodChange={setSchedMethod}
                   roomOrLink={schedRoomOrLink}
                   onRoomOrLinkChange={setSchedRoomOrLink}
-                  durationMinutes={Math.max(5, Number(meetingMatMinutes) || 60)}
+                  durationMinutes={Number(meetingMatMinutes) === 0 ? 0 : Math.max(5, Number(meetingMatMinutes) || 60)}
                   accent="emerald"
                 />
 
@@ -1777,11 +1836,14 @@ function MegavisionFutureLeaderManageContent() {
                   onChange={(e) => setSelectedQuizId(e.target.value)}
                   className="w-full rounded-xl border border-purple-200 px-3 py-2 text-xs font-semibold bg-white"
                 >
-                  {quizPackages.map((q) => (
-                    <option key={q.id} value={q.id}>
-                      {q.title} — [{q.category}] ({q.estimatedMinutes} mnt • KKM {q.passingGrade}%)
-                    </option>
-                  ))}
+                  {quizPackages.map((q) => {
+                    const dur = formatOptionalMinutes(q.estimatedMinutes, "short");
+                    return (
+                      <option key={q.id} value={q.id}>
+                        {q.title} — [{q.category}] ({dur ? `${dur} • ` : ""}KKM {q.passingGrade}%)
+                      </option>
+                    );
+                  })}
                 </select>
                 <div className="grid grid-cols-2 gap-2">
                   <select
@@ -1817,7 +1879,7 @@ function MegavisionFutureLeaderManageContent() {
                   onMethodChange={setSchedMethod}
                   roomOrLink={schedRoomOrLink}
                   onRoomOrLinkChange={setSchedRoomOrLink}
-                  durationMinutes={selectedQuizPkg?.estimatedMinutes || 30}
+                  durationMinutes={selectedQuizPkg ? selectedQuizPkg.estimatedMinutes : 30}
                   accent="purple"
                 />
 
@@ -1869,45 +1931,47 @@ function MegavisionFutureLeaderManageContent() {
                   placeholder="Judul Ujian Evaluasi Sesi"
                   className="w-full rounded-xl border border-amber-200 px-3 py-2 text-xs bg-white"
                 />
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                      Durasi (Menit)
-                    </label>
-                    <input
-                      type="number"
-                      min={5}
-                      value={customExamMinutes}
-                      onChange={(e) => setCustomExamMinutes(Number(e.target.value) || 60)}
-                      className="w-full rounded-xl border border-amber-200 px-2.5 py-1.5 text-xs bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                      KKM (%)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={customExamPassingGrade}
-                      onChange={(e) => setCustomExamPassingGrade(Number(e.target.value) || 80)}
-                      className="w-full rounded-xl border border-amber-200 px-2.5 py-1.5 text-xs bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                      Gate Ujian
-                    </label>
-                    <select
-                      value={examGatingMode}
-                      onChange={(e) => setExamGatingMode(e.target.value as typeof examGatingMode)}
-                      className="w-full rounded-xl border border-amber-200 px-2 py-1.5 text-xs bg-white"
-                    >
-                      <option value="none">Bebas Akses</option>
-                      <option value="all">Semua Materi</option>
-                      <option value="checkpoint">Checkpoint</option>
-                    </select>
+                <div className="space-y-2">
+                  <OptionalDurationField
+                    label="Durasi (Menit)"
+                    labelClassName="block text-[10px] font-semibold text-slate-600"
+                    value={customExamMinutes}
+                    onChange={(v) => setCustomExamMinutes(Number(v))}
+                    defaultEnabledValue={60}
+                    minWhenEnabled={5}
+                    max={240}
+                    accentColor="amber"
+                    compact
+                    inputClassName="w-full rounded-xl border border-amber-200 px-2.5 py-1.5 text-xs bg-white"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                        KKM (%)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={customExamPassingGrade}
+                        onChange={(e) => setCustomExamPassingGrade(Number(e.target.value) || 80)}
+                        className="w-full rounded-xl border border-amber-200 px-2.5 py-1.5 text-xs bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                        Gate Ujian
+                      </label>
+                      <select
+                        value={examGatingMode}
+                        onChange={(e) => setExamGatingMode(e.target.value as typeof examGatingMode)}
+                        className="w-full rounded-xl border border-amber-200 px-2 py-1.5 text-xs bg-white"
+                      >
+                        <option value="none">Bebas Akses</option>
+                        <option value="all">Semua Materi</option>
+                        <option value="checkpoint">Checkpoint</option>
+                      </select>
+                    </div>
                   </div>
                 </div>
                 {examGatingMode === "checkpoint" && (
@@ -1935,7 +1999,7 @@ function MegavisionFutureLeaderManageContent() {
                   onMethodChange={setSchedMethod}
                   roomOrLink={schedRoomOrLink}
                   onRoomOrLinkChange={setSchedRoomOrLink}
-                  durationMinutes={Math.max(5, Number(customExamMinutes) || 60)}
+                  durationMinutes={Number(customExamMinutes) === 0 ? 0 : Math.max(5, Number(customExamMinutes) || 60)}
                   accent="amber"
                 />
 
@@ -1959,22 +2023,20 @@ function MegavisionFutureLeaderManageContent() {
             <button
               type="button"
               onClick={() => setInviteScope("program")}
-              className={`px-3 py-1.5 rounded-xl border font-semibold ${
-                inviteScope === "program"
-                  ? "bg-blue-600 text-white border-blue-600"
-                  : "bg-white text-slate-700 border-slate-200"
-              }`}
+              className={`px-3 py-1.5 rounded-xl border font-semibold ${inviteScope === "program"
+                ? "bg-blue-600 text-white border-blue-600"
+                : "bg-white text-slate-700 border-slate-200"
+                }`}
             >
               Seluruh Program ({activeProgram.programCode})
             </button>
             <button
               type="button"
               onClick={() => setInviteScope("session")}
-              className={`px-3 py-1.5 rounded-xl border font-semibold ${
-                inviteScope === "session"
-                  ? "bg-indigo-600 text-white border-indigo-600"
-                  : "bg-white text-slate-700 border-slate-200"
-              }`}
+              className={`px-3 py-1.5 rounded-xl border font-semibold ${inviteScope === "session"
+                ? "bg-indigo-600 text-white border-indigo-600"
+                : "bg-white text-slate-700 border-slate-200"
+                }`}
             >
               Khusus Sesi #{activeSession.sessionNumber}
             </button>
@@ -2065,18 +2127,17 @@ function MegavisionFutureLeaderManageContent() {
                     <option value="Exam">Exam</option>
                   </select>
                 </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Durasi (Menit)</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={600}
-                    value={editCompMinutes}
-                    onWheel={(e) => e.currentTarget.blur()}
-                    onChange={(e) => setEditCompMinutes(e.target.value)}
-                    className="w-full h-9 rounded-xl border border-slate-200 px-2.5"
-                  />
-                </div>
+                <OptionalDurationField
+                  label="Durasi (Menit)"
+                  labelClassName="block font-semibold text-slate-700"
+                  value={editCompMinutes}
+                  onChange={setEditCompMinutes}
+                  defaultEnabledValue={30}
+                  minWhenEnabled={1}
+                  max={600}
+                  accentColor="slate"
+                  inputClassName="w-full h-9 rounded-xl border border-slate-200 px-2.5"
+                />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">URL / Link</label>
@@ -2117,7 +2178,7 @@ function MegavisionFutureLeaderManageContent() {
                       contentType: editCompType,
                       contentUrl: editCompUrl.trim() || undefined,
                       description: editCompDesc.trim() || undefined,
-                      estimatedMinutes: Math.max(1, Number(editCompMinutes) || 15),
+                      estimatedMinutes: Number(editCompMinutes) === 0 ? 0 : Math.max(1, Number(editCompMinutes) || 15),
                     },
                   });
                   setEditingCompModal(null);

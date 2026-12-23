@@ -4,6 +4,7 @@ import {
   isSameOriginRequest,
   rateLimiter,
   readJsonBodyBounded,
+  verifyCsrfDoubleSubmit,
 } from "@/lib/server-security";
 import { logMeetingClientEvent } from "@/lib/server-meetings-service";
 import type { MeetingReactionKey } from "@/lib/meeting-types";
@@ -14,7 +15,7 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ code: string }> }
 ) {
-  if (!isSameOriginRequest(request)) {
+  if (!isSameOriginRequest(request) || !verifyCsrfDoubleSubmit(request)) {
     return NextResponse.json(
       { ok: false, error: "Origin permintaan tidak diizinkan." },
       { status: 403 }

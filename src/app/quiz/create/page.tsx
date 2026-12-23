@@ -13,6 +13,7 @@ import {
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { ActionLoading } from "@/components/loading";
 import { useRouter } from "next/navigation";
 import {
   useLMS,
@@ -30,12 +31,15 @@ import {
   removeMcOptionAt,
 } from "@/lib/lms-engine";
 import { QuizAttemptLimitField } from "@/components/QuizAttemptLimitField";
+import { OptionalDurationField } from "@/components/OptionalDurationField";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
+import { useFeedback } from "@/context/FeedbackContext";
 
 type SubmitTarget = "detail" | "list";
 
 export default function CreateQuizPage() {
   const router = useRouter();
+  const { notify } = useFeedback();
   const {
     modules,
     moduleWeightModes,
@@ -177,7 +181,7 @@ export default function CreateQuizPage() {
       title: resolvedTitle,
       category: creatorCategory,
       linkedModuleIds: targetLinkedIds,
-      estimatedMinutes: Math.max(5, Number(creatorMinutes) || 25),
+      estimatedMinutes: Number(creatorMinutes) === 0 ? 0 : Math.max(1, Number(creatorMinutes) || 25),
       passingGrade: Math.min(100, Math.max(1, Number(creatorPassingGrade) || 75)),
       attemptLimit: creatorAttemptLimit > 0 ? creatorAttemptLimit : undefined,
       instructions: creatorInstructions.trim() || undefined,
@@ -292,6 +296,13 @@ export default function CreateQuizPage() {
           ? `/quiz?moduleId=${primaryModId}&quizId=${encodeURIComponent(createdPkg.id)}`
           : `/quiz?moduleId=0&quizId=${encodeURIComponent(createdPkg.id)}`;
 
+    notify({
+      type: "success",
+      title: "Paket Evaluasi Dibuat",
+      message: `Paket ${createdPkg.category} "${createdPkg.title}" berhasil dibuat.`,
+      category: "Evaluasi",
+    });
+
     dispatchNavigationStart(nextUrl);
     router.push(nextUrl);
   };
@@ -398,7 +409,7 @@ export default function CreateQuizPage() {
                     setCreatorStarterMode("custom");
                   }}
                   className={`p-3.5 rounded-xl border text-left transition flex items-start gap-2.5 ${selected
-                    ? `border-blue-600 bg-blue-50/70 ring-2 ring-blue-500/20 shadow-xs`
+                    ? `border-blue-600 bg-blue-50/70 ring-2 ring-blue-500/20 shadow-sm`
                     : "border-slate-200 bg-white hover:bg-slate-50"
                     }`}
                 >
@@ -441,20 +452,18 @@ export default function CreateQuizPage() {
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1.5">
-                  Estimasi Durasi (Menit)
-                </label>
-                <input
-                  type="number"
-                  min={5}
-                  max={180}
-                  value={creatorMinutes}
-                  onChange={(e) => setCreatorMinutes(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-end">
+              <OptionalDurationField
+                label="Estimasi Durasi (Menit)"
+                labelClassName="block font-semibold text-slate-700"
+                value={creatorMinutes}
+                onChange={(v) => setCreatorMinutes(Number(v))}
+                defaultEnabledValue={25}
+                minWhenEnabled={1}
+                max={180}
+                accentColor="blue"
+                inputClassName="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
               <div>
                 <label className="block font-semibold text-slate-700 mb-1.5">
                   Passing Grade / KKM (%)
@@ -989,7 +998,7 @@ export default function CreateQuizPage() {
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-semibold transition disabled:opacity-60"
             >
               {submittingTarget === "list" ? (
-                <span className="w-3.5 h-3.5 rounded-full border-2 border-slate-700 border-t-transparent animate-spin shrink-0" />
+                <ActionLoading inline label="" />
               ) : (
                 <Plus className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               )}
@@ -1002,7 +1011,7 @@ export default function CreateQuizPage() {
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm transition disabled:opacity-60"
             >
               {submittingTarget === "detail" ? (
-                <span className="w-3.5 h-3.5 rounded-full border-2 border-white border-t-transparent animate-spin shrink-0" />
+                <ActionLoading inline tone="dark" label="" />
               ) : (
                 <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               )}

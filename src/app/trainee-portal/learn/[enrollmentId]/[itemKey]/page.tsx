@@ -24,7 +24,7 @@ import {
   Volume2,
   Wrench,
 } from "lucide-react";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
@@ -32,6 +32,7 @@ import { useFeedback } from "@/context/FeedbackContext";
 import { InlineDataLoader } from "@/components/PageLoadingView";
 import { InAppMaterialViewer } from "@/components/InAppMaterialViewer";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
+import { formatOptionalMinutes } from "@/lib/lms-audience";
 import {
   buildUnifiedModuleQueue,
   getQueueVisualKind,
@@ -118,6 +119,7 @@ export default function TraineeLessonDetailPage() {
     getMaterialLockState,
     getParticipantAttemptCount,
     toggleMaterialComplete,
+    recordMaterialProgress,
     saveMaterialNote,
   } = useLMS();
 
@@ -126,6 +128,7 @@ export default function TraineeLessonDetailPage() {
   const [noteSavedStatus, setNoteSavedStatus] = useState<string>("");
   const [activeQuizPkg, setActiveQuizPkg] = useState<ModuleQuizPackage | null>(null);
   const [activeExamMaterial, setActiveExamMaterial] = useState<ModuleMaterial | null>(null);
+  const lastTrackedViewKeyRef = useRef<string>("");
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -277,6 +280,32 @@ export default function TraineeLessonDetailPage() {
       ).length,
     [unifiedQueue, completedIds, mySubmissions, activeEnrollment]
   );
+
+  // Record "viewed" progress unconditionally respecting React hooks rules
+  useEffect(() => {
+    if (!activeEnrollment || !selectedQueueItem || !selectedMaterial) return;
+    if (selectedQueueItem.kind !== "material") return;
+    const lock = queueLockMap.get(selectedQueueItem.key);
+    if (lock?.locked) return;
+    const viewKey = `${activeEnrollment.id}:${selectedMaterial.id}`;
+    if (lastTrackedViewKeyRef.current === viewKey) return;
+    lastTrackedViewKeyRef.current = viewKey;
+    const alreadyDone = completedIds.includes(selectedMaterial.id);
+    void recordMaterialProgress({
+      enrollmentId: activeEnrollment.id,
+      materialId: selectedMaterial.id,
+      watchedSeconds: 0,
+      progressPercent: alreadyDone ? 100 : 15,
+      eventType: "viewed",
+    });
+  }, [
+    activeEnrollment,
+    selectedQueueItem,
+    selectedMaterial,
+    queueLockMap,
+    completedIds,
+    recordMaterialProgress,
+  ]);
 
   const eligibility = useMemo(
     () => (activeEnrollment ? evaluateEnrollmentEligibility(activeEnrollment.id) : null),
@@ -460,8 +489,21 @@ export default function TraineeLessonDetailPage() {
                     : " Akhir"}
                 </span>
               </span>
-              <span className="inline-flex items-center text-xs font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 tabular-nums whitespace-nowrap">
-                {selectedQueueItem.estimatedMinutes} menit
+              {formatOptionalMinutes(selectedQueueItem.estimatedMinutes, "lower") && (
+                <span className="inline-flex items-center text-xs font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 tabular-nums whitespace-nowrap">
+                  {formatOptionalMinutes(selectedQueueItem.estimatedMinutes, "lower")}
+                </span>
+              )}
+              <span
+                className={`inline-flex items-center text-[11px] font-bold px-2.5 py-0.5 rounded-full border whitespace-nowrap ${
+                  itemLock.locked
+                    ? "bg-slate-100 border-slate-300 text-slate-700"
+                    : itemDone
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                      : "bg-blue-50 border-blue-200 text-blue-700"
+                }`}
+              >
+                {itemLock.locked ? "Locked" : itemDone ? "Completed" : "In Progress"}
               </span>
             </div>
             <h1 className="text-lg sm:text-2xl font-bold text-slate-900 mt-3 leading-snug break-words">
@@ -499,10 +541,19 @@ export default function TraineeLessonDetailPage() {
               onClick={() => {
                 if (!selectedQueueItem.material || itemLock.locked) return;
                 const wasDone = completedIds.includes(selectedQueueItem.material.id);
-                toggleMaterialComplete(
+                const result = toggleMaterialComplete(
                   activeEnrollment.id,
                   selectedQueueItem.material.id
                 );
+                if (!result.ok) {
+                  notify({
+                    type: "error",
+                    title: "Gagal Mengubah Status",
+                    message: result.error || "Materi belum memenuhi prasyarat penyelesaian.",
+                    category: "Pembelajaran",
+                  });
+                  return;
+                }
                 showToast(
                   wasDone
                     ? "Status materi dikembalikan ke belum selesai."
@@ -517,7 +568,7 @@ export default function TraineeLessonDetailPage() {
               className={`w-full sm:w-auto justify-center px-4 py-2.5 rounded-xl text-sm font-semibold inline-flex items-center gap-2 transition shrink-0 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
                 completedIds.includes(selectedQueueItem.material.id)
                   ? "bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100"
-                  : "bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
+                  : "bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
               }`}
             >
               {itemLock.locked ? (
@@ -585,7 +636,7 @@ export default function TraineeLessonDetailPage() {
                       })
                     )
                   }
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs transition"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition"
                 >
                   <span className="truncate">
                     Buka #{firstUnlockablePrerequisite.queueOrder}:{" "}
@@ -609,8 +660,9 @@ export default function TraineeLessonDetailPage() {
               </h2>
             </div>
             <p className="text-sm text-slate-300 max-w-md mx-auto leading-relaxed">
-              Durasi ujian {selectedQueueItem.material.estimatedMinutes} menit. Jawaban akan
-              dikirim otomatis saat waktu habis.
+              {selectedQueueItem.material.estimatedMinutes > 0
+                ? `Durasi ujian ${selectedQueueItem.material.estimatedMinutes} menit. Jawaban akan dikirim otomatis saat waktu habis.`
+                : "Ujian akhir ini tidak memiliki batas waktu hitung mundur. Fokus selesaikan seluruh soal sebelum menekan Selesai."}
             </p>
             {activeEnrollment.finalExamScore !== undefined && (
               <div className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-4 py-1.5 rounded-full bg-white/10 text-sm font-medium">
@@ -748,7 +800,7 @@ export default function TraineeLessonDetailPage() {
                       type="button"
                       disabled={attemptLimitReached}
                       onClick={() => setActiveQuizPkg(resolvedPkg)}
-                      className="w-full sm:w-auto justify-center px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-xs inline-flex items-center gap-2 transition"
+                      className="w-full sm:w-auto justify-center px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm inline-flex items-center gap-2 transition"
                     >
                       <Play className="w-4 h-4 shrink-0" />
                       <span>
@@ -792,6 +844,16 @@ export default function TraineeLessonDetailPage() {
               contentType={selectedQueueItem.material.contentType}
               materialId={selectedQueueItem.material.id}
               userId={activeTrainee.id}
+              onMediaHeartbeat={(watchedSeconds, _durationSeconds, progressPercent) => {
+                if (!selectedQueueItem.material) return;
+                void recordMaterialProgress({
+                  enrollmentId: activeEnrollment.id,
+                  materialId: selectedQueueItem.material.id,
+                  watchedSeconds,
+                  progressPercent,
+                  eventType: "media_heartbeat",
+                });
+              }}
             />
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
               {selectedQueueItem.material.contentType === "Kelas Online" || selectedQueueItem.material.contentType === "Virtual Meeting" ? (

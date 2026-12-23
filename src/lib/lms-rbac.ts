@@ -5,8 +5,14 @@ export type LMSPermission =
   | "view_repository"
   | "manage_module"
   | "approve_module"
+  | "submit_for_approval"
+  | "review_approval"
+  | "approve_program"
+  | "approve_assessment"
+  | "approve_library"
   | "archive_module"
   | "manage_quiz"
+  | "manage_assessment_distribution"
   | "grade_manual"
   | "manage_schedule"
   | "mark_attendance"
@@ -22,15 +28,21 @@ export type LMSPermission =
   | "manage_users"
   | "manage_kepala_admin_users"
   | "view_audit_logs"
+  | "view_full_nik"
+  | "manage_pdp_privacy"
   | "access_trainee_portal"
   | "preview_trainee_portal"
   | "submit_assessment_as_trainee"
   | "manage_certificates"
+  | "issue_trainer_certificate"
+  | "revoke_trainer_certificate"
   | "access_virtual_meeting"
   | "create_virtual_meeting"
   | "moderate_virtual_meeting"
   | "access_library"
-  | "manage_library";
+  | "manage_library"
+  | "use_ai_chatbot"
+  | "manage_kb_index";
 
 export const ROLE_PERMISSIONS: Record<UserRole, LMSPermission[]> = {
   kepala_admin: [
@@ -38,8 +50,14 @@ export const ROLE_PERMISSIONS: Record<UserRole, LMSPermission[]> = {
     "view_repository",
     "manage_module",
     "approve_module",
+    "submit_for_approval",
+    "review_approval",
+    "approve_program",
+    "approve_assessment",
+    "approve_library",
     "archive_module",
     "manage_quiz",
+    "manage_assessment_distribution",
     "grade_manual",
     "manage_schedule",
     "mark_attendance",
@@ -55,20 +73,29 @@ export const ROLE_PERMISSIONS: Record<UserRole, LMSPermission[]> = {
     "manage_users",
     "manage_kepala_admin_users",
     "view_audit_logs",
+    "view_full_nik",
+    "manage_pdp_privacy",
     "access_trainee_portal",
     "preview_trainee_portal",
     "manage_certificates",
+    "issue_trainer_certificate",
+    "revoke_trainer_certificate",
     "access_virtual_meeting",
     "create_virtual_meeting",
     "moderate_virtual_meeting",
     "access_library",
     "manage_library",
+    "use_ai_chatbot",
+    "manage_kb_index",
   ],
   admin: [
     "view_dashboard",
     "view_repository",
     "manage_module",
+    "submit_for_approval",
+    "archive_module",
     "manage_quiz",
+    "manage_assessment_distribution",
     "manage_schedule",
     "mark_attendance",
     "manage_enrollments",
@@ -78,18 +105,24 @@ export const ROLE_PERMISSIONS: Record<UserRole, LMSPermission[]> = {
     "manage_training_programs",
     "manage_users",
     "view_audit_logs",
+    "manage_pdp_privacy",
     "manage_certificates",
+    "issue_trainer_certificate",
     "access_virtual_meeting",
     "create_virtual_meeting",
     "moderate_virtual_meeting",
     "access_library",
     "manage_library",
+    "use_ai_chatbot",
+    "manage_kb_index",
   ],
   trainer: [
     "manage_module",
+    "submit_for_approval",
     "manage_training_programs",
     "archive_module",
     "manage_quiz",
+    "manage_assessment_distribution",
     "grade_manual",
     "manage_schedule",
     "mark_attendance",
@@ -101,12 +134,14 @@ export const ROLE_PERMISSIONS: Record<UserRole, LMSPermission[]> = {
     "moderate_virtual_meeting",
     "access_library",
     "manage_library",
+    "use_ai_chatbot",
   ],
   trainee: [
     "access_trainee_portal",
     "submit_assessment_as_trainee",
     "access_virtual_meeting",
     "access_library",
+    "use_ai_chatbot",
   ],
 };
 
@@ -121,14 +156,19 @@ export function hasPermission(
 export const ROLE_ROUTE_PERMISSIONS: Record<UserRole, string[]> = {
   kepala_admin: [
     "/dashboard",
+    "/approval",
     "/repository",
     "/repository/users",
+    "/users",
     "/schedule",
     "/meetings",
     "/kelas-online-local",
     "/library",
     "/modules",
     "/quiz",
+    "/assessments",
+    "/certifications",
+    "/assistant",
     "/users-data",
     "/settings",
     "/trainee-portal",
@@ -138,6 +178,7 @@ export const ROLE_ROUTE_PERMISSIONS: Record<UserRole, string[]> = {
     "/dashboard",
     "/repository",
     "/repository/users",
+    "/users",
     "/users-data",
     "/schedule",
     "/meetings",
@@ -145,11 +186,26 @@ export const ROLE_ROUTE_PERMISSIONS: Record<UserRole, string[]> = {
     "/library",
     "/modules",
     "/quiz",
+    "/assessments",
+    "/certifications",
+    "/assistant",
     "/settings",
     "/profile",
   ],
-  trainer: ["/modules", "/quiz", "/schedule", "/meetings", "/kelas-online-local", "/library", "/users-data", "/profile"],
-  trainee: ["/trainee-portal", "/library", "/meetings", "/kelas-online-local", "/profile"],
+  trainer: [
+    "/modules",
+    "/quiz",
+    "/assessments",
+    "/certifications",
+    "/schedule",
+    "/meetings",
+    "/kelas-online-local",
+    "/library",
+    "/assistant",
+    "/users-data",
+    "/profile",
+  ],
+  trainee: ["/trainee-portal", "/library", "/meetings", "/kelas-online-local", "/assistant", "/profile"],
 };
 
 export const ROLE_DEFAULT_ROUTES: Record<UserRole, string> = {
@@ -198,6 +254,14 @@ export function isRouteAllowedForRole(
   pathname: string | null
 ): boolean {
   if (!role || !pathname) return false;
+  if (
+    pathname === "/complete-profile" ||
+    pathname.startsWith("/complete-profile/") ||
+    pathname === "/profile/complete" ||
+    pathname.startsWith("/profile/complete/")
+  ) {
+    return role in ROLE_ROUTE_PERMISSIONS;
+  }
   if (pathname === "/quiz/play" || pathname.startsWith("/quiz/play/")) {
     return role in ROLE_ROUTE_PERMISSIONS;
   }

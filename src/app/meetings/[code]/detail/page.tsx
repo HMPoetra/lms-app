@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { ContentLoading, OpenBookAnimation } from "@/components/loading";
 import { useParams, useRouter } from "next/navigation";
 import {
   Activity,
@@ -388,9 +389,13 @@ export default function MeetingSessionDetailPage() {
 
   if (loading) {
     return (
-      <div className="max-w-6xl mx-auto py-16 flex flex-col items-center justify-center gap-3">
-        <div className="w-10 h-10 rounded-full border-4 border-blue-600 border-t-transparent animate-spin" />
-        <p className="text-sm text-slate-500">Memuat detail sesi & history absensi...</p>
+      <div className="max-w-4xl mx-auto py-16">
+        <ContentLoading
+          size="lg"
+          title="Memuat Detail Sesi & Riwayat Absensi"
+          subtitle="Mengambil log kehadiran, durasi peserta, dan riwayat percakapan..."
+          statusText="Memuat detail sesi..."
+        />
       </div>
     );
   }
@@ -487,7 +492,11 @@ export default function MeetingSessionDetailPage() {
             onClick={() => void fetchDetail(true)}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
+            {refreshing ? (
+              <OpenBookAnimation size="xs" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5" />
+            )}
             <span>Segarkan</span>
           </button>
 
@@ -1183,7 +1192,11 @@ export default function MeetingSessionDetailPage() {
                 onClick={() => void fetchChatPage(null)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${chatLoading ? "animate-spin" : ""}`} />
+                {chatLoading ? (
+                  <OpenBookAnimation size="xs" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
                 <span>Muat Ulang Chat</span>
               </button>
             </div>

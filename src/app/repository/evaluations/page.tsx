@@ -36,6 +36,8 @@ import {
   RepositoryToolbar,
 } from "@/components/repository";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
+import { OptionalDurationField } from "@/components/OptionalDurationField";
+import { formatOptionalMinutes } from "@/lib/lms-audience";
 
 type EvalTab = "packages" | "mc" | "essay" | "tasks" | "tts" | "games";
 
@@ -373,7 +375,13 @@ export default function RepositoryEvaluationsPage() {
       header: "Soal & KKM",
       render: (p) => (
         <span className="font-medium text-slate-700 tabular-nums">
-          {countItemsForPackage(p)} Butir • {p.estimatedMinutes} mnt • KKM {p.passingGrade}
+          {[
+            `${countItemsForPackage(p)} Butir`,
+            formatOptionalMinutes(p.estimatedMinutes, "short"),
+            `KKM ${p.passingGrade}`,
+          ]
+            .filter(Boolean)
+            .join(" • ")}
         </span>
       ),
     },
@@ -860,8 +868,15 @@ export default function RepositoryEvaluationsPage() {
             ? [
                 { label: "Kategori Evaluasi", value: detailPkg.category },
                 {
-                  label: "Jumlah Soal & Durasi",
-                  value: `${countItemsForPackage(detailPkg)} butir • ${detailPkg.estimatedMinutes} menit`,
+                  label: formatOptionalMinutes(detailPkg.estimatedMinutes, "lower")
+                    ? "Jumlah Soal & Durasi"
+                    : "Jumlah Soal",
+                  value: [
+                    `${countItemsForPackage(detailPkg)} butir`,
+                    formatOptionalMinutes(detailPkg.estimatedMinutes, "lower"),
+                  ]
+                    .filter(Boolean)
+                    .join(" • "),
                 },
                 { label: "Standar KKM", value: `${detailPkg.passingGrade} / 100` },
                 {
@@ -952,19 +967,18 @@ export default function RepositoryEvaluationsPage() {
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">
-                Estimasi Durasi (Menit)
-              </label>
-              <input
-                type="number"
-                min={5}
-                value={draftMinutes}
-                onChange={(e) => setDraftMinutes(Number(e.target.value))}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
-              />
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <OptionalDurationField
+              label="Estimasi Durasi (Menit)"
+              labelClassName="block font-semibold text-slate-700"
+              value={draftMinutes}
+              onChange={(v) => setDraftMinutes(Number(v))}
+              defaultEnabledValue={25}
+              minWhenEnabled={1}
+              max={300}
+              accentColor="blue"
+              inputClassName="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold bg-white"
+            />
             <div>
               <label className="block font-semibold text-slate-700 mb-1">KKM</label>
               <input

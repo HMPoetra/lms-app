@@ -4,13 +4,18 @@ import {
   SESSION_COOKIE_NAME,
 } from "@/lib/server-lms-service";
 import {
+  CSRF_COOKIE_NAME,
+  generateCsrfToken,
   getClientIpFromHeaders,
   isHttpsRequest,
   isSameOriginRequest,
+  MAX_SESSION_TTL_SECONDS,
   rateLimiter,
   readJsonBodyBounded,
 } from "@/lib/server-security";
 import { validateLoginInput } from "@/lib/lms-validation";
+import { verifyTurnstileToken } from "@/lib/integrations/turnstile";
+import { captureServerErrorToSentry } from "@/lib/integrations/telemetry";
 
 export const dynamic = "force-dynamic";
 
@@ -34,13 +39,27 @@ export async function POST(request: Request) {
   const body = parsed.data as {
     role?: unknown;
     email?: unknown;
+    identifier?: unknown;
     password?: unknown;
     rememberMe?: unknown;
+    turnstileToken?: unknown;
   };
+
+  const turnstileCheck = await verifyTurnstileToken({
+    token: typeof body.turnstileToken === "string" ? body.turnstileToken : "",
+    remoteIp: clientIp,
+  });
+  if (!turnstileCheck.ok) {
+    return NextResponse.json(
+      { ok: false, error: turnstileCheck.error || "Verifikasi keamanan Turnstile gagal." },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 
   const validated = validateLoginInput({
     role: body.role,
     email: body.email,
+    identifier: body.identifier,
     password: body.password,
   });
 
@@ -55,13 +74,13 @@ export async function POST(request: Request) {
     );
   }
 
-  const normalizedEmail = validated.data.email.toLowerCase();
+  const normalizedId = validated.data.email.toLowerCase();
   const failEmailRl = rateLimiter.isLimited(
-    `auth-fail-email:${normalizedEmail}`,
-    12,
+    `auth-fail-email:${normalizedId}`,
+    8,
     60_000
   );
-  const failIpRl = rateLimiter.isLimited(`auth-ip-fail:${clientIp}`, 30, 60_000);
+  const failIpRl = rateLimiter.isLimited(`auth-ip-fail:${clientIp}`, 25, 60_000);
   const burstIpRl = rateLimiter.check(`auth-ip:${clientIp}`, 1200, 60_000);
   const activeRl = !failEmailRl.allowed
     ? failEmailRl
@@ -88,8 +107,12 @@ export async function POST(request: Request) {
     );
   }
 
-  const rememberMe = Boolean(body.rememberMe);
-  const ttlSeconds = rememberMe ? 7 * 24 * 3600 : 8 * 3600;
+  // Strictly enforce 24-hour maximum session duration from authentication.
+  // When rememberMe is enabled (default), persist the HttpOnly cookie across browser
+  // close/reopen for up to 24 hours and allow remembering the non-secret login ID.
+  // When explicitly disabled, issue a browser-session cookie (still max 24h on server).
+  const rememberMe = body.rememberMe === undefined ? true : Boolean(body.rememberMe);
+  const ttlSeconds = MAX_SESSION_TTL_SECONDS;
 
   let authRes: Awaited<ReturnType<typeof authenticateUserCredentialsOnServer>>;
   try {
@@ -98,9 +121,13 @@ export async function POST(request: Request) {
       password: validated.data.password,
       requestedRole: validated.data.role,
       ttlSeconds,
+      ip: clientIp,
+      headers: request.headers,
+      rememberIdentifier: rememberMe,
     });
   } catch (err) {
     console.error("[AUTH_VERIFY_DB_ERROR]", err);
+    await captureServerErrorToSentry(err, { route: "/api/auth/verify" });
     return NextResponse.json(
       {
         ok: false,
@@ -113,26 +140,30 @@ export async function POST(request: Request) {
 
   if (!authRes.ok || !authRes.user || !authRes.token) {
     if (authRes.status === 401 || authRes.status === 403) {
-      rateLimiter.check(`auth-fail-email:${normalizedEmail}`, 12, 60_000);
-      rateLimiter.check(`auth-ip-fail:${clientIp}`, 30, 60_000);
+      rateLimiter.check(`auth-fail-email:${normalizedId}`, 8, 60_000);
+      rateLimiter.check(`auth-ip-fail:${clientIp}`, 25, 60_000);
     }
     return NextResponse.json(
       {
         ok: false,
-        error: authRes.error || "Email atau kata sandi salah.",
+        error: authRes.error || "Email/username atau kata sandi salah.",
       },
       { status: authRes.status }
     );
   }
 
   const isHttps = isHttpsRequest(request);
+  const csrfToken = generateCsrfToken();
 
   const response = NextResponse.json(
     {
       ok: true,
       user: authRes.user,
-      token: authRes.token,
+      expiresAtUnix: authRes.expiresAtUnix,
       expiresInSeconds: ttlSeconds,
+      rememberMe,
+      requiresProfileCompletion:
+        authRes.user.accountStatus === "Pending Profile Completion",
     },
     { status: 200, headers: { "Cache-Control": "no-store" } }
   );
@@ -141,7 +172,15 @@ export async function POST(request: Request) {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    maxAge: ttlSeconds,
+    ...(rememberMe ? { maxAge: ttlSeconds } : {}),
+    secure: isHttps,
+  });
+
+  response.cookies.set(CSRF_COOKIE_NAME, csrfToken, {
+    httpOnly: false,
+    sameSite: "lax",
+    path: "/",
+    ...(rememberMe ? { maxAge: ttlSeconds } : {}),
     secure: isHttps,
   });
 

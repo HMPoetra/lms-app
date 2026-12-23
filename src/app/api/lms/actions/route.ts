@@ -2,12 +2,16 @@ import { NextResponse } from "next/server";
 import {
   executeLmsServerAction,
   resolveAuthenticatedUserFromRequest,
+  SESSION_COOKIE_NAME,
 } from "@/lib/server-lms-service";
 import {
+  CSRF_COOKIE_NAME,
   getClientIpFromHeaders,
+  isHttpsRequest,
   isSameOriginRequest,
   rateLimiter,
   readJsonBodyBounded,
+  verifyCsrfDoubleSubmit,
 } from "@/lib/server-security";
 
 export const dynamic = "force-dynamic";
@@ -15,9 +19,9 @@ export const dynamic = "force-dynamic";
 const MAX_ACTION_BODY_BYTES = 2 * 1024 * 1024; // 2 MB cap
 
 export async function POST(request: Request) {
-  if (!isSameOriginRequest(request)) {
+  if (!isSameOriginRequest(request) || !verifyCsrfDoubleSubmit(request)) {
     return NextResponse.json(
-      { ok: false, error: "Origin permintaan aksi tidak diizinkan." },
+      { ok: false, error: "Validasi origin atau token CSRF permintaan aksi ditolak." },
       { status: 403, headers: { "Cache-Control": "no-store" } }
     );
   }
@@ -82,7 +86,7 @@ export async function POST(request: Request) {
 
   try {
     const result = await executeLmsServerAction({ actor, action, payload });
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         ok: result.ok,
         error: result.error,
@@ -90,9 +94,28 @@ export async function POST(request: Request) {
         data: result.data,
         user: result.user,
         snapshot: result.snapshot,
+        sessionInvalidated: Boolean(result.sessionInvalidated),
       },
       { status: result.status, headers: { "Cache-Control": "no-store" } }
     );
+    if (result.sessionInvalidated) {
+      const isHttps = isHttpsRequest(request);
+      response.cookies.set(SESSION_COOKIE_NAME, "", {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 0,
+        secure: isHttps,
+      });
+      response.cookies.set(CSRF_COOKIE_NAME, "", {
+        httpOnly: false,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 0,
+        secure: isHttps,
+      });
+    }
+    return response;
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Terjadi kesalahan internal server saat memproses aksi.";

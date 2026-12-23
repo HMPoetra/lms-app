@@ -4,6 +4,7 @@ import {
   isSameOriginRequest,
   rateLimiter,
   readJsonBodyBounded,
+  verifyCsrfDoubleSubmit,
 } from "@/lib/server-security";
 import { joinRoomAndIssueToken } from "@/lib/server-meetings-service";
 
@@ -13,7 +14,7 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ code: string }> }
 ) {
-  if (!isSameOriginRequest(request)) {
+  if (!isSameOriginRequest(request) || !verifyCsrfDoubleSubmit(request)) {
     return NextResponse.json(
       { ok: false, error: "Origin permintaan tidak diizinkan." },
       { status: 403 }
@@ -30,6 +31,15 @@ export async function POST(
         error: "Sesi login diperlukan untuk bergabung ke Kelas Online.",
       },
       { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+  if (authUser.accountStatus === "Pending Profile Completion") {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Lengkapi profil Anda terlebih dahulu sebelum bergabung ke Kelas Online.",
+      },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
     );
   }
 

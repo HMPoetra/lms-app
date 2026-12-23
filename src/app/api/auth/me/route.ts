@@ -1,6 +1,13 @@
-﻿import { NextResponse } from "next/server";
-import { resolveAuthenticatedUserFromRequest } from "@/lib/server-lms-service";
-import { getClientIpFromHeaders, rateLimiter } from "@/lib/server-security";
+import { NextResponse } from "next/server";
+import { resolveAuthenticatedSessionFromRequest } from "@/lib/server-lms-service";
+import {
+  CSRF_COOKIE_NAME,
+  generateCsrfToken,
+  getClientIpFromHeaders,
+  isHttpsRequest,
+  rateLimiter,
+  readCookieValueFromHeaders,
+} from "@/lib/server-security";
 
 export const dynamic = "force-dynamic";
 
@@ -10,21 +17,60 @@ export async function GET(request: Request) {
   if (!rl.allowed) {
     return NextResponse.json(
       { ok: false, error: "Terlalu banyak permintaan sesi. Coba lagi sebentar." },
-      { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": String(Math.max(1, Math.ceil((rl.resetAtMs - Date.now()) / 1000))) } }
+      {
+        status: 429,
+        headers: {
+          "Cache-Control": "no-store",
+          "Retry-After": String(
+            Math.max(1, Math.ceil((rl.resetAtMs - Date.now()) / 1000))
+          ),
+        },
+      }
     );
   }
   try {
-    const user = await resolveAuthenticatedUserFromRequest(request);
-    if (!user) {
+    const resolved = await resolveAuthenticatedSessionFromRequest(request);
+    if (!resolved) {
       return NextResponse.json(
-        { ok: false, error: "Sesi autentikasi tidak ditemukan atau sudah berakhir." },
+        {
+          ok: false,
+          sessionExpired: true,
+          error: "Sesi autentikasi tidak ditemukan atau sudah berakhir (maksimal 24 jam).",
+        },
         { status: 401, headers: { "Cache-Control": "no-store" } }
       );
     }
-    return NextResponse.json(
-      { ok: true, user },
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const remainingSeconds = Math.max(0, resolved.expiresAtUnix - nowSec);
+    const existingCsrf = readCookieValueFromHeaders(
+      request.headers,
+      CSRF_COOKIE_NAME
+    );
+
+    const response = NextResponse.json(
+      {
+        ok: true,
+        user: resolved.user,
+        expiresAtUnix: resolved.expiresAtUnix,
+        remainingSeconds,
+        requiresProfileCompletion:
+          resolved.user.accountStatus === "Pending Profile Completion",
+      },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
+
+    if (!existingCsrf && remainingSeconds > 0) {
+      response.cookies.set(CSRF_COOKIE_NAME, generateCsrfToken(), {
+        httpOnly: false,
+        sameSite: "lax",
+        path: "/",
+        maxAge: remainingSeconds,
+        secure: isHttpsRequest(request),
+      });
+    }
+
+    return response;
   } catch {
     return NextResponse.json(
       { ok: false, error: "Gagal memverifikasi sesi autentikasi di database server." },

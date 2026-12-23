@@ -31,6 +31,7 @@ import {
   convertDurationToHours,
   validateScheduleProposal,
 } from "@/context/LMSContext";
+import { getScheduleSyllabusComponents } from "@/lib/lms-audience";
 import { ModalPortal } from "@/components/ui/ModalPortal";
 
 const MONTHS = [
@@ -55,6 +56,8 @@ export default function SchedulePage() {
     enrollments,
     trainingNames,
     modules,
+    materials,
+    tieredPrograms,
     trainers,
     placements,
     addSchedule,
@@ -144,6 +147,14 @@ export default function SchedulePage() {
     });
     return Array.from(years).sort();
   }, [schedules]);
+
+  const syllabusComponentsByScheduleId = useMemo(() => {
+    const map = new Map<number, ReturnType<typeof getScheduleSyllabusComponents>>();
+    for (const s of schedules) {
+      map.set(s.id, getScheduleSyllabusComponents(s, materials, tieredPrograms));
+    }
+    return map;
+  }, [schedules, materials, tieredPrograms]);
 
   const filteredSchedules = useMemo(() => {
     return schedules.filter((s) => {
@@ -312,9 +323,22 @@ export default function SchedulePage() {
         : addSchedule(payload, opts);
 
     if (!res.ok) {
-      setModalErrors([res.error || "Konflik atau data jadwal tidak valid."]);
+      const msg = res.error || "Konflik atau data jadwal tidak valid.";
+      setModalErrors([msg]);
+      notify({
+        type: "error",
+        title: "Jadwal Belum Disimpan",
+        message: msg,
+        category: "Jadwal",
+      });
       return;
     }
+    notify({
+      type: "success",
+      title: editingId !== null ? "Jadwal Diperbarui" : "Jadwal Batch Ditambahkan",
+      message: `Batch ${batchCode} berhasil ${editingId !== null ? "diperbarui" : "ditambahkan"}.`,
+      category: "Jadwal",
+    });
     setModalOpen(false);
   };
 
@@ -355,7 +379,7 @@ export default function SchedulePage() {
             <button
               onClick={() => setViewMode("calendar")}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${viewMode === "calendar"
-                ? "bg-white text-blue-600 shadow-xs"
+                ? "bg-white text-blue-600 shadow-sm"
                 : "text-slate-600 hover:text-slate-900"
                 }`}
             >
@@ -365,7 +389,7 @@ export default function SchedulePage() {
             <button
               onClick={() => setViewMode("table")}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${viewMode === "table"
-                ? "bg-white text-blue-600 shadow-xs"
+                ? "bg-white text-blue-600 shadow-sm"
                 : "text-slate-600 hover:text-slate-900"
                 }`}
             >
@@ -526,6 +550,31 @@ export default function SchedulePage() {
                         <div className="text-xs text-slate-600">
                           Modul: <span className="font-medium">{getModuleTitle(ev.moduleId)}</span>
                         </div>
+                        {(() => {
+                          const comps = syllabusComponentsByScheduleId.get(ev.id) || [];
+                          if (comps.length === 0) return null;
+                          return (
+                            <div className="space-y-1 pt-0.5">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+                                Komponen Silabus
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {comps.map((c, idx) => (
+                                  <span
+                                    key={`${ev.id}-comp-${idx}`}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200/80 text-[11px] font-semibold text-indigo-900 max-w-full"
+                                    title={`${c.title} (${c.contentType})${c.sessionTitle ? ` • ${c.sessionTitle}` : ""}`}
+                                  >
+                                    <span className="truncate">{c.title}</span>
+                                    <span className="text-[9px] px-1 rounded bg-white text-indigo-700 border border-indigo-200/60 shrink-0 font-bold">
+                                      {c.contentType}
+                                    </span>
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         <div className="grid grid-cols-2 gap-2 pt-1 text-[11px] text-slate-600">
                           <div className="flex items-center gap-1">
@@ -614,7 +663,7 @@ export default function SchedulePage() {
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs font-semibold">
                   <th className="py-3.5 px-4">Batch Code</th>
-                  <th className="py-3.5 px-4">Training Name & Modul</th>
+                  <th className="py-3.5 px-4">Training Name, Modul &amp; Komponen Silabus</th>
                   <th className="py-3.5 px-4">Trainer</th>
                   <th className="py-3.5 px-4">System Operasi & Metode</th>
                   <th className="py-3.5 px-4">Tanggal & Jam</th>
@@ -638,6 +687,22 @@ export default function SchedulePage() {
                       <div className="text-slate-500">
                         {getModuleTitle(sched.moduleId)}
                       </div>
+                      {(syllabusComponentsByScheduleId.get(sched.id) || []).length > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {(syllabusComponentsByScheduleId.get(sched.id) || []).map((c, idx) => (
+                            <span
+                              key={`${sched.id}-tbl-comp-${idx}`}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-[10px] font-semibold text-indigo-800"
+                              title={c.sessionTitle || undefined}
+                            >
+                              <span>{c.title}</span>
+                              <span className="text-[9px] text-indigo-600 font-bold">
+                                ({c.contentType})
+                              </span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4 font-medium text-slate-800">
                       {getUserName(sched.trainerId)}

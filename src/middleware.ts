@@ -8,28 +8,37 @@ import { ALLOWED_USER_ROLES } from "@/lib/lms-validation";
 import { UserRole } from "@/lib/lms-types";
 import { isPublicQuizCodeEntryPage } from "@/lib/public-routes";
 
-const PUBLIC_PATHS = new Set(["/", "/login"]);
+const PUBLIC_PATHS = new Set(["/", "/login", "/certifications/verify"]);
 const PUBLIC_API_PREFIXES = [
   "/api/health",
   "/api/auth/",
   "/api/certificates/verify",
+  "/api/trainer-certificates/verify",
   "/api/lms/analytics",
 ];
 const PROTECTED_WORKSPACE_PREFIXES = [
   "/dashboard",
+  "/approval",
   "/repository",
   "/modules",
   "/quiz",
+  "/assessments",
+  "/certifications",
+  "/assistant",
   "/schedule",
   "/meetings",
   "/kelas-online-local",
   "/library",
+  "/users",
   "/users-data",
   "/settings",
   "/trainee-portal",
   "/profile",
+  "/complete-profile",
   "/print",
 ];
+
+const MAX_SESSION_TTL_SECONDS = 24 * 60 * 60;
 
 const MALICIOUS_URL_INJECTION_RE =
   /(?:<script|javascript\s*:|vbscript\s*:|data\s*:\s*text\/html|on(?:error|load|click|mouseover)\s*=|document\.cookie|eval\s*\(|__proto__|constructor\s*\.\s*prototype|%00|\u0000)/i;
@@ -126,7 +135,7 @@ function getEdgeSigningSecret(): string | null {
 
 async function verifySessionEdge(
   token: string
-): Promise<{ sub: string; role: UserRole; email: string; exp: number } | null> {
+): Promise<{ sub: string; role: UserRole; email: string; acctStatus?: string; exp: number } | null> {
   if (!token) return null;
   const parts = token.split(".");
   if (parts.length !== 2) return null;
@@ -161,14 +170,18 @@ async function verifySessionEdge(
       sub?: string;
       role?: string;
       email?: string;
+      acctStatus?: string;
+      iat?: number;
       exp?: number;
     };
+    const nowSec = Math.floor(Date.now() / 1000);
     if (
       !parsed.sub ||
       !parsed.role ||
       !ALLOWED_USER_ROLES.includes(parsed.role as UserRole) ||
       !parsed.exp ||
-      parsed.exp < Math.floor(Date.now() / 1000)
+      parsed.exp < nowSec ||
+      (typeof parsed.iat === "number" && parsed.exp - parsed.iat > MAX_SESSION_TTL_SECONDS)
     ) {
       return null;
     }
@@ -176,6 +189,7 @@ async function verifySessionEdge(
       sub: parsed.sub,
       role: parsed.role as UserRole,
       email: parsed.email || "",
+      acctStatus: parsed.acctStatus,
       exp: parsed.exp,
     };
   } catch {
@@ -207,7 +221,10 @@ export async function middleware(request: NextRequest) {
   const ip = getIp(request);
   if (pathname.startsWith("/api/")) {
     const isAuth = pathname.startsWith("/api/auth/verify");
-    const isPublic = pathname.startsWith("/api/health") || pathname.startsWith("/api/certificates/verify");
+    const isPublic =
+      pathname.startsWith("/api/health") ||
+      pathname.startsWith("/api/certificates/verify") ||
+      pathname.startsWith("/api/trainer-certificates/verify");
     const max = isAuth ? 60 : isPublic ? 300 : 600;
     const rl = limit(`api:${isAuth ? "auth" : isPublic ? "pub" : "priv"}:${ip}`, max, 60_000);
     if (!rl.ok) {
@@ -222,6 +239,8 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith("/_next/") ||
     pathname === "/favicon.ico" ||
     pathname === "/logo.png" ||
+    pathname === "/vira-avatar.png" ||
+    pathname === "/megavision-logo.png" ||
     PUBLIC_PATHS.has(pathname) ||
     isPublicQuizCodeEntryPage(pathname) ||
     PUBLIC_API_PREFIXES.some((prefix) => pathname.startsWith(prefix))
@@ -242,7 +261,13 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith("/api/quiz/live") ||
     pathname.startsWith("/api/materials") ||
     pathname.startsWith("/api/library") ||
-    pathname.startsWith("/api/module-history")
+    pathname.startsWith("/api/module-history") ||
+    pathname.startsWith("/api/approval") ||
+    pathname.startsWith("/api/notifications") ||
+    pathname.startsWith("/api/trainer-certificates") ||
+    pathname.startsWith("/api/chatbot") ||
+    pathname.startsWith("/api/assessments") ||
+    pathname.startsWith("/api/profile")
   ) {
     if (!session) {
       return NextResponse.json(
@@ -276,6 +301,19 @@ export async function middleware(request: NextRequest) {
     const nextPath = `${pathname}${request.nextUrl.search || ""}`;
     loginUrl.searchParams.set("next", nextPath);
     return NextResponse.redirect(loginUrl);
+  }
+
+  const isOnboardingPath =
+    pathname === "/profile/complete" ||
+    pathname.startsWith("/profile/complete/") ||
+    pathname === "/complete-profile" ||
+    pathname.startsWith("/complete-profile/");
+
+  if (
+    session.acctStatus === "Pending Profile Completion" &&
+    !isOnboardingPath
+  ) {
+    return NextResponse.redirect(new URL("/profile/complete", originBase));
   }
 
   // /print/* is allowed for authenticated sessions; route components & API verify enrollment ownership

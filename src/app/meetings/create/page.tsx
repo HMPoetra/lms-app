@@ -22,6 +22,7 @@ import {
 import { useFeedback } from "@/context/FeedbackContext";
 import type { VirtualRoomDTO, VirtualRoomVisibility } from "@/lib/meeting-types";
 import { buildMeetingInviteUrl } from "@/lib/meeting-client-prefs";
+import { withCsrfHeaders } from "@/lib/client-csrf";
 
 interface InvitableUser {
   id: string;
@@ -104,8 +105,7 @@ export default function CreateVirtualMeetingPage() {
     setSubmitting(true);
     try {
       const res = await fetch("/api/meetings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+        method: "POST", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           roomName: roomName.trim(),
           roomDescription: roomDescription.trim(),

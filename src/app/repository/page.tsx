@@ -256,7 +256,7 @@ export default function RepositoryDashboardPage() {
 
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3.5">
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-xs space-y-1">
+        <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-sm space-y-1">
           <div className="text-[11px] font-medium text-slate-500">Total Seluruh Data</div>
           <div className="text-2xl font-bold text-slate-900 tabular-nums">
             {metrics.totalRecords.toLocaleString("id-ID")}
@@ -264,7 +264,7 @@ export default function RepositoryDashboardPage() {
           <div className="text-[11px] text-slate-400">Tersinkronisasi otomatis</div>
         </div>
 
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-xs space-y-1">
+        <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-sm space-y-1">
           <div className="text-[11px] font-medium text-slate-500">Kategori Data</div>
           <div className="text-2xl font-bold text-blue-600 tabular-nums">
             {metrics.totalCategories}
@@ -280,7 +280,7 @@ export default function RepositoryDashboardPage() {
             setStatusFilter("ACTIVE");
             setPage(1);
           }}
-          className="bg-white hover:border-emerald-300 rounded-2xl p-4 border border-slate-200/90 shadow-xs space-y-1 text-left transition"
+          className="bg-white hover:border-emerald-300 rounded-2xl p-4 border border-slate-200/90 shadow-sm space-y-1 text-left transition"
         >
           <div className="text-[11px] font-medium text-slate-500 flex items-center justify-between">
             <span>Data Aktif</span>
@@ -298,7 +298,7 @@ export default function RepositoryDashboardPage() {
             setStatusFilter("ARCHIVED");
             setPage(1);
           }}
-          className="bg-white hover:border-slate-400 rounded-2xl p-4 border border-slate-200/90 shadow-xs space-y-1 text-left transition"
+          className="bg-white hover:border-slate-400 rounded-2xl p-4 border border-slate-200/90 shadow-sm space-y-1 text-left transition"
         >
           <div className="text-[11px] font-medium text-slate-500 flex items-center justify-between">
             <span>Diarsipkan / Nonaktif</span>
@@ -316,7 +316,7 @@ export default function RepositoryDashboardPage() {
             setStatusFilter("NEEDS_ACTION");
             setPage(1);
           }}
-          className="bg-amber-50/70 hover:bg-amber-50 hover:border-amber-400 rounded-2xl p-4 border border-amber-200 shadow-xs space-y-1 text-left transition col-span-2 sm:col-span-1"
+          className="bg-amber-50/70 hover:bg-amber-50 hover:border-amber-400 rounded-2xl p-4 border border-amber-200 shadow-sm space-y-1 text-left transition col-span-2 sm:col-span-1"
         >
           <div className="text-[11px] font-semibold text-amber-800 flex items-center justify-between">
             <span>Butuh Tindakan</span>
@@ -346,7 +346,7 @@ export default function RepositoryDashboardPage() {
           {metrics.categorySummaries.map((cat) => (
             <div
               key={cat.groupId}
-              className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 flex flex-col justify-between space-y-4 hover:border-blue-300 transition"
+              className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 flex flex-col justify-between space-y-4 hover:border-blue-300 transition"
             >
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
@@ -505,7 +505,7 @@ export default function RepositoryDashboardPage() {
 
       {/* Needs Action + Recent Audit Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-3">
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 space-y-3">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-amber-600" />
@@ -540,7 +540,7 @@ export default function RepositoryDashboardPage() {
           )}
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-3">
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 space-y-3">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <History className="w-4 h-4 text-blue-600" />

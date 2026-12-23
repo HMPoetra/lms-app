@@ -73,7 +73,10 @@ export const ModalPortal: React.FC<ModalPortalProps> = ({
           if (onCloseRef.current) {
             onCloseRef.current();
           } else if (onClickRef.current) {
-            backdropRef.current?.click();
+            onClickRef.current({
+              target: backdropRef.current,
+              currentTarget: backdropRef.current,
+            } as unknown as React.MouseEvent<HTMLDivElement>);
           }
         }
       : null;
@@ -93,12 +96,16 @@ export const ModalPortal: React.FC<ModalPortalProps> = ({
 
   if (!open || !mounted) return null;
 
+  const { role: callerRole, "aria-modal": callerAriaModal, ...backdropAttrs } = attributes;
+
   return createPortal(
     <div
-      {...attributes}
+      {...backdropAttrs}
       ref={backdropRef}
-      className={`fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center ${unbounded ? "p-0 overflow-hidden" : "p-3 sm:p-5 overflow-hidden"} ${className || ""}`}
-      style={{ ...attributes.style, zIndex }}
+      role={unbounded || scrollInContent ? callerRole : undefined}
+      aria-modal={unbounded || scrollInContent ? callerAriaModal : undefined}
+      className={`fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center ${unbounded ? "p-0 overflow-hidden" : "p-3 sm:p-5 overflow-hidden"} ${className || ""}`}
+      style={{ ...backdropAttrs.style, zIndex }}
       onClick={(event) => {
         onClick?.(event);
         if (
@@ -113,7 +120,11 @@ export const ModalPortal: React.FC<ModalPortalProps> = ({
       {unbounded || scrollInContent ? (
         children
       ) : (
-        <div className="w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[calc(100vw-2.5rem)] max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-y-auto flex justify-center">
+        <div
+          role={callerRole}
+          aria-modal={callerAriaModal}
+          className="w-full max-w-[calc(100vw-1.5rem)] sm:max-w-[calc(100vw-2.5rem)] max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-y-auto flex justify-center"
+        >
           {children}
         </div>
       )}

@@ -27,10 +27,11 @@ import {
 } from "lucide-react";
 import { LibraryItemFormModal } from "@/components/library/LibraryItemFormModal";
 import { LibraryResourceFormModal } from "@/components/library/LibraryResourceFormModal";
-import { dispatchNavigationStart } from "@/components/LoadingIndicators";
+import { ContentLoading, dispatchNavigationStart } from "@/components/loading";
 import { useFeedback } from "@/context/FeedbackContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useLMS } from "@/context/LMSContext";
+import { getApprovalBadgeMeta, normalizeApprovalStatus } from "@/lib/lms-approval";
 import {
   ALLOWED_LIBRARY_CATEGORIES,
   LIBRARY_ALL_DIVISIONS_LABEL,
@@ -40,6 +41,7 @@ import {
   LibraryResourceItem,
   resolveLibraryResourceDisplayTitle,
 } from "@/lib/library-types";
+import { withCsrfHeaders } from "@/lib/client-csrf";
 
 const CATEGORY_ICON_MAP: Record<
   LibraryCategory,
@@ -62,7 +64,7 @@ export default function LibraryManageResourcesPage() {
   const params = useParams();
   const { tr } = useLanguage();
   const { notify, confirm } = useFeedback();
-  const { currentUser } = useLMS();
+  const { currentUser, submitForApproval, decideApproval } = useLMS();
 
   const rawId = Array.isArray(params?.id) ? params.id[0] : params?.id;
   const itemId = rawId && /^\d+$/.test(rawId) ? Number(rawId) : null;
@@ -104,7 +106,7 @@ export default function LibraryManageResourcesPage() {
         setItem(null);
         setErrorMsg(
           data.error ||
-            tr("Gagal memuat materi pustaka.", "Failed to load library entry.")
+          tr("Gagal memuat materi pustaka.", "Failed to load library entry.")
         );
         return;
       }
@@ -142,8 +144,7 @@ export default function LibraryManageResourcesPage() {
     setMutating(true);
     try {
       const res = await fetch(`/api/library/${item.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        method: "PATCH", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ resources: nextResources }),
       });
       const data = (await res.json()) as {
@@ -252,15 +253,12 @@ export default function LibraryManageResourcesPage() {
 
   if (loading) {
     return (
-      <div className="w-full max-w-none space-y-5 animate-pulse">
-        <div className="h-10 w-64 rounded-xl bg-slate-200/70" />
-        <div className="h-36 rounded-2xl bg-white border border-slate-200" />
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-          {[1, 2, 3, 4].map((n) => (
-            <div key={n} className="h-56 rounded-2xl bg-white border border-slate-200" />
-          ))}
-        </div>
-      </div>
+      <ContentLoading
+        size="lg"
+        title="Memuat Manajemen Bahan Ajar..."
+        subtitle="Menyiapkan daftar sumber pustaka untuk dikelola..."
+        statusText="Memuat bahan ajar..."
+      />
     );
   }
 
@@ -338,6 +336,60 @@ export default function LibraryManageResourcesPage() {
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
+          {(() => {
+            const apSt = normalizeApprovalStatus(item.approvalStatus, "Approved");
+            if (
+              item.canEdit &&
+              (apSt === "Draft" || apSt === "Revision Required" || apSt === "Rejected")
+            ) {
+              return (
+                <button
+                  type="button"
+                  disabled={mutating}
+                  onClick={async () => {
+                    const r = await submitForApproval({
+                      entityType: "library",
+                      entityId: item.id,
+                    });
+                    if (!r.ok) {
+                      notify({ type: "error", message: r.error || "Gagal mengajukan." });
+                      return;
+                    }
+                    notify({ type: "success", message: `"${item.title}" diajukan ke Head Admin.` });
+                    void fetchItem();
+                  }}
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold inline-flex items-center gap-2 transition"
+                >
+                  <span>{tr("Ajukan Approval", "Submit Approval")}</span>
+                </button>
+              );
+            }
+            if (currentUser?.role === "kepala_admin" && apSt !== "Approved") {
+              return (
+                <button
+                  type="button"
+                  disabled={mutating}
+                  onClick={async () => {
+                    const r = await decideApproval({
+                      entityType: "library",
+                      entityId: item.id,
+                      toStatus: "Approved",
+                    });
+                    if (!r.ok) {
+                      notify({ type: "error", message: r.error || "Gagal menyetujui." });
+                      return;
+                    }
+                    notify({ type: "success", message: `"${item.title}" disetujui (Approved).` });
+                    void fetchItem();
+                  }}
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center gap-2 transition"
+                >
+                  <span>Approve</span>
+                </button>
+              );
+            }
+            return null;
+          })()}
           <button
             type="button"
             onClick={() => setMetaModalOpen(true)}
@@ -387,6 +439,18 @@ export default function LibraryManageResourcesPage() {
                   <span>{tr("Khusus Department", "Department Only")}</span>
                 </span>
               )}
+              {(() => {
+                const apSt = normalizeApprovalStatus(item.approvalStatus, "Approved");
+                const apMeta = getApprovalBadgeMeta(apSt);
+                return (
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border ${apMeta.badgeClass}`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${apMeta.dotClass}`} />
+                    <span>{apMeta.label}</span>
+                  </span>
+                );
+              })()}
             </div>
 
             <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 leading-snug">
@@ -396,6 +460,12 @@ export default function LibraryManageResourcesPage() {
               <p className="text-sm text-slate-600 leading-relaxed max-w-3xl">
                 {item.description}
               </p>
+            )}
+            {item.rejectionReason && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+                <span className="font-semibold">Catatan Head Admin: </span>
+                {item.rejectionReason}
+              </div>
             )}
           </div>
 
@@ -426,7 +496,7 @@ export default function LibraryManageResourcesPage() {
             <div
               key={catId}
               data-library-section={catId}
-              className={`bg-white rounded-2xl border border-slate-200 shadow-2xs flex flex-col overflow-hidden ${SECTION_BORDER_TOP[catId]}`}
+              className={`bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col overflow-hidden ${SECTION_BORDER_TOP[catId]}`}
             >
               {/* Card Section Header */}
               <div className="p-4 sm:p-5 border-b border-slate-100 flex items-start justify-between gap-3">

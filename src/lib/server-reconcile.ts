@@ -16,6 +16,7 @@ import {
   computeWeightedGrade,
   DEFAULT_ZERO_WEIGHTS,
   evaluateCompletionAndCertificate,
+  evaluateMaterialLockState,
   formatCertificateSerial,
   formatDateTimeNow,
   normalizeWeightsForActiveCategories,
@@ -24,6 +25,11 @@ import {
 } from "./lms-engine";
 import { sanitizeAuditPayload } from "./lms-repository";
 import { matchUserAgainstInvitationRule } from "./lms-audience";
+import {
+  resolveModuleApprovalStatus,
+  resolveProgramApprovalStatus,
+  resolveQuizPackageApprovalStatus,
+} from "./lms-approval";
 
 export function scrambleStepsDeterministically(
   steps: string[],
@@ -222,8 +228,11 @@ export function reconcileSingleEnrollmentInSnapshot(params: {
     enrollment.certificateStatus === "valid";
 
   let nextStatus = normalized.status;
+  const isCertRevoked = normalized.certificateStatus === "revoked";
   if (normalized.status !== "Cancelled" && normalized.status !== "Suspended") {
-    if (evalRes.isEligibleForCompletion) {
+    if (isCertRevoked) {
+      if (nextStatus === "Completed") nextStatus = "On Progress";
+    } else if (evalRes.isEligibleForCompletion) {
       nextStatus = "Completed";
     } else if (wasAlreadyCertified && grandfatherCompleted) {
       // Preserve grandfathered alumni status when module syllabus is revised later
@@ -236,12 +245,36 @@ export function reconcileSingleEnrollmentInSnapshot(params: {
   let certNumber = normalized.certificateNumber;
   let certStatus = normalized.certificateStatus;
   let certIssuedAt = normalized.certificateIssuedAt;
+  let certRevokedAt = normalized.certificateRevokedAt;
+  let certRevokedReason = normalized.certificateRevokedReason;
   let certHistory = [...(normalized.certificateHistory || [])];
   let newlyIssuedCert: { serial: string; traineeName: string } | undefined;
 
   if (
+    !isCertRevoked &&
+    wasAlreadyCertified &&
+    !evalRes.isEligibleForCompletion &&
+    !grandfatherCompleted &&
+    certNumber
+  ) {
+    certStatus = "revoked";
+    certRevokedAt = formatDateTimeNow().slice(0, 10);
+    certRevokedReason = "Syarat kelulusan modul tidak lagi terpenuhi";
+    certHistory.push({
+      id: certHistory.length + 1,
+      serial: certNumber,
+      eventType: "revoked",
+      actorId: actor.id,
+      actorName: actor.fullName,
+      reason: certRevokedReason,
+      timestamp: formatDateTimeNow(),
+    });
+  }
+
+  if (
     evalRes.isEligibleForCompletion &&
-    normalized.certificateStatus !== "revoked"
+    !isCertRevoked &&
+    certStatus !== "revoked"
   ) {
     if (!certNumber) {
       const seq = allocateCertSeq();
@@ -269,17 +302,21 @@ export function reconcileSingleEnrollmentInSnapshot(params: {
       ...normalized,
       status: nextStatus,
       finalGrade: evalRes.finalGrade,
-      isPassed:
-        nextStatus === "Completed" && wasAlreadyCertified && grandfatherCompleted
+      isPassed: isCertRevoked
+        ? false
+        : nextStatus === "Completed" && wasAlreadyCertified && grandfatherCompleted
           ? true
           : evalRes.isGradePassed &&
-          evalRes.areQuizzesPassed &&
-          !evalRes.hasPendingReview &&
-          evalRes.isExamPassed &&
-          evalRes.isEnrollmentActive,
+            evalRes.areQuizzesPassed &&
+            !evalRes.hasPendingReview &&
+            evalRes.isExamPassed &&
+            evalRes.isEnrollmentActive &&
+            certStatus !== "revoked",
       certificateNumber: certNumber,
       certificateStatus: certStatus,
       certificateIssuedAt: certIssuedAt,
+      certificateRevokedAt: certRevokedAt,
+      certificateRevokedReason: certRevokedReason,
       certificateHistory: certHistory,
     },
     newlyIssuedCert,
@@ -364,16 +401,133 @@ export function buildScopedSnapshotForSession(
 ): LMSStoreSnapshot {
   const role: UserRole = sessionUser.role;
 
+  // Strictly isolate ANY unactivated / incomplete user account during onboarding:
+  // preserve active master lookup lists (companies, placements, jobPositions, jobLevels)
+  // so /profile/complete renders real DB select options without exposing users or course content.
+  if (
+    sessionUser.accountStatus === "Pending Profile Completion" ||
+    sessionUser.profileStatus === "Incomplete"
+  ) {
+    const cleanSelf = stripUserSecrets(sessionUser);
+    return {
+      ...fullSnap,
+      companies: fullSnap.companies.filter((c) => c.isActive !== false),
+      placements: fullSnap.placements.filter((p) => p.isActive !== false),
+      jobPositions: fullSnap.jobPositions.filter((jp) => jp.isActive !== false),
+      jobLevels: fullSnap.jobLevels.filter((jl) => jl.isActive !== false),
+      users: [cleanSelf],
+      modules: [],
+      materials: [],
+      schedules: [],
+      quizPackages: [],
+      mcQuestions: [],
+      essayPrompts: [],
+      caseTasks: [],
+      crosswordClues: [],
+      sopGames: [],
+      assessmentSubmissions: [],
+      quizAttemptSessions: [],
+      enrollments: [],
+      reports: [],
+      auditLogs: [],
+      approvalHistories: [],
+      assessmentDistributions: [],
+      trainerCertifications: [],
+      tieredPrograms: [],
+      personalNotesByUserMaterial: {},
+      learningAssignments: [],
+      materialProgressLogs: [],
+    };
+  }
+
   if (role !== "trainee") {
-    const cleanUsers = fullSnap.users.map(stripUserSecrets);
     if (role === "trainer") {
+      const ownedModuleIds = new Set(
+        fullSnap.modules
+          .filter(
+            (m) => m.ownerTrainerId === sessionUser.id || m.createdBy === sessionUser.id
+          )
+          .map((m) => m.id)
+      );
+      for (const sc of fullSnap.schedules) {
+        if (sc.trainerId === sessionUser.id) ownedModuleIds.add(sc.moduleId);
+      }
+      const ownedPackageIds = new Set(
+        fullSnap.quizPackages
+          .filter(
+            (p) =>
+              p.createdBy === sessionUser.id ||
+              (p.moduleId > 0 && ownedModuleIds.has(p.moduleId)) ||
+              (p.linkedModuleIds || []).some((mid) => ownedModuleIds.has(mid))
+          )
+          .map((p) => p.id)
+      );
+      const scopedEnrollments = fullSnap.enrollments.filter(
+        (e) => e.trainerId === sessionUser.id || ownedModuleIds.has(e.moduleId)
+      );
+      const trainerTraineeIds = new Set(scopedEnrollments.map((e) => e.traineeId));
+      const cleanUsers = fullSnap.users.map((u) => {
+        const stripped = stripUserSecrets(u);
+        if (u.id === sessionUser.id || trainerTraineeIds.has(u.id)) return stripped;
+        return { ...stripped, email: "", phoneNumber: "" };
+      });
+      const isOwnedQuestion = (item: { moduleId: number; quizPackageId?: string }) =>
+        (item.quizPackageId ? ownedPackageIds.has(item.quizPackageId) : false) ||
+        (item.moduleId > 0 && ownedModuleIds.has(item.moduleId));
+      const ownNotes = fullSnap.personalNotesByUserMaterial?.[sessionUser.id]
+        ? { [sessionUser.id]: fullSnap.personalNotesByUserMaterial[sessionUser.id] }
+        : {};
+      const trainerOwnedProgIds = new Set(
+        (fullSnap.tieredPrograms || [])
+          .filter(
+            (tp) => tp.ownerTrainerId === sessionUser.id || tp.createdBy === sessionUser.id
+          )
+          .map((tp) => String(tp.id))
+      );
+
       return {
         ...fullSnap,
         users: cleanUsers,
+        enrollments: scopedEnrollments,
+        assessmentSubmissions: fullSnap.assessmentSubmissions.filter(
+          (s) =>
+            (s.quizPackageId && ownedPackageIds.has(s.quizPackageId)) ||
+            (s.moduleId > 0 && ownedModuleIds.has(s.moduleId))
+        ),
+        quizAttemptSessions: (fullSnap.quizAttemptSessions || []).filter(
+          (a) =>
+            (a.quizPackageId && ownedPackageIds.has(a.quizPackageId)) ||
+            ownedModuleIds.has(a.moduleId)
+        ),
+        mcQuestions: fullSnap.mcQuestions.map((q) =>
+          isOwnedQuestion(q) ? q : { ...q, correctIndex: -1 }
+        ),
+        essayPrompts: fullSnap.essayPrompts.map((e) =>
+          isOwnedQuestion(e) ? e : { ...e, rubricKeywords: [] }
+        ),
+        crosswordClues: fullSnap.crosswordClues.map((c) =>
+          isOwnedQuestion(c) ? c : { ...c, word: "" }
+        ),
+        sopGames: fullSnap.sopGames.map((g) =>
+          isOwnedQuestion(g) ? g : { ...g, stepWeights: undefined }
+        ),
+        personalNotesByUserMaterial: ownNotes,
+        approvalHistories: (fullSnap.approvalHistories || []).filter(
+          (h) =>
+            h.actorId === sessionUser.id ||
+            (h.entityType === "module" && ownedModuleIds.has(Number(h.entityId))) ||
+            (h.entityType === "quiz" && ownedPackageIds.has(h.entityId)) ||
+            (h.entityType === "program" && trainerOwnedProgIds.has(h.entityId))
+        ),
+        trainerCertifications: (fullSnap.trainerCertifications || []).filter(
+          (c) => c.trainerId === sessionUser.id
+        ),
         reports: [],
         auditLogs: [],
       };
     }
+
+    const cleanUsers = fullSnap.users.map(stripUserSecrets);
     return {
       ...fullSnap,
       users: cleanUsers,
@@ -381,7 +535,7 @@ export function buildScopedSnapshotForSession(
     };
   }
 
-  // Strictly isolate Trainee data to own enrollments, submissions, notes, and sanitized evaluations
+  // Strictly isolate Trainee data: ONLY Head-Admin Approved programs/modules/quizzes & own records
   const ownEnrollments = fullSnap.enrollments.filter(
     (e) => e.traineeId === sessionUser.id
   );
@@ -392,79 +546,215 @@ export function buildScopedSnapshotForSession(
       .map((e) => e.scheduleId)
       .filter((id): id is number => typeof id === "number")
   );
+  const matchContext = {
+    enrollments: ownEnrollments,
+    tieredPrograms: fullSnap.tieredPrograms,
+    schedules: fullSnap.schedules,
+  };
 
-  const invitedModuleIds = new Set(
-    fullSnap.modules
-      .filter(
-        (m) =>
-          m.invitedAudience?.mode === "targeted" &&
-          matchUserAgainstInvitationRule(
-            sessionUser,
-            m.invitedAudience,
-            fullSnap.jobPositions
-          ).matched
-      )
-      .map((m) => m.id)
+  const approvedModules = fullSnap.modules.filter(
+    (m) => resolveModuleApprovalStatus(m) === "Approved"
   );
+
+  const scopedModules = approvedModules
+    .filter((m) => {
+      if (ownEnrolledModuleIds.has(m.id)) return true;
+      if (!m.invitedAudience || m.invitedAudience.mode !== "targeted") return true;
+      return matchUserAgainstInvitationRule(
+        sessionUser,
+        m.invitedAudience,
+        fullSnap.jobPositions,
+        matchContext
+      ).matched;
+    })
+    .map((m) => ({
+      ...m,
+      invitedAudience: m.invitedAudience
+        ? {
+            mode: m.invitedAudience.mode,
+            departments: [],
+            jobLevelIds: [],
+            userIds:
+              m.invitedAudience.mode === "targeted" ? [sessionUser.id] : [],
+          }
+        : undefined,
+    }));
+
+  const visibleModuleIds = new Set(scopedModules.map((m) => m.id));
 
   const scopedTieredPrograms = (fullSnap.tieredPrograms || [])
     .filter((tp) => {
       if (tp.status !== "Active") return false;
-      if (!tp.invitedAudience || tp.invitedAudience.mode === "all") return true;
+      if (resolveProgramApprovalStatus(tp) !== "Approved") return false;
+      if (!tp.invitedAudience || tp.invitedAudience.mode !== "targeted") return true;
       return matchUserAgainstInvitationRule(
         sessionUser,
         tp.invitedAudience,
-        fullSnap.jobPositions
+        fullSnap.jobPositions,
+        matchContext
       ).matched;
     })
     .map((tp) => ({
       ...tp,
       invitedAudience: tp.invitedAudience
         ? {
-            ...tp.invitedAudience,
-            userIds: tp.invitedAudience.userIds.filter((uid) => uid === sessionUser.id),
+            mode: tp.invitedAudience.mode,
+            departments: [],
+            jobLevelIds: [],
+            userIds:
+              tp.invitedAudience.mode === "targeted" ? [sessionUser.id] : [],
           }
         : undefined,
       sessions: (tp.sessions || []).filter((ses) => {
         if (ses.status !== "Published") return false;
-        if (!ses.invitedAudience || ses.invitedAudience.mode === "all") return true;
+        if (!ses.invitedAudience || ses.invitedAudience.mode !== "targeted") return true;
         return matchUserAgainstInvitationRule(
           sessionUser,
           ses.invitedAudience,
-          fullSnap.jobPositions
+          fullSnap.jobPositions,
+          matchContext
         ).matched;
       }),
     }));
 
-  const mflModuleIds = new Set<number>();
-  for (const tp of scopedTieredPrograms) {
-    if (tp.linkedModuleId) mflModuleIds.add(tp.linkedModuleId);
-    for (const ses of tp.sessions || []) {
-      for (const mid of ses.moduleIds || []) mflModuleIds.add(mid);
+  const rawScopedMaterials = fullSnap.materials.filter((mat) =>
+    visibleModuleIds.has(mat.moduleId)
+  );
+
+  const enrollmentByModuleId = new Map<number, UserTrainingEnrollment>();
+  for (const enr of ownEnrollments) {
+    if (enr.status !== "Cancelled" && !enrollmentByModuleId.has(enr.moduleId)) {
+      enrollmentByModuleId.set(enr.moduleId, enr);
     }
   }
 
-  const scopedModules = fullSnap.modules.filter(
-    (m) =>
-      m.verificationStatus === "Approved" ||
-      ownEnrolledModuleIds.has(m.id) ||
-      invitedModuleIds.has(m.id) ||
-      mflModuleIds.has(m.id)
-  );
-  const visibleModuleIds = new Set(scopedModules.map((m) => m.id));
+  // Never expose locked material URLs/body payloads in Trainee state snapshot
+  const scopedMaterials = rawScopedMaterials.map((mat) => {
+    const mod = scopedModules.find((m) => m.id === mat.moduleId);
+    const enr = enrollmentByModuleId.get(mat.moduleId);
+    const modMats = rawScopedMaterials.filter((m) => m.moduleId === mat.moduleId);
+    const lock = evaluateMaterialLockState({
+      material: mat,
+      module: mod,
+      moduleMaterials: modMats,
+      completedMaterialIds: enr?.completedMaterialIds || [],
+      enrollmentId: enr?.id,
+      enrollment: enr,
+      submissions: fullSnap.assessmentSubmissions.filter(
+        (s) => enr && s.enrollmentId === enr.id
+      ),
+      quizPackages: fullSnap.quizPackages,
+      learningAssignments: fullSnap.learningAssignments || [],
+      allEnrollments: ownEnrollments,
+      schedules: fullSnap.schedules,
+    });
+    if (!lock.locked) return mat;
+    return {
+      ...mat,
+      contentUrl: "",
+      contentBody: undefined,
+    };
+  });
 
-  const scopedMaterials = fullSnap.materials.filter((mat) =>
-    visibleModuleIds.has(mat.moduleId)
-  );
+  // Determine active published distributions per package
+  const activeDistByPkg = new Map<string, NonNullable<LMSStoreSnapshot["assessmentDistributions"]>[number]>();
+  for (const dist of fullSnap.assessmentDistributions || []) {
+    if (dist.status === "published" && !activeDistByPkg.has(dist.quizPackageId)) {
+      activeDistByPkg.set(dist.quizPackageId, dist);
+    }
+  }
+
+  const scopedQuizPackages = fullSnap.quizPackages
+    .filter((pkg) => {
+      if (resolveQuizPackageApprovalStatus(pkg) !== "Approved") return false;
+      const linkedIds = [
+        ...(pkg.moduleId > 0 ? [pkg.moduleId] : []),
+        ...(pkg.linkedModuleIds || []).filter((id) => id > 0),
+      ];
+      const linkedVisible =
+        linkedIds.length === 0 || linkedIds.some((mid) => visibleModuleIds.has(mid));
+      if (!linkedVisible) return false;
+
+      const dist = activeDistByPkg.get(pkg.id);
+      if (dist) {
+        if (dist.targetConfig.mode !== "targeted") return true;
+        return dist.matchedUserIds.includes(sessionUser.id);
+      }
+      if (pkg.invitedAudience && pkg.invitedAudience.mode === "targeted") {
+        return matchUserAgainstInvitationRule(
+          sessionUser,
+          pkg.invitedAudience,
+          fullSnap.jobPositions,
+          matchContext
+        ).matched;
+      }
+      return true;
+    })
+    .map((pkg) => ({
+      ...pkg,
+      invitedAudience: pkg.invitedAudience
+        ? {
+            mode: pkg.invitedAudience.mode,
+            departments: [],
+            jobLevelIds: [],
+            userIds:
+              pkg.invitedAudience.mode === "targeted" ? [sessionUser.id] : [],
+          }
+        : undefined,
+    }));
+
+  const visiblePkgIds = new Set(scopedQuizPackages.map((p) => p.id));
+
+  // Filter questions to unlocked accessible packages and unlocked enrolled exams only
+  const unlockedModuleExams = new Set<number>();
+  const unlockedPkgForQuestions = new Set<string>(visiblePkgIds);
+  for (const enr of ownEnrollments) {
+    if (!visibleModuleIds.has(enr.moduleId)) continue;
+    const mod = scopedModules.find((m) => m.id === enr.moduleId);
+    const modMats = rawScopedMaterials.filter((m) => m.moduleId === enr.moduleId);
+    for (const mat of modMats) {
+      if (mat.contentType !== "Quiz" && !mat.isExam && mat.contentType !== "Exam") continue;
+      const lock = evaluateMaterialLockState({
+        material: mat,
+        module: mod,
+        moduleMaterials: modMats,
+        completedMaterialIds: enr.completedMaterialIds || [],
+        enrollmentId: enr.id,
+        enrollment: enr,
+        submissions: fullSnap.assessmentSubmissions.filter(
+          (s) => s.enrollmentId === enr.id
+        ),
+        quizPackages: fullSnap.quizPackages,
+        learningAssignments: fullSnap.learningAssignments || [],
+        allEnrollments: ownEnrollments,
+        schedules: fullSnap.schedules,
+      });
+      if (lock.locked && mat.quizId) {
+        unlockedPkgForQuestions.delete(String(mat.quizId));
+      } else if (!lock.locked && (mat.isExam || mat.contentType === "Exam")) {
+        unlockedModuleExams.add(enr.moduleId);
+      }
+    }
+  }
+
+  const canSeeBankItem = (item: { moduleId: number; quizPackageId?: string }) => {
+    if (item.quizPackageId) {
+      return unlockedPkgForQuestions.has(item.quizPackageId);
+    }
+    return (
+      item.moduleId > 0 &&
+      visibleModuleIds.has(item.moduleId) &&
+      (ownEnrolledModuleIds.has(item.moduleId) || unlockedModuleExams.has(item.moduleId))
+    );
+  };
 
   const scopedSchedules = fullSnap.schedules
     .filter(
       (s) =>
         s.scheduleStatus !== "Cancelled" &&
+        visibleModuleIds.has(s.moduleId) &&
         (ownScheduleIds.has(s.id) ||
           ownEnrolledModuleIds.has(s.moduleId) ||
-          invitedModuleIds.has(s.moduleId) ||
-          mflModuleIds.has(s.moduleId) ||
           (s.participantEnrollmentIds || []).some((eid) =>
             ownEnrollmentIds.has(eid)
           ))
@@ -572,10 +862,12 @@ export function buildScopedSnapshotForSession(
     modules: scopedModules,
     materials: scopedMaterials,
     schedules: scopedSchedules,
-    mcQuestions: sanitizedMc,
-    essayPrompts: sanitizedEssays,
-    crosswordClues: sanitizedCrossword,
-    sopGames: sanitizedSop,
+    quizPackages: scopedQuizPackages,
+    mcQuestions: sanitizedMc.filter(canSeeBankItem),
+    essayPrompts: sanitizedEssays.filter(canSeeBankItem),
+    caseTasks: fullSnap.caseTasks.filter(canSeeBankItem),
+    crosswordClues: sanitizedCrossword.filter(canSeeBankItem),
+    sopGames: sanitizedSop.filter(canSeeBankItem),
     assessmentSubmissions: sanitizedSubmissions,
     quizAttemptSessions: (fullSnap.quizAttemptSessions || []).filter(
       (a) => a.traineeId === sessionUser.id
@@ -583,7 +875,16 @@ export function buildScopedSnapshotForSession(
     enrollments: ownEnrollments,
     reports: [],
     auditLogs: [],
+    approvalHistories: [],
+    assessmentDistributions: [],
+    trainerCertifications: [],
     tieredPrograms: scopedTieredPrograms,
     personalNotesByUserMaterial: ownNotes,
+    learningAssignments: (fullSnap.learningAssignments || []).filter(
+      (la) => la.userId === sessionUser.id
+    ),
+    materialProgressLogs: (fullSnap.materialProgressLogs || []).filter(
+      (pl) => pl.userId === sessionUser.id
+    ),
   };
 }

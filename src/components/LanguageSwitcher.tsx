@@ -44,8 +44,8 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({
         className={`px-2.5 py-1.5 rounded-lg transition-all leading-none ${
           language === "id"
             ? dark
-              ? "bg-blue-600 text-white shadow-xs"
-              : "bg-white text-blue-700 shadow-xs border border-slate-200/80"
+              ? "bg-blue-600 text-white shadow-sm"
+              : "bg-white text-blue-700 shadow-sm border border-slate-200/80"
             : dark
               ? "hover:text-white"
               : "hover:text-slate-900"
@@ -61,8 +61,8 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({
         className={`px-2.5 py-1.5 rounded-lg transition-all leading-none ${
           language === "en"
             ? dark
-              ? "bg-blue-600 text-white shadow-xs"
-              : "bg-white text-blue-700 shadow-xs border border-slate-200/80"
+              ? "bg-blue-600 text-white shadow-sm"
+              : "bg-white text-blue-700 shadow-sm border border-slate-200/80"
             : dark
               ? "hover:text-white"
               : "hover:text-slate-900"

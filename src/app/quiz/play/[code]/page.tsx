@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { ActionLoading, OpenBookAnimation } from "@/components/loading";
 import { useParams, useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -16,7 +17,6 @@ import {
   EyeOff,
   Gamepad2,
   Grid3X3,
-  Loader2,
   Lock,
   Radio,
   RotateCcw,
@@ -33,6 +33,7 @@ import type {
   AssessmentSubmissionAnswerItem,
   QuizCategory,
 } from "@/lib/lms-types";
+import { withCsrfHeaders } from "@/lib/client-csrf";
 import {
   formatMcOptionWithLetter,
   getMcOptionLetter,
@@ -42,6 +43,7 @@ import {
 import { getQuizOptionPalette } from "@/lib/quiz-arena-theme";
 import type { LiveQuizCheatEventType } from "@/lib/live-quiz-types";
 import { useLMS } from "@/context/LMSContext";
+import { setViraAssessmentLock } from "@/lib/vira-assessment-lock";
 
 interface PublicQuizMetadata {
   id: string;
@@ -284,6 +286,15 @@ export default function PublicQuizPlayerPage() {
   const isActivelyWorkingOnQuestions =
     canAnswerNow && (!isMcCategory || identityConfirmed);
 
+  // Lock Vira Virtual Assistant while taking any public/live quiz
+  useEffect(() => {
+    const active = Boolean(quiz) && !result && !isLimitLocked;
+    setViraAssessmentLock("public-quiz-player", active);
+    return () => {
+      setViraAssessmentLock("public-quiz-player", false);
+    };
+  }, [quiz, result, isLimitLocked]);
+
   // Restore forward-only MC progress from sessionStorage so mid-quiz browser reload cannot rewind to previous questions
   const progressStorageKey = quiz ? `lms_qplay_prog_${quiz.id}` : "";
   useEffect(() => {
@@ -450,7 +461,7 @@ export default function PublicQuizPlayerPage() {
           `/api/quiz/public/${encodeURIComponent(quiz.shareCode || rawCode)}/live`,
           {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: withCsrfHeaders({ "Content-Type": "application/json" }),
             body: JSON.stringify({
               action: "heartbeat",
               participantName: cleanName,
@@ -469,7 +480,7 @@ export default function PublicQuizPlayerPage() {
         if (data?.kicked) {
           setKickedNotice(
             data.error ||
-              "Anda telah dikeluarkan oleh Trainer dari sesi live quiz ini."
+            "Anda telah dikeluarkan oleh Trainer dari sesi live quiz ini."
           );
           return;
         }
@@ -480,15 +491,15 @@ export default function PublicQuizPlayerPage() {
               prev
                 ? { ...prev, status: data.sessionStatus }
                 : {
-                    sessionId: "live",
-                    status: data.sessionStatus,
-                    startedAt: null,
-                    endedAt: null,
-                    participantCount: 1,
-                    finishedCount: 0,
-                    myStatus: "in_progress",
-                    myViolationCount: violationCount,
-                  }
+                  sessionId: "live",
+                  status: data.sessionStatus,
+                  startedAt: null,
+                  endedAt: null,
+                  participantCount: 1,
+                  finishedCount: 0,
+                  myStatus: "in_progress",
+                  myViolationCount: violationCount,
+                }
             );
           }
         }
@@ -581,7 +592,7 @@ export default function PublicQuizPlayerPage() {
 
       fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: payload,
         keepalive: useBeacon,
       }).catch(() => undefined);
@@ -636,7 +647,7 @@ export default function PublicQuizPlayerPage() {
         `/api/quiz/public/${encodeURIComponent(quiz.shareCode || rawCode)}/live`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             action: "join",
             participantName: cleanName,
@@ -657,11 +668,11 @@ export default function PublicQuizPlayerPage() {
       setLiveSession((prev) =>
         prev
           ? {
-              ...prev,
-              status: data.sessionStatus || prev.status,
-              participantCount: data.participantCount ?? prev.participantCount,
-              myStatus: data.myStatus || prev.myStatus,
-            }
+            ...prev,
+            status: data.sessionStatus || prev.status,
+            participantCount: data.participantCount ?? prev.participantCount,
+            myStatus: data.myStatus || prev.myStatus,
+          }
           : prev
       );
     } catch {
@@ -770,7 +781,7 @@ export default function PublicQuizPlayerPage() {
         `/api/quiz/public/${encodeURIComponent(quiz.shareCode || rawCode)}`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withCsrfHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             participantName: cleanName,
             participantUnit: participantUnit.trim(),
@@ -895,8 +906,8 @@ export default function PublicQuizPlayerPage() {
   if (loading) {
     return (
       <div className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-4">
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 max-w-md w-full shadow-xs">
-          <Loader2 className="w-7 h-7 text-purple-600 animate-spin mx-auto" />
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 max-w-md w-full shadow-sm">
+          <OpenBookAnimation size="lg" label="Memuat Paket Quiz..." />
           <p className="text-sm font-semibold text-slate-700">
             Menyiapkan soal untuk kode{" "}
             <span className="font-mono text-purple-700">{rawCode}</span>...
@@ -944,20 +955,20 @@ export default function PublicQuizPlayerPage() {
   const mcProgressPct =
     mcQuestions.length > 0
       ? Math.round(
-          ((currentMcIdx + (hasSelectedCurrentMcOption ? 1 : 0)) /
-            mcQuestions.length) *
-            100
-        )
+        ((currentMcIdx + (hasSelectedCurrentMcOption ? 1 : 0)) /
+          mcQuestions.length) *
+        100
+      )
       : 0;
 
   return (
-    <div className="min-h-[100dvh] bg-gradient-to-br from-indigo-50 via-fuchsia-50/45 to-cyan-50/70 text-slate-900 pb-14">
+    <div className="min-h-[100dvh] bg-slate-50 text-slate-900 pb-14">
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 bg-white/95 border-b border-indigo-100 shadow-2xs">
+      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 shadow-sm">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           <Link
             href="/quiz/play"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-indigo-700 transition"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-blue-700 transition"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Ganti Kode</span>
@@ -965,7 +976,7 @@ export default function PublicQuizPlayerPage() {
 
           <div className="flex items-center gap-2">
             {(liveSession || hasJoinedLive) && (
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                 <Radio className="w-3 h-3 animate-pulse text-emerald-600" />
                 <span>
                   {liveSession?.status === "waiting_lobby"
@@ -974,10 +985,10 @@ export default function PublicQuizPlayerPage() {
                 </span>
               </span>
             )}
-            <span className="font-mono text-xs font-extrabold px-2.5 py-1 rounded-lg bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-2xs">
+            <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-blue-600 text-white shadow-sm">
               {quiz.shareCode}
             </span>
-            <span className="inline-flex items-center gap-1 text-xs font-mono font-extrabold px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
+            <span className="inline-flex items-center gap-1 text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
               <Clock className="w-3.5 h-3.5 text-amber-600" />
               {formatTimer(elapsedSeconds)}
             </span>
@@ -986,19 +997,11 @@ export default function PublicQuizPlayerPage() {
       </header>
 
       <main className="max-w-4xl mx-auto px-4 sm:px-6 pt-6 space-y-5">
-        {/* Vibrant Arena Hero Title Card */}
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 p-5 sm:p-7 text-white shadow-lg shadow-indigo-500/15">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-12 left-1/3 h-32 w-32 rounded-full bg-cyan-300/15"
-          />
-          <div className="relative space-y-3">
+        {/* Executive Quiz Title Card */}
+        <div className="rounded-2xl bg-slate-900 border border-slate-800 p-5 sm:p-7 text-white shadow-sm">
+          <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold bg-white/20 text-white border border-white/25">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-slate-800 text-white border border-slate-700">
                 {quiz.category === "Games" ? (
                   <Gamepad2 className="w-3.5 h-3.5" />
                 ) : quiz.category === "Teka Teki Silang" ? (
@@ -1035,7 +1038,7 @@ export default function PublicQuizPlayerPage() {
 
         {/* Proctoring Alt-Tab Violation Alert Banner */}
         {canAnswerNow && violationCount > 0 && (
-          <div className="rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-900 flex items-start gap-2.5 shadow-2xs">
+          <div className="rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-900 flex items-start gap-2.5 shadow-sm">
             <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
             <div className="space-y-0.5">
               <div className="font-bold">
@@ -1183,7 +1186,7 @@ export default function PublicQuizPlayerPage() {
                   className="w-full sm:w-auto px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition"
                 >
                   {joiningLive ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <ActionLoading inline tone="dark" />
                   ) : (
                     <Users className="w-4 h-4" />
                   )}
@@ -1198,15 +1201,14 @@ export default function PublicQuizPlayerPage() {
 
         {/* Screen 3: Celebratory Animated Result Card */}
         {result && (
-          <div className="lms-quiz-result-pop bg-white rounded-3xl border border-indigo-100 overflow-hidden shadow-xl shadow-indigo-500/10">
+          <div className="lms-quiz-result-pop bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-md">
             <div
-              className={`p-6 sm:p-8 text-center text-white space-y-3 ${
-                result.reviewStatus === "pending_review"
-                  ? "bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600"
-                  : result.passed
-                    ? "bg-gradient-to-br from-emerald-500 via-teal-600 to-cyan-600"
-                    : "bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500"
-              }`}
+              className={`p-6 sm:p-8 text-center text-white space-y-3 ${result.reviewStatus === "pending_review"
+                ? "bg-blue-700"
+                : result.passed
+                  ? "bg-emerald-700"
+                  : "bg-amber-600"
+                }`}
             >
               <div className="w-16 h-16 rounded-2xl bg-white/20 border border-white/30 mx-auto flex items-center justify-center shadow-md">
                 {result.reviewStatus === "pending_review" ? (
@@ -1253,22 +1255,20 @@ export default function PublicQuizPlayerPage() {
                     {result.answers.map((ans) => (
                       <div
                         key={`${ans.itemNumber}-${ans.label}`}
-                        className={`p-3.5 rounded-2xl border text-xs ${
-                          ans.isCorrect
-                            ? "bg-emerald-50/80 border-emerald-200"
-                            : "bg-rose-50/75 border-rose-200"
-                        }`}
+                        className={`p-3.5 rounded-2xl border text-xs ${ans.isCorrect
+                          ? "bg-emerald-50/80 border-emerald-200"
+                          : "bg-rose-50/75 border-rose-200"
+                          }`}
                       >
                         <div className="flex items-start justify-between gap-2 font-bold text-slate-800">
                           <span>
                             #{ans.itemNumber}. {ans.label}
                           </span>
                           <span
-                            className={`shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
-                              ans.isCorrect
-                                ? "bg-emerald-500 text-white"
-                                : "bg-rose-500 text-white"
-                            }`}
+                            className={`shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${ans.isCorrect
+                              ? "bg-emerald-500 text-white"
+                              : "bg-rose-500 text-white"
+                              }`}
                           >
                             {ans.isCorrect ? "Benar" : "Salah"}
                           </span>
@@ -1293,7 +1293,7 @@ export default function PublicQuizPlayerPage() {
                   <button
                     type="button"
                     onClick={handleResetAndRetry}
-                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm transition"
+                    className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Kerjakan Lagi</span>
@@ -1312,9 +1312,9 @@ export default function PublicQuizPlayerPage() {
 
         {/* Screen 4A: Start Gate for Pilihan Ganda before Question #1 (so question screen stays 100% clean & focused) */}
         {canAnswerNow && isMcCategory && !identityConfirmed && (
-          <div className="lms-quiz-card-enter bg-white rounded-3xl border border-indigo-100 p-6 sm:p-8 shadow-lg shadow-indigo-500/10 space-y-5">
+          <div className="lms-quiz-card-enter bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-5">
             <div className="flex items-start gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 text-white flex items-center justify-center shrink-0 shadow-md">
+              <div className="w-12 h-12 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
                 <Sparkles className="w-6 h-6" />
               </div>
               <div className="space-y-1">
@@ -1385,7 +1385,7 @@ export default function PublicQuizPlayerPage() {
               <button
                 type="button"
                 onClick={() => handleConfirmIdentityAndStart()}
-                className="w-full sm:w-auto px-7 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 hover:from-indigo-700 hover:via-violet-700 hover:to-fuchsia-700 text-white text-sm font-extrabold shadow-md shadow-indigo-500/25 inline-flex items-center justify-center gap-2 transition active:scale-[0.99]"
+                className="w-full sm:w-auto px-7 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition"
               >
                 <span>Mulai Kerjakan Soal #1</span>
                 <ArrowRight className="w-4 h-4" />
@@ -1399,9 +1399,9 @@ export default function PublicQuizPlayerPage() {
           <form onSubmit={handleSubmit} className="space-y-5">
             {/* Participant Identity Display / Form */}
             {isMcCategory ? (
-              <div className="bg-white/90 rounded-2xl border border-indigo-100 px-4 py-3 shadow-2xs flex flex-wrap items-center justify-between gap-2">
+              <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
                 <div className="inline-flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
                     <User className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
@@ -1419,7 +1419,7 @@ export default function PublicQuizPlayerPage() {
                 </span>
               </div>
             ) : (
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
                 <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
                   <User className="w-4 h-4 text-purple-600" />
                   <span>Identitas Peserta Terdaftar</span>
@@ -1465,11 +1465,11 @@ export default function PublicQuizPlayerPage() {
                   </div>
                 ) : (
                   <>
-                    {/* Animated Progress Bar & Non-Clickable Step Dots */}
-                    <div className="bg-white rounded-2xl border border-indigo-100 p-4 shadow-xs space-y-3">
+                    {/* Step Progress Bar & Non-Clickable Step Dots */}
+                    <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="inline-flex items-center gap-2">
-                          <span className="px-3 py-1 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-xs font-extrabold shadow-2xs">
+                          <span className="px-3 py-1 rounded-full bg-blue-600 text-white text-xs font-bold shadow-sm">
                             Soal {currentMcIdx + 1} dari {mcQuestions.length}
                           </span>
                           {activeMcQuestion.weight !== undefined && (
@@ -1478,14 +1478,14 @@ export default function PublicQuizPlayerPage() {
                             </span>
                           )}
                         </div>
-                        <span className="text-xs font-extrabold text-indigo-700">
+                        <span className="text-xs font-bold text-blue-700">
                           Progres {mcProgressPct}%
                         </span>
                       </div>
 
                       <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden p-0.5">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500 transition-all duration-500 ease-out"
+                          className="h-full rounded-full bg-blue-600 transition-all duration-500 ease-out"
                           style={{ width: `${Math.max(6, mcProgressPct)}%` }}
                         />
                       </div>
@@ -1502,13 +1502,12 @@ export default function PublicQuizPlayerPage() {
                             return (
                               <span
                                 key={stepQ.id}
-                                className={`inline-flex items-center justify-center h-6 min-w-6 px-1.5 rounded-lg text-[10px] font-extrabold select-none transition-all ${
-                                  isCurrent
-                                    ? "bg-gradient-to-r from-indigo-600 to-fuchsia-600 text-white shadow-xs scale-105"
-                                    : isDone
-                                      ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
-                                      : "bg-slate-100 text-slate-400"
-                                }`}
+                                className={`inline-flex items-center justify-center h-6 min-w-6 px-1.5 rounded-lg text-[10px] font-bold select-none transition-all ${isCurrent
+                                  ? "bg-blue-600 text-white shadow-sm"
+                                  : isDone
+                                    ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                    : "bg-slate-100 text-slate-400"
+                                  }`}
                               >
                                 {isDone ? (
                                   <Check className="w-3 h-3 stroke-[3]" />
@@ -1522,18 +1521,17 @@ export default function PublicQuizPlayerPage() {
                       )}
                     </div>
 
-                    {/* Single Animated Question Arena Card */}
+                    {/* Single Question Card */}
                     <div
                       key={activeMcQuestion.id}
-                      className="lms-quiz-card-enter bg-white rounded-3xl border border-indigo-100 shadow-xl shadow-indigo-500/10 overflow-hidden"
+                      className="lms-quiz-card-enter bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
                     >
-                      {/* Top Color Accent Strip */}
-                      <div className="h-2 w-full bg-gradient-to-r from-blue-500 via-violet-500 via-pink-500 to-amber-400" />
+                      <div className="h-1 w-full bg-blue-600" />
 
                       <div className="p-5 sm:p-8 space-y-6">
                         {/* Question Text */}
                         <div className="space-y-2">
-                          <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-violet-600">
+                          <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-blue-600">
                             <Sparkles className="w-3.5 h-3.5" />
                             <span>Pertanyaan #{currentMcIdx + 1}</span>
                           </div>
@@ -1565,28 +1563,25 @@ export default function PublicQuizPlayerPage() {
                                     [activeMcQuestion.id]: optIdx,
                                   }));
                                 }}
-                                className={`lms-quiz-option-enter group relative flex items-center justify-between gap-3.5 p-4 sm:p-5 rounded-2xl border-2 text-left transition-all duration-200 active:scale-[0.985] ${
-                                  selected
-                                    ? palette.selectedCard
-                                    : palette.idleCard
-                                }`}
+                                className={`lms-quiz-option-enter group relative flex items-center justify-between gap-3.5 p-4 sm:p-5 rounded-2xl border-2 text-left transition-all duration-200 active:scale-[0.985] ${selected
+                                  ? palette.selectedCard
+                                  : palette.idleCard
+                                  }`}
                               >
                                 <div className="flex items-center gap-3.5 min-w-0">
                                   <span
-                                    className={`w-10 h-10 rounded-xl text-sm font-extrabold flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${
-                                      selected
-                                        ? palette.selectedBadge
-                                        : palette.idleBadge
-                                    }`}
+                                    className={`w-10 h-10 rounded-xl text-sm font-extrabold flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${selected
+                                      ? palette.selectedBadge
+                                      : palette.idleBadge
+                                      }`}
                                   >
                                     {letter}
                                   </span>
                                   <span
-                                    className={`text-sm sm:text-[15px] leading-snug break-words ${
-                                      selected
-                                        ? "font-extrabold text-white"
-                                        : "font-bold text-slate-800"
-                                    }`}
+                                    className={`text-sm sm:text-[15px] leading-snug break-words ${selected
+                                      ? "font-extrabold text-white"
+                                      : "font-bold text-slate-800"
+                                      }`}
                                   >
                                     {cleanText}
                                   </span>
@@ -1623,7 +1618,7 @@ export default function PublicQuizPlayerPage() {
                               type="button"
                               disabled={!hasSelectedCurrentMcOption}
                               onClick={handleAdvanceMcQuestion}
-                              className="w-full sm:w-auto px-7 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 hover:from-indigo-700 hover:via-violet-700 hover:to-fuchsia-700 disabled:from-slate-200 disabled:via-slate-200 disabled:to-slate-200 disabled:text-slate-400 disabled:shadow-none text-white text-sm font-extrabold shadow-md shadow-indigo-500/25 inline-flex items-center justify-center gap-2 transition-all active:scale-[0.99]"
+                              className="w-full sm:w-auto px-7 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition"
                             >
                               <span>Lanjutkan</span>
                               <ArrowRight className="w-4 h-4" />
@@ -1632,16 +1627,16 @@ export default function PublicQuizPlayerPage() {
                             <button
                               type="submit"
                               disabled={!hasSelectedCurrentMcOption || submitting}
-                              className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-600 hover:from-emerald-600 hover:via-teal-600 hover:to-cyan-700 disabled:from-slate-200 disabled:via-slate-200 disabled:to-slate-200 disabled:text-slate-400 disabled:shadow-none text-white text-sm font-extrabold shadow-md shadow-emerald-500/25 inline-flex items-center justify-center gap-2 transition-all active:scale-[0.99]"
+                              className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition"
                             >
                               {submitting ? (
-                                <Loader2 className="w-4 h-4 animate-spin" />
+                                <ActionLoading inline tone="dark" label="Menyimpan Jawaban..." />
                               ) : (
-                                <CheckCircle2 className="w-4 h-4" />
+                                <>
+                                  <CheckCircle2 className="w-4 h-4" />
+                                  <span>Selesai</span>
+                                </>
                               )}
-                              <span>
-                                {submitting ? "Menyimpan Jawaban..." : "Selesai"}
-                              </span>
                             </button>
                           )}
                         </div>
@@ -1654,7 +1649,7 @@ export default function PublicQuizPlayerPage() {
 
             {/* Category 2: Teka Teki Silang (TTS 2D) */}
             {quiz.category === "Teka Teki Silang" && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-5">
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-5">
                 {!ttsData || ttsData.clues.length === 0 ? (
                   <p className="text-xs text-amber-700 text-center py-4">
                     Paket Teka Teki Silang ini belum memiliki kisi/pertanyaan.
@@ -1673,22 +1668,20 @@ export default function PublicQuizPlayerPage() {
                         <button
                           type="button"
                           onClick={() => setActiveTtsDir("ACROSS")}
-                          className={`px-2.5 py-1 rounded-md font-semibold transition ${
-                            activeTtsDir === "ACROSS"
-                              ? "bg-white text-purple-700 shadow-2xs"
-                              : "text-slate-600"
-                          }`}
+                          className={`px-2.5 py-1 rounded-md font-semibold transition ${activeTtsDir === "ACROSS"
+                            ? "bg-white text-purple-700 shadow-sm"
+                            : "text-slate-600"
+                            }`}
                         >
                           Mendatar
                         </button>
                         <button
                           type="button"
                           onClick={() => setActiveTtsDir("DOWN")}
-                          className={`px-2.5 py-1 rounded-md font-semibold transition ${
-                            activeTtsDir === "DOWN"
-                              ? "bg-white text-purple-700 shadow-2xs"
-                              : "text-slate-600"
-                          }`}
+                          className={`px-2.5 py-1 rounded-md font-semibold transition ${activeTtsDir === "DOWN"
+                            ? "bg-white text-purple-700 shadow-sm"
+                            : "text-slate-600"
+                            }`}
                         >
                           Menurun
                         </button>
@@ -1803,7 +1796,7 @@ export default function PublicQuizPlayerPage() {
 
             {/* Category 3: Games (Urutan SOP) */}
             {quiz.category === "Games" && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
                 {!gameData || orderedSteps.length === 0 ? (
                   <p className="text-xs text-amber-700 text-center py-4">
                     Paket Games Urutan SOP belum memiliki daftar langkah.
@@ -1875,7 +1868,7 @@ export default function PublicQuizPlayerPage() {
 
             {/* Category 4: Esay */}
             {quiz.category === "Esay" && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
                 {essayPrompts.map((p, idx) => (
                   <div
                     key={p.id}
@@ -1906,7 +1899,7 @@ export default function PublicQuizPlayerPage() {
 
             {/* Category 5: Tugas */}
             {quiz.category === "Tugas" && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
                 {caseTasks.map((t, idx) => (
                   <div
                     key={t.id}
@@ -1965,14 +1958,16 @@ export default function PublicQuizPlayerPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full sm:w-auto px-7 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 hover:from-indigo-700 hover:via-violet-700 hover:to-fuchsia-700 disabled:opacity-60 text-white text-sm font-extrabold shadow-md shadow-indigo-500/20 inline-flex items-center justify-center gap-2 transition"
+                  className="w-full sm:w-auto px-7 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition"
                 >
                   {submitting ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <ActionLoading inline tone="dark" label="Menyimpan Jawaban..." />
                   ) : (
-                    <Send className="w-4 h-4" />
+                    <>
+                      <Send className="w-4 h-4" />
+                      <span>Selesai &amp; Kirim Jawaban</span>
+                    </>
                   )}
-                  <span>{submitting ? "Menyimpan Jawaban..." : "Selesai & Kirim Jawaban"}</span>
                 </button>
               </div>
             )}

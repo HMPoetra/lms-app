@@ -12,6 +12,9 @@
     "clean:all": "node -e \"for (const dir of ['.next', '.next-dev']) { try { require('fs').rmSync(dir, { recursive: true, force: true }); } catch (e) { console.error(e); } } console.log('Cache .next & .next-dev berhasil dibersihkan');\""
   },
   "dependencies": {
+    "@fontsource/inter": "^5.3.2",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/plus-jakarta-sans": "^5.3.1",
     "@fortawesome/fontawesome-svg-core": "^7.3.1",
     "@fortawesome/free-solid-svg-icons": "^7.3.1",
     "@fortawesome/react-fontawesome": "^3.5.0",
@@ -22,6 +25,8 @@
     "livekit-server-sdk": "^2.20.1",
     "lucide-react": "^0.460.0",
     "next": "^15.1.0",
+    "pdf-lib": "^1.17.1",
+    "pdf-parse": "^2.4.5",
     "pg": "^8.23.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

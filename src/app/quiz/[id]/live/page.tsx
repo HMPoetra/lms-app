@@ -13,7 +13,6 @@ import {
   Eye,
   EyeOff,
   HelpCircle,
-  Loader2,
   Play,
   QrCode,
   Radio,
@@ -27,6 +26,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { ModuleQuizPackage } from "@/lib/lms-types";
+import { withCsrfHeaders } from "@/lib/client-csrf";
 import {
   censorParticipantName,
   formatCheatEventLabel,
@@ -37,6 +37,7 @@ import {
 import { QuizShareModal } from "@/components/QuizShareModal";
 import { useFeedback } from "@/context/FeedbackContext";
 import { useLMS } from "@/context/LMSContext";
+import { ActionLoading, ContentLoading } from "@/components/loading";
 
 type LiveControlTab = "live" | "cheats" | "review";
 
@@ -170,7 +171,7 @@ export default function TrainerLiveQuizRoomPage() {
           autoOpenedLobbyRef.current = true;
           const openRes = await fetch(`/api/quiz/live/${encodeURIComponent(quizId)}`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: withCsrfHeaders({ "Content-Type": "application/json" }),
             body: JSON.stringify({ action: "open_lobby" }),
           });
           const opened = (await openRes.json()) as LiveControlResponse;
@@ -259,7 +260,7 @@ export default function TrainerLiveQuizRoomPage() {
     try {
       const res = await fetch(`/api/quiz/live/${encodeURIComponent(quizId)}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ action }),
       });
       const data = (await res.json()) as LiveControlResponse;
@@ -303,7 +304,7 @@ export default function TrainerLiveQuizRoomPage() {
     try {
       const res = await fetch(`/api/quiz/live/${encodeURIComponent(quizId)}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           action,
           participantKey: participant.participantKey,
@@ -410,11 +411,13 @@ export default function TrainerLiveQuizRoomPage() {
 
   if (loading) {
     return (
-      <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3 w-full max-w-none my-8">
-        <Loader2 className="w-7 h-7 text-purple-600 animate-spin mx-auto" />
-        <p className="text-sm font-semibold text-slate-700">
-          Menyiapkan Ruang Live Score &amp; Pengawasan Quiz...
-        </p>
+      <div className="w-full max-w-none my-8">
+        <ContentLoading
+          size="lg"
+          title="Menyiapkan Ruang Live Score & Pengawasan Quiz..."
+          subtitle="Menghubungkan papan skor langsung dan data peserta..."
+          statusText="Memuat sesi live quiz..."
+        />
       </div>
     );
   }
@@ -439,7 +442,7 @@ export default function TrainerLiveQuizRoomPage() {
   return (
     <div className="w-full max-w-none space-y-5 pb-10">
       {/* Top Header & Manual Trainer Controls */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <Link
@@ -595,13 +598,13 @@ export default function TrainerLiveQuizRoomPage() {
 
       {/* Navigation Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap rounded-xl bg-white p-1 border border-slate-200 shadow-2xs gap-1">
+        <div className="inline-flex flex-wrap rounded-xl bg-white p-1 border border-slate-200 shadow-sm gap-1">
           <button
             type="button"
             onClick={() => setActiveTab("live")}
             className={`px-4 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition ${
               activeTab === "live"
-                ? "bg-slate-900 text-white shadow-xs"
+                ? "bg-slate-900 text-white shadow-sm"
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
@@ -614,7 +617,7 @@ export default function TrainerLiveQuizRoomPage() {
             onClick={() => setActiveTab("cheats")}
             className={`px-4 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition ${
               activeTab === "cheats"
-                ? "bg-rose-600 text-white shadow-xs"
+                ? "bg-rose-600 text-white shadow-sm"
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
@@ -627,7 +630,7 @@ export default function TrainerLiveQuizRoomPage() {
             onClick={() => setActiveTab("review")}
             className={`px-4 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition ${
               activeTab === "review"
-                ? "bg-purple-700 text-white shadow-xs"
+                ? "bg-purple-700 text-white shadow-sm"
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
@@ -641,7 +644,7 @@ export default function TrainerLiveQuizRoomPage() {
           TAB 1: LIVE SCORE & KLASEMEN REAL-TIME
          ===================================================================== */}
       {activeTab === "live" && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           {leaderboard.length === 0 ? (
             <div className="p-10 text-center space-y-2">
               <Users className="w-10 h-10 text-slate-300 mx-auto" />
@@ -766,7 +769,7 @@ export default function TrainerLiveQuizRoomPage() {
                               title="Keluarkan peserta dari sesi live quiz"
                             >
                               {participantActionKey === p.participantKey ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
+                                <ActionLoading inline label="" size="xs" />
                               ) : (
                                 <UserMinus className="w-3 h-3" />
                               )}
@@ -911,7 +914,7 @@ export default function TrainerLiveQuizRoomPage() {
       {activeTab === "review" && (
         <div className="space-y-5">
           {/* Podium Ranking 1 - 3 */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Trophy className="w-5 h-5 text-amber-500" />
@@ -1021,7 +1024,7 @@ export default function TrainerLiveQuizRoomPage() {
           </div>
 
           {/* Itemized Question Review: Mana yang Salah & Siapa Saja yang Menjawab Salah */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <HelpCircle className="w-5 h-5 text-purple-600" />
@@ -1041,7 +1044,7 @@ export default function TrainerLiveQuizRoomPage() {
                   onClick={() => setReviewWrongOnly(false)}
                   className={`px-3 py-1.5 rounded-lg font-bold transition ${
                     !reviewWrongOnly
-                      ? "bg-white text-slate-900 shadow-2xs"
+                      ? "bg-white text-slate-900 shadow-sm"
                       : "text-slate-600"
                   }`}
                 >
@@ -1052,7 +1055,7 @@ export default function TrainerLiveQuizRoomPage() {
                   onClick={() => setReviewWrongOnly(true)}
                   className={`px-3 py-1.5 rounded-lg font-bold transition ${
                     reviewWrongOnly
-                      ? "bg-rose-600 text-white shadow-2xs"
+                      ? "bg-rose-600 text-white shadow-sm"
                       : "text-slate-600"
                   }`}
                 >

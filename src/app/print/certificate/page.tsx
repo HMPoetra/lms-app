@@ -5,10 +5,10 @@ import {
   BadgeCheck,
   Lock,
   Printer,
-  QrCode,
   ShieldCheck,
   X,
 } from "lucide-react";
+import { QrCodeSvg } from "@/components/QrCodeSvg";
 
 import React, { Suspense, useMemo } from "react";
 import Link from "next/link";
@@ -320,8 +320,15 @@ function CertificatePrintContent() {
             </div>
 
             <div className="flex flex-col items-center justify-center">
-              <div className="w-14 h-14 p-1.5 bg-white border border-slate-200 rounded-lg shadow-2xs flex items-center justify-center">
-                <QrCode className="w-10 h-10 text-slate-800" />
+              <div className="w-20 h-20 p-1.5 bg-white border border-slate-200 rounded-lg shadow-sm flex items-center justify-center">
+                <QrCodeSvg
+                  value={
+                    typeof window !== "undefined"
+                      ? `${window.location.origin}/?serial=${encodeURIComponent(serialNumber)}`
+                      : serialNumber
+                  }
+                  size={68}
+                />
               </div>
               <span className="text-[9px] font-mono text-slate-500 mt-1 uppercase">
                 {serialNumber}

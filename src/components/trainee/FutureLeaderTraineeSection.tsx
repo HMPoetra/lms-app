@@ -32,8 +32,13 @@ import type {
 } from "@/lib/lms-types";
 import {
   formatInvitationSummary,
+  formatOptionalMinutes,
   matchUserAgainstInvitationRule,
 } from "@/lib/lms-audience";
+import {
+  resolveProgramApprovalStatus,
+} from "@/lib/lms-approval";
+import { evaluateTieredProgramSessionsProgress } from "@/lib/lms-engine";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
 import { detectInternalMeetingCode } from "@/components/meetings/EmbeddedMeetingCard";
 
@@ -72,7 +77,10 @@ export function FutureLeaderTraineeSection({
 
   const visiblePrograms = useMemo(() => {
     return tieredPrograms
-      .filter((prog) => prog.status === "Active")
+      .filter(
+        (prog) =>
+          prog.status === "Active" && resolveProgramApprovalStatus(prog) === "Approved"
+      )
       .map((prog) => {
         const progMatch = matchUserAgainstInvitationRule(
           activeTrainee,
@@ -131,6 +139,12 @@ export function FutureLeaderTraineeSection({
       <div className="space-y-3">
         {visiblePrograms.map(({ program, reasons, visibleSessions }, idx) => {
           const isOpen = expandedProgId === null ? idx === 0 : expandedProgId === program.id;
+          const sessionProgressMap = evaluateTieredProgramSessionsProgress({
+            program,
+            traineeEnrollments: enrollments.filter(
+              (e) => e.traineeId === activeTrainee.id && e.status !== "Cancelled"
+            ),
+          });
           return (
             <div
               key={program.id}
@@ -185,6 +199,8 @@ export function FutureLeaderTraineeSection({
                     </p>
                   ) : (
                     visibleSessions.map((ses) => {
+                      const sesState = sessionProgressMap[ses.id];
+                      const isSessionLocked = Boolean(sesState && !sesState.unlocked);
                       const comps = [...(ses.syllabusComponents || [])].sort(
                         (a, b) => a.sequenceOrder - b.sequenceOrder
                       );
@@ -197,17 +213,43 @@ export function FutureLeaderTraineeSection({
                       return (
                         <div
                           key={ses.id}
-                          className="mt-3 rounded-xl border border-slate-200 p-3 space-y-2.5 bg-slate-50/50"
+                          className={`mt-3 rounded-xl border p-3 space-y-2.5 ${
+                            isSessionLocked
+                              ? "border-amber-200/80 bg-slate-100/80 opacity-85"
+                              : "border-slate-200 bg-slate-50/50"
+                          }`}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-blue-600 text-white">
+                                <span
+                                  className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                                    isSessionLocked
+                                      ? "bg-slate-600 text-white"
+                                      : sesState?.completed
+                                        ? "bg-emerald-600 text-white"
+                                        : "bg-blue-600 text-white"
+                                  }`}
+                                >
                                   Sesi #{ses.sessionNumber}
                                 </span>
                                 <span className="text-xs sm:text-sm font-bold text-slate-900">
                                   {ses.title}
                                 </span>
+                                {isSessionLocked ? (
+                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 inline-flex items-center gap-1">
+                                    <Lock className="w-3 h-3" />
+                                    <span>Terkunci</span>
+                                  </span>
+                                ) : sesState?.completed ? (
+                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                    Completed
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                                    In Progress
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-2">
                                 {ses.provisions?.releasePeriodLabel && (
@@ -226,6 +268,16 @@ export function FutureLeaderTraineeSection({
                               </div>
                             </div>
                           </div>
+
+                          {isSessionLocked && (
+                            <div className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
+                              <Lock className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {sesState?.lockReason ||
+                                  "Selesaikan sesi sebelumnya terlebih dahulu untuk mengakses sesi ini."}
+                              </span>
+                            </div>
+                          )}
 
                           {/* Komponen Silabus Langsung di Sesi */}
                           {comps.length > 0 && (
@@ -265,22 +317,34 @@ export function FutureLeaderTraineeSection({
                                         <div className="font-semibold text-slate-800 truncate">
                                           {comp.title}
                                         </div>
-                                        <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2">
-                                          <span>{comp.estimatedMinutes} menit</span>
-                                          {comp.scheduleDate && (
-                                            <span className="inline-flex items-center gap-1 text-blue-700 font-medium">
-                                              <CalendarDays className="w-3 h-3" />
-                                              {comp.scheduleDate}
-                                              {comp.scheduleStartTime
-                                                ? ` • ${comp.scheduleStartTime}${comp.scheduleEndTime ? `-${comp.scheduleEndTime}` : ""}`
-                                                : ""}
-                                            </span>
+                                        {(formatOptionalMinutes(comp.estimatedMinutes, "lower") ||
+                                          comp.scheduleDate) && (
+                                            <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2">
+                                              {formatOptionalMinutes(comp.estimatedMinutes, "lower") && (
+                                                <span>
+                                                  {formatOptionalMinutes(comp.estimatedMinutes, "lower")}
+                                                </span>
+                                              )}
+                                              {comp.scheduleDate && (
+                                                <span className="inline-flex items-center gap-1 text-blue-700 font-medium">
+                                                  <CalendarDays className="w-3 h-3" />
+                                                  {comp.scheduleDate}
+                                                  {comp.scheduleStartTime
+                                                    ? ` • ${comp.scheduleStartTime}${comp.scheduleEndTime ? `-${comp.scheduleEndTime}` : ""}`
+                                                    : ""}
+                                                </span>
+                                              )}
+                                            </div>
                                           )}
-                                        </div>
                                       </div>
                                     </div>
                                     <div className="shrink-0">
-                                      {isQuizComp && comp.quizId ? (
+                                      {isSessionLocked ? (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 border border-slate-200 text-[11px] font-semibold">
+                                          <Lock className="w-3 h-3" />
+                                          <span>Terkunci</span>
+                                        </span>
+                                      ) : isQuizComp && comp.quizId ? (
                                         <Link
                                           href={`/quiz/${encodeURIComponent(String(comp.quizId))}`}
                                           onClick={() =>
@@ -336,6 +400,17 @@ export function FutureLeaderTraineeSection({
                                   (e) =>
                                     e.moduleId === mod.id && e.traineeId === activeTrainee.id
                                 );
+                                if (isSessionLocked) {
+                                  return (
+                                    <span
+                                      key={mod.id}
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-200 text-slate-600 border border-slate-300 text-[11px] font-semibold cursor-not-allowed"
+                                    >
+                                      <Lock className="w-3.5 h-3.5" />
+                                      <span>{mod.moduleCode} (Terkunci)</span>
+                                    </span>
+                                  );
+                                }
                                 return (
                                   <button
                                     key={mod.id}
@@ -360,17 +435,27 @@ export function FutureLeaderTraineeSection({
                           {/* Quiz Paket Sesi (bila belum ada sebagai komponen langsung) */}
                           {sesPkgs.length > 0 && (
                             <div className="flex flex-wrap gap-2">
-                              {sesPkgs.map((pkg) => (
-                                <Link
-                                  key={pkg.id}
-                                  href={`/quiz/${pkg.id}`}
-                                  onClick={() => dispatchNavigationStart(`/quiz/${pkg.id}`)}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-[11px] font-semibold transition"
-                                >
-                                  <Gamepad2 className="w-3 h-3" />
-                                  <span>{pkg.title}</span>
-                                </Link>
-                              ))}
+                              {sesPkgs.map((pkg) =>
+                                isSessionLocked ? (
+                                  <span
+                                    key={pkg.id}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 border border-slate-200 text-[11px] font-semibold cursor-not-allowed"
+                                  >
+                                    <Lock className="w-3 h-3" />
+                                    <span>{pkg.title}</span>
+                                  </span>
+                                ) : (
+                                  <Link
+                                    key={pkg.id}
+                                    href={`/quiz/${pkg.id}`}
+                                    onClick={() => dispatchNavigationStart(`/quiz/${pkg.id}`)}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-[11px] font-semibold transition"
+                                  >
+                                    <Gamepad2 className="w-3 h-3" />
+                                    <span>{pkg.title}</span>
+                                  </Link>
+                                )
+                              )}
                             </div>
                           )}
                         </div>

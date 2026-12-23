@@ -519,7 +519,7 @@ async function getParticipantRow(
 export function isRoomModeratorOrHost(
   room: RoomRow,
   actor: UserAccount,
-  participant?: Pick<ParticipantRow, "participant_role"> | null
+  participant?: Pick<ParticipantRow, "participant_role" | "participant_status"> | null
 ): boolean {
   if (isGuestActor(actor)) return false;
   if (room.host_user_id === actor.id || room.created_by === actor.id) return true;
@@ -531,16 +531,131 @@ export function isRoomModeratorOrHost(
   ) {
     return true;
   }
+  if (actor.role === "trainer") {
+    if (room.room_visibility === "public") return true;
+    if (
+      participant &&
+      participant.participant_status !== "removed" &&
+      participant.participant_status !== "rejected"
+    ) {
+      return true;
+    }
+    const allowed = safeParseStringArray(room.allowed_user_ids_json);
+    if (allowed.includes(actor.id)) return true;
+  }
   return false;
 }
 
-export function isRoomHost(room: RoomRow, actor: UserAccount): boolean {
+export function isRoomHost(
+  room: RoomRow,
+  actor: UserAccount,
+  participant?: Pick<ParticipantRow, "participant_role" | "participant_status"> | null
+): boolean {
   if (isGuestActor(actor)) return false;
-  return (
+  if (
     room.host_user_id === actor.id ||
+    room.created_by === actor.id ||
     actor.role === "kepala_admin" ||
     actor.role === "admin"
+  ) {
+    return true;
+  }
+  if (actor.role === "trainer") {
+    return canUserAccessPrivateRoom(room, actor, participant);
+  }
+  return false;
+}
+
+function isJoinedUserPrivilegedHost(params: {
+  room: Pick<RoomRow, "host_user_id" | "created_by">;
+  userId: string;
+  participantRole: VirtualParticipantRole;
+  lmsRole?: string;
+}): boolean {
+  if (params.userId === params.room.host_user_id || params.userId === params.room.created_by) {
+    return true;
+  }
+  if (params.participantRole === "host" || params.participantRole === "moderator") {
+    return true;
+  }
+  return (
+    params.lmsRole === "trainer" ||
+    params.lmsRole === "admin" ||
+    params.lmsRole === "kepala_admin"
   );
+}
+
+async function checkRoomHasActiveHost(room: Pick<RoomRow, "id" | "host_user_id" | "created_by">): Promise<boolean> {
+  const joinedRows = await supabaseSelectAll<{
+    user_id: string;
+    participant_role: VirtualParticipantRole;
+  }>("virtual_room_participants", {
+    select: "user_id,participant_role",
+    filters: [
+      ["room_id", `eq.${room.id}`],
+      ["participant_status", "eq.joined"],
+    ],
+  });
+  if (joinedRows.length === 0) return false;
+  const userMap = await fetchUserSummaryMap(joinedRows.map((r) => r.user_id));
+  return joinedRows.some((r) =>
+    isJoinedUserPrivilegedHost({
+      room,
+      userId: r.user_id,
+      participantRole: r.participant_role,
+      lmsRole: userMap.get(r.user_id)?.role,
+    })
+  );
+}
+
+export function evaluateParticipantJoinAccess(params: {
+  roomStatus: VirtualRoomStatus;
+  isLocked: boolean;
+  isPrivileged: boolean;
+  hasActiveHost: boolean;
+  participantStatus?: VirtualParticipantStatus | null;
+}): { allowed: true } | { allowed: false; status: number; code: string; error: string } {
+  if (params.roomStatus === "ended") {
+    return {
+      allowed: false,
+      status: 410,
+      code: "ROOM_ENDED",
+      error: "Sesi Kelas Online telah diakhiri dan otomatis dikunci oleh Trainer/Host.",
+    };
+  }
+  if (params.participantStatus === "removed" && !params.isPrivileged) {
+    return {
+      allowed: false,
+      status: 403,
+      code: "PARTICIPANT_REMOVED",
+      error: "Anda telah dikeluarkan dari meeting ini oleh Host/Moderator.",
+    };
+  }
+  if (params.participantStatus === "rejected" && !params.isPrivileged) {
+    return {
+      allowed: false,
+      status: 403,
+      code: "WAITING_REJECTED",
+      error: "Permintaan bergabung Anda ditolak oleh Host.",
+    };
+  }
+  if (params.isLocked && !params.isPrivileged) {
+    return {
+      allowed: false,
+      status: 423,
+      code: "ROOM_LOCKED",
+      error: "Sesi ruangan sedang dikunci oleh Trainer/Host. Trainee tidak dapat masuk atau bergabung ulang.",
+    };
+  }
+  if (!params.isPrivileged && !params.hasActiveHost) {
+    return {
+      allowed: false,
+      status: 423,
+      code: "ROOM_NO_HOST_LOCKED",
+      error: "Sesi terkunci karena tidak ada Trainer / Host aktif di dalam kelas. Trainee tidak dapat masuk sendirian.",
+    };
+  }
+  return { allowed: true };
 }
 
 export function canUserDeleteRoom(room: RoomRow, actor: UserAccount): boolean {
@@ -579,21 +694,24 @@ async function mapRoomRowToDTO(
     myParticipant?: Pick<ParticipantRow, "participant_role" | "participant_status"> | null;
     activeCount?: number;
     waitingCount?: number;
+    hasActiveHost?: boolean;
     messageCount?: number;
   }
 ): Promise<VirtualRoomDTO> {
   let myParticipant = prefetched?.myParticipant;
   let activeCount = prefetched?.activeCount;
   let waitingCount = prefetched?.waitingCount;
+  let hasActiveHost = prefetched?.hasActiveHost;
   let messageCount = prefetched?.messageCount;
 
   if (
     myParticipant === undefined ||
     activeCount === undefined ||
     waitingCount === undefined ||
+    hasActiveHost === undefined ||
     messageCount === undefined
   ) {
-    const [fetchedPart, activeC, waitingC, msgC, fbRows] = await Promise.all([
+    const [fetchedPart, activeC, waitingC, computedHost, msgC, fbRows] = await Promise.all([
       myParticipant === undefined
         ? getParticipantRow(room.id, actor.id)
         : Promise.resolve(myParticipant),
@@ -609,6 +727,9 @@ async function mapRoomRowToDTO(
             ["participant_status", "eq.waiting"],
           ])
         : Promise.resolve(waitingCount),
+      hasActiveHost === undefined
+        ? checkRoomHasActiveHost(room)
+        : Promise.resolve(hasActiveHost),
       messageCount === undefined
         ? supabaseSelectAll<{ message_type: VirtualMessageType; message_content: string }>(
             "virtual_room_messages",
@@ -627,6 +748,7 @@ async function mapRoomRowToDTO(
     const fbWaiting = fbRows.filter((r) => r.participant_status === "waiting").length;
     activeCount = Number(activeC || 0) + (prefetched?.activeCount === undefined ? fbJoined : 0);
     waitingCount = Number(waitingC || 0) + (prefetched?.waitingCount === undefined ? fbWaiting : 0);
+    hasActiveHost = computedHost;
     messageCount = msgC;
   }
 
@@ -651,7 +773,7 @@ async function mapRoomRowToDTO(
     allowedUserIds: canModerate ? allowedUserIds : [],
     maxParticipants: room.max_participants,
     waitingRoomEnabled: Boolean(room.waiting_room_enabled),
-    isLocked: Boolean(room.is_locked),
+    isLocked: Boolean(room.is_locked) || room.room_status === "ended",
     allowParticipantScreenShare: Boolean(room.allow_participant_screen_share),
     allowParticipantChat: Boolean(room.allow_participant_chat),
     scheduledFor: room.scheduled_for || null,
@@ -660,6 +782,7 @@ async function mapRoomRowToDTO(
     endedAt: room.ended_at || null,
     activeParticipantCount: Number(activeCount || 0),
     waitingParticipantCount: canModerate ? Number(waitingCount || 0) : 0,
+    hasActiveHost: Boolean(hasActiveHost),
     messageCount: Number(messageCount || 0),
     myRole: myParticipant
       ? myParticipant.participant_role
@@ -788,12 +911,23 @@ export async function listVisibleRoomsForUser(
     }),
   ]);
 
+  const joinedParticipantUserIds = partRows
+    .filter((p) => p.participant_status === "joined")
+    .map((p) => p.user_id);
+  const [partUserMap] = await Promise.all([
+    joinedParticipantUserIds.length > 0
+      ? fetchUserSummaryMap(joinedParticipantUserIds)
+      : Promise.resolve(new Map<string, UserSummary>()),
+  ]);
+  const roomOwnerById = new Map(sortedRooms.map((r) => [r.id, r]));
+
   const myPartByRoom = new Map<
     string,
     Pick<ParticipantRow, "participant_role" | "participant_status">
   >();
   const activeCountByRoom = new Map<string, number>();
   const waitingCountByRoom = new Map<string, number>();
+  const hasActiveHostByRoom = new Map<string, boolean>();
 
   for (const p of partRows) {
     if (p.user_id === actor.id) {
@@ -804,6 +938,18 @@ export async function listVisibleRoomsForUser(
     }
     if (p.participant_status === "joined") {
       activeCountByRoom.set(p.room_id, (activeCountByRoom.get(p.room_id) || 0) + 1);
+      const roomRef = roomOwnerById.get(p.room_id);
+      if (
+        roomRef &&
+        isJoinedUserPrivilegedHost({
+          room: roomRef,
+          userId: p.user_id,
+          participantRole: p.participant_role,
+          lmsRole: partUserMap.get(p.user_id)?.role,
+        })
+      ) {
+        hasActiveHostByRoom.set(p.room_id, true);
+      }
     } else if (p.participant_status === "waiting") {
       waitingCountByRoom.set(p.room_id, (waitingCountByRoom.get(p.room_id) || 0) + 1);
     }
@@ -830,6 +976,7 @@ export async function listVisibleRoomsForUser(
           myParticipant,
           activeCount: activeCountByRoom.get(r.id) || 0,
           waitingCount: waitingCountByRoom.get(r.id) || 0,
+          hasActiveHost: Boolean(hasActiveHostByRoom.get(r.id)),
           messageCount: msgCountByRoom.get(r.id) || 0,
         })
       );
@@ -1265,24 +1412,6 @@ export async function joinRoomAndIssueToken(params: {
   const existing = await getParticipantRow(room.id, actor.id);
   const isPrivileged = isRoomModeratorOrHost(room, actor, existing);
 
-  if (existing?.participant_status === "removed" && !isPrivileged) {
-    return {
-      ok: false,
-      status: 403,
-      code: "PARTICIPANT_REMOVED",
-      error: "Anda telah dikeluarkan dari meeting ini oleh Host/Moderator.",
-    };
-  }
-
-  if (existing?.participant_status === "rejected" && !isPrivileged) {
-    return {
-      ok: false,
-      status: 403,
-      code: "WAITING_REJECTED",
-      error: "Permintaan bergabung Anda ditolak oleh Host.",
-    };
-  }
-
   if (!canUserAccessPrivateRoom(room, actor, existing)) {
     return {
       ok: false,
@@ -1292,17 +1421,20 @@ export async function joinRoomAndIssueToken(params: {
     };
   }
 
-  if (
-    room.is_locked &&
-    !isPrivileged &&
-    existing?.participant_status !== "joined" &&
-    existing?.participant_status !== "admitted"
-  ) {
+  const hasActiveHost = isPrivileged ? true : await checkRoomHasActiveHost(room);
+  const accessCheck = evaluateParticipantJoinAccess({
+    roomStatus: room.room_status,
+    isLocked: Boolean(room.is_locked),
+    isPrivileged,
+    hasActiveHost,
+    participantStatus: existing?.participant_status || null,
+  });
+  if (!accessCheck.allowed) {
     return {
       ok: false,
-      status: 423,
-      code: "ROOM_LOCKED",
-      error: "Ruangan sedang dikunci oleh Host. Tidak menerima peserta baru saat ini.",
+      status: accessCheck.status,
+      code: accessCheck.code,
+      error: accessCheck.error,
     };
   }
 
@@ -1524,8 +1656,9 @@ export async function joinRoomAndIssueToken(params: {
 
 export async function leaveVirtualRoom(
   roomCode: string,
-  actor: UserAccount
-): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  actor: UserAccount,
+  options?: { lockOnLeave?: boolean }
+): Promise<{ ok: true; roomLocked?: boolean } | { ok: false; status: number; error: string }> {
   const room = await getRoomRowByCode(roomCode);
   if (!room) {
     return { ok: false, status: 404, error: "Ruang meeting tidak ditemukan." };
@@ -1561,7 +1694,71 @@ export async function leaveVirtualRoom(
     });
   }
 
-  return { ok: true };
+  // If leaving user is Trainer / Host / Moderator and NO other Trainer / Host / Moderator remains inside,
+  // automatically lock the room so Trainees cannot stay alone or re-enter alone.
+  const actorWasHostOrTrainer =
+    actor.role === "trainer" ||
+    isRoomHost(room, actor, existing) ||
+    existing.participant_role === "host" ||
+    existing.participant_role === "moderator";
+
+  let roomLocked = Boolean(room.is_locked);
+  if (actorWasHostOrTrainer && room.room_status !== "ended" && options?.lockOnLeave) {
+    const stillHasHost = await checkRoomHasActiveHost(room);
+    if (!stillHasHost) {
+      await supabaseUpdate(
+        "virtual_rooms",
+        [["id", `eq.${room.id}`]],
+        { is_locked: 1 }
+      );
+      roomLocked = true;
+
+      // Explicit Trainer/Host leave with lock: close active non-privileged Trainee sessions too
+      const remainingActive = await supabaseSelectAll<{
+        id: string;
+        user_id: string;
+        display_name: string;
+        participant_status: VirtualParticipantStatus;
+        left_at: string | null;
+      }>("virtual_room_participants", {
+        select: "id,user_id,display_name,participant_status,left_at",
+        filters: [
+          ["room_id", `eq.${room.id}`],
+          ["participant_status", 'in.("joined","waiting","admitted")'],
+        ],
+      });
+      for (const p of remainingActive) {
+        await supabaseUpdate(
+          "virtual_room_participants",
+          [["id", `eq.${p.id}`]],
+          {
+            participant_status: "left",
+            is_hand_raised: 0,
+            hand_raised_at: null,
+            left_at: p.left_at || now,
+            updated_at: now,
+          }
+        );
+        if (p.participant_status === "joined") {
+          await recordRoomEvent(room.id, p.user_id, "participant_left", {
+            displayName: p.display_name,
+            endedByRoomClose: true,
+          });
+        }
+      }
+      await livekitBroadcastPacket(room.provider_room_name, {
+        type: "control",
+        action: "room_ended",
+        actorId: actor.id,
+        actorName: actor.fullName,
+        note: "Trainer/Host meninggalkan kelas. Sesi otomatis dikunci sehingga peserta tidak dapat melanjutkan sendirian.",
+        timestamp: Date.now(),
+      });
+      await livekitDeleteRoom(room.provider_room_name);
+    }
+  }
+
+  return { ok: true, roomLocked };
 }
 
 export async function endVirtualRoomForEveryone(
@@ -1574,11 +1771,12 @@ export async function endVirtualRoomForEveryone(
   if (!room) {
     return { ok: false, status: 404, error: "Ruang meeting tidak ditemukan." };
   }
-  if (!isRoomHost(room, actor)) {
+  const actorPart = await getParticipantRow(room.id, actor.id);
+  if (!isRoomHost(room, actor, actorPart)) {
     return {
       ok: false,
       status: 403,
-      error: "Hanya Host ruangan atau Kepala Admin yang dapat mengakhiri meeting untuk semua peserta.",
+      error: "Hanya Trainer, Host ruangan, atau Admin/Kepala Admin yang dapat mengakhiri sesi untuk semua peserta.",
     };
   }
 
@@ -1588,6 +1786,7 @@ export async function endVirtualRoomForEveryone(
     [["id", `eq.${room.id}`]],
     {
       room_status: "ended",
+      is_locked: 1,
       ended_at: room.ended_at || now,
     }
   );
@@ -1632,7 +1831,7 @@ export async function endVirtualRoomForEveryone(
     senderId: null,
     senderName: "Sistem Kelas Online",
     senderRole: "system",
-    messageContent: `Kelas Online diakhiri untuk semua peserta oleh ${actor.fullName}.`,
+    messageContent: `Sesi Kelas Online diakhiri & otomatis dikunci oleh ${actor.fullName}.`,
     messageType: "notification",
   });
 
@@ -1645,7 +1844,7 @@ export async function endVirtualRoomForEveryone(
     action: "room_ended",
     actorId: actor.id,
     actorName: actor.fullName,
-    note: "Meeting telah diakhiri oleh Host.",
+    note: "Sesi Kelas Online telah diakhiri oleh Trainer/Host dan otomatis dikunci.",
     timestamp: Date.now(),
   });
   await livekitDeleteRoom(room.provider_room_name);
@@ -1659,8 +1858,8 @@ export async function endVirtualRoomForEveryone(
       actionType: "UPDATE",
       targetTable: "virtual_rooms",
       entityId: room.room_code,
-      oldValues: JSON.stringify({ roomStatus: room.room_status }),
-      newValues: JSON.stringify({ roomStatus: "ended" }),
+      oldValues: JSON.stringify({ roomStatus: room.room_status, isLocked: Boolean(room.is_locked) }),
+      newValues: JSON.stringify({ roomStatus: "ended", isLocked: true }),
       createdAt: now,
     });
   } catch {
@@ -3294,6 +3493,20 @@ export async function resolveLocalRoomSignalContext(
     };
   }
   const isModerator = isRoomModeratorOrHost(room, actor, myPart);
+  if (room.room_status === "ended") {
+    return {
+      ok: false,
+      status: 423,
+      error: "Sesi Kelas Online Local telah diakhiri dan terkunci.",
+    };
+  }
+  if (room.is_locked && !isModerator) {
+    return {
+      ok: false,
+      status: 423,
+      error: "Sesi Kelas Online Local sedang dikunci oleh Trainer/Host.",
+    };
+  }
   if (myPart?.participant_status === "removed" && !isModerator) {
     return {
       ok: false,

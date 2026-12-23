@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { resolveAuthenticatedUserFromRequest } from "@/lib/server-lms-service";
-import { isSameOriginRequest } from "@/lib/server-security";
+import { isSameOriginRequest,
+  verifyCsrfDoubleSubmit,
+} from "@/lib/server-security";
 import { endVirtualRoomForEveryone } from "@/lib/server-meetings-service";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +11,7 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ code: string }> }
 ) {
-  if (!isSameOriginRequest(request)) {
+  if (!isSameOriginRequest(request) || !verifyCsrfDoubleSubmit(request)) {
     return NextResponse.json(
       { ok: false, error: "Origin permintaan tidak diizinkan." },
       { status: 403 }

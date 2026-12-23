@@ -65,7 +65,7 @@ export const RepositoryDetailDrawer: React.FC<RepositoryDetailDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex justify-end"
+      className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex justify-end"
       onClick={onClose}
     >
       <div

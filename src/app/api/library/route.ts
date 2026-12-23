@@ -4,8 +4,12 @@ import {
   isSameOriginRequest,
   rateLimiter,
   readJsonBodyBounded,
+  verifyCsrfDoubleSubmit,
 } from "@/lib/server-security";
 import { createLibraryItem, listLibraryItems } from "@/lib/server-library-service";
+import { readFullSnapshotFromDb } from "@/lib/server-db";
+import { notifyLibraryApprovalChange } from "@/lib/server-actions-approval";
+import { rebuildLocalKbIndex } from "@/lib/kb-extractor";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +50,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (!isSameOriginRequest(request)) {
+  if (!isSameOriginRequest(request) || !verifyCsrfDoubleSubmit(request)) {
     return NextResponse.json(
       { ok: false, error: "Origin permintaan tidak diizinkan." },
       { status: 403, headers: NO_STORE_HEADERS }
@@ -84,6 +88,26 @@ export async function POST(request: Request) {
         { ok: false, error: result.error },
         { status: result.status, headers: NO_STORE_HEADERS }
       );
+    }
+
+    if (result.item?.approvalStatus === "Pending Approval") {
+      try {
+        const snap = await readFullSnapshotFromDb({ forceFresh: false });
+        await notifyLibraryApprovalChange({
+          snap,
+          actor,
+          itemId: result.item.id,
+          itemTitle: result.item.title,
+          toStatus: "Pending Approval",
+          submittedBy: actor.id,
+        });
+      } catch {
+        // Non-fatal notification delivery
+      }
+    }
+
+    if (result.item?.approvalStatus === "Approved") {
+      void rebuildLocalKbIndex().catch(() => undefined);
     }
 
     return NextResponse.json(result, { status: 201, headers: NO_STORE_HEADERS });

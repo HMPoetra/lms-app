@@ -15,6 +15,8 @@ export interface ValidationResult<T> {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const CERT_SERIAL_RE = /^[A-Z0-9\-\/]{6,48}$/;
+const USERNAME_RE = /^[a-z0-9._-]{3,40}$/;
+const INDONESIAN_WA_RE = /^(?:\+62|62|0)8[1-9][0-9]{7,11}$/;
 
 export const ALLOWED_USER_ROLES: readonly UserRole[] = [
   "kepala_admin",
@@ -178,6 +180,7 @@ export function validateEmail(emailRaw: unknown): ValidationResult<string> {
 export function validateLoginInput(payload: {
   role?: unknown;
   email?: unknown;
+  identifier?: unknown;
   password?: unknown;
 }): ValidationResult<{ role?: UserRole; email: string; password: string }> {
   const rawRole = typeof payload.role === "string" ? payload.role.trim() : "";
@@ -188,9 +191,21 @@ export function validateLoginInput(payload: {
     fieldErrors.role = "Role akun tidak dikenali.";
   }
 
-  const emailRes = validateEmail(payload.email);
-  if (!emailRes.ok) {
-    fieldErrors.email = emailRes.error || "Email tidak valid.";
+  const rawId = sanitizePlainText(payload.identifier ?? payload.email, 160).toLowerCase();
+  let normalizedId = "";
+  if (!rawId) {
+    fieldErrors.email = "Email atau username wajib diisi.";
+  } else if (rawId.includes("@")) {
+    const emailRes = validateEmail(rawId);
+    if (!emailRes.ok || !emailRes.data) {
+      fieldErrors.email = emailRes.error || "Email tidak valid.";
+    } else {
+      normalizedId = emailRes.data;
+    }
+  } else if (!USERNAME_RE.test(rawId)) {
+    fieldErrors.email = "Format username atau email tidak valid.";
+  } else {
+    normalizedId = rawId;
   }
 
   const password = typeof payload.password === "string" ? payload.password : "";
@@ -214,7 +229,7 @@ export function validateLoginInput(payload: {
     ok: true,
     data: {
       ...(role ? { role } : {}),
-      email: emailRes.data!,
+      email: normalizedId,
       password,
     },
   };
@@ -423,9 +438,272 @@ export function validateEnrollmentStatusPatch(payload: {
 }
 
 export function validateApprovalStatus(raw: unknown): ValidationResult<ApprovalStatus> {
-  const val = String(raw || "") as ApprovalStatus;
-  if (!["Draft", "Pending Verification", "Approved", "Done", "Rejected", "Archived"].includes(val)) {
+  const rawStr = String(raw || "").trim();
+  const val = (rawStr === "Pending Verification" ? "Pending Approval" : rawStr) as ApprovalStatus;
+  if (
+    ![
+      "Draft",
+      "Pending Approval",
+      "Pending Verification",
+      "Under Review",
+      "Revision Required",
+      "Approved",
+      "Done",
+      "Rejected",
+      "Archived",
+    ].includes(val)
+  ) {
     return { ok: false, error: "Status persetujuan tidak valid." };
   }
   return { ok: true, data: val };
+}
+
+export function normalizeUsername(raw: unknown): string {
+  return sanitizePlainText(raw, 64)
+    .toLowerCase()
+    .replace(/\s+/g, ".")
+    .replace(/[^a-z0-9._-]/g, "");
+}
+
+export function validateUsernameInput(raw: unknown): ValidationResult<string> {
+  const clean = normalizeUsername(raw);
+  if (!clean) {
+    return { ok: false, error: "Username wajib diisi." };
+  }
+  if (!USERNAME_RE.test(clean)) {
+    return {
+      ok: false,
+      error: "Username harus 3-40 karakter (huruf kecil, angka, titik, '-' atau '_').",
+    };
+  }
+  return { ok: true, data: clean };
+}
+
+export function validateNikInput(raw: unknown): ValidationResult<string> {
+  const digits = String(raw ?? "")
+    .replace(/[\s\-]/g, "")
+    .trim();
+  if (!digits) {
+    return { ok: false, error: "NIK 16 digit wajib diisi." };
+  }
+  if (!/^\d{16}$/.test(digits)) {
+    return { ok: false, error: "NIK harus terdiri dari tepat 16 digit angka." };
+  }
+  if (/^(\d)\1{15}$/.test(digits)) {
+    return { ok: false, error: "Format NIK tidak valid (pola angka berulang)." };
+  }
+  const regionCode = digits.slice(0, 6);
+  const rawDay = Number(digits.slice(6, 8));
+  const month = Number(digits.slice(8, 10));
+  const serial = digits.slice(12, 16);
+  const day = rawDay > 40 ? rawDay - 40 : rawDay;
+  if (
+    regionCode === "000000" ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    serial === "0000"
+  ) {
+    return {
+      ok: false,
+      error: "Struktur NIK tidak sesuai standar KTP Indonesia (wilayah/tanggal lahir/nomor urut).",
+    };
+  }
+  return { ok: true, data: digits };
+}
+
+export function normalizeIndonesianWhatsApp(raw: unknown): string {
+  const cleaned = String(raw ?? "")
+    .replace(/[\s\-().]/g, "")
+    .trim();
+  if (!cleaned) return "";
+  if (cleaned.startsWith("+62")) return `0${cleaned.slice(3)}`;
+  if (cleaned.startsWith("62")) return `0${cleaned.slice(2)}`;
+  return cleaned;
+}
+
+export function validateIndonesianWhatsApp(
+  raw: unknown,
+  options?: { required?: boolean }
+): ValidationResult<string> {
+  const normalized = normalizeIndonesianWhatsApp(raw);
+  if (!normalized) {
+    if (options?.required) {
+      return { ok: false, error: "Nomor WhatsApp aktif wajib diisi." };
+    }
+    return { ok: true, data: "" };
+  }
+  if (!INDONESIAN_WA_RE.test(normalized)) {
+    return {
+      ok: false,
+      error:
+        "Format nomor WhatsApp Indonesia tidak valid. Gunakan awalan 08xx atau +628xx (10-15 digit).",
+    };
+  }
+  return { ok: true, data: normalized };
+}
+
+/**
+ * Generates an unpredictable temporary initial password (avoiding ambiguous characters)
+ * without using static fallback literals.
+ */
+export function generateReadableTemporaryPassword(length = 10): string {
+  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lower = "abcdefghjkmnpqrstuvwxyz";
+  const digits = "23456789";
+  const all = upper + lower + digits;
+  const targetLen = Math.max(8, Math.min(24, length));
+
+  const randomInt = (max: number): number => {
+    const gCrypto = globalThis.crypto;
+    if (gCrypto && typeof gCrypto.getRandomValues === "function") {
+      const buf = new Uint32Array(1);
+      const limit = Math.floor(0x100000000 / max) * max;
+      let val = 0;
+      do {
+        gCrypto.getRandomValues(buf);
+        val = buf[0];
+      } while (val >= limit);
+      return val % max;
+    }
+    return Math.floor(Math.random() * max);
+  };
+
+  const chars: string[] = [
+    upper[randomInt(upper.length)],
+    lower[randomInt(lower.length)],
+    digits[randomInt(digits.length)],
+  ];
+  while (chars.length < targetLen) {
+    chars.push(all[randomInt(all.length)]);
+  }
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+  return chars.join("");
+}
+
+/**
+ * Strictly parses account active/inactive status from manual UI or bulk CSV/XLSX files.
+ */
+export function parseUserStatusInput(
+  raw: unknown
+): ValidationResult<boolean> {
+  if (typeof raw === "boolean") {
+    return { ok: true, data: raw };
+  }
+  if (typeof raw === "number") {
+    if (raw === 1) return { ok: true, data: true };
+    if (raw === 0) return { ok: true, data: false };
+    return { ok: false, error: `Status "${raw}" tidak valid (gunakan Aktif atau Nonaktif).` };
+  }
+  const s = sanitizePlainText(raw, 40).toLowerCase();
+  if (!s) {
+    return { ok: false, error: "Status pengguna wajib diisi (Aktif / Nonaktif)." };
+  }
+  if (["aktif", "active", "ya", "yes", "1", "true"].includes(s)) {
+    return { ok: true, data: true };
+  }
+  if (["nonaktif", "non-aktif", "non aktif", "inactive", "tidak", "no", "0", "false"].includes(s)) {
+    return { ok: true, data: false };
+  }
+  return {
+    ok: false,
+    error: `Status "${s}" tidak dikenali. Gunakan "Aktif" atau "Nonaktif".`,
+  };
+}
+
+/**
+ * Validates first-login onboarding employment & gender selection strictly against active Master Data.
+ */
+export function validateOnboardingMasterProfileInput(params: {
+  gender: unknown;
+  companyId: unknown;
+  placementId: unknown;
+  jobPositionId: unknown;
+  jobLevelId: unknown;
+  companies: readonly { id: number; isActive?: boolean }[];
+  placements: readonly { id: number; isActive?: boolean }[];
+  jobPositions: readonly { id: number; isActive?: boolean }[];
+  jobLevels: readonly { id: number; isActive?: boolean }[];
+}): ValidationResult<{
+  gender: "Male" | "Female";
+  companyId: number;
+  placementId: number;
+  jobPositionId: number;
+  jobLevelId: number;
+}> {
+  const fieldErrors: Record<string, string> = {};
+
+  const activeCompanies = params.companies.filter((c) => c.isActive !== false);
+  const activePlacements = params.placements.filter((p) => p.isActive !== false);
+  const activePositions = params.jobPositions.filter((jp) => jp.isActive !== false);
+  const activeLevels = params.jobLevels.filter((jl) => jl.isActive !== false);
+
+  if (
+    activeCompanies.length === 0 ||
+    activePlacements.length === 0 ||
+    activePositions.length === 0 ||
+    activeLevels.length === 0
+  ) {
+    return {
+      ok: false,
+      error:
+        "Master Data (Perusahaan / System Operasi / Jabatan / Job Level) belum tersedia di sistem. Silakan hubungi Administrator.",
+    };
+  }
+
+  const rawGender = String(params.gender ?? "").trim().toLowerCase();
+  const gender =
+    rawGender === "male" || rawGender === "laki-laki" || rawGender === "l"
+      ? "Male"
+      : rawGender === "female" || rawGender === "perempuan" || rawGender === "wanita" || rawGender === "p"
+        ? "Female"
+        : null;
+  if (!gender) {
+    fieldErrors.gender = "Gender wajib dipilih (Laki-laki / Perempuan).";
+  }
+
+  const companyId = Number(params.companyId || 0);
+  if (!Number.isInteger(companyId) || !activeCompanies.some((c) => c.id === companyId)) {
+    fieldErrors.companyId = "Perusahaan wajib dipilih dari Master Data yang aktif.";
+  }
+
+  const placementId = Number(params.placementId || 0);
+  if (!Number.isInteger(placementId) || !activePlacements.some((p) => p.id === placementId)) {
+    fieldErrors.placementId = "System Operasi / Placement wajib dipilih dari Master Data yang aktif.";
+  }
+
+  const jobPositionId = Number(params.jobPositionId || 0);
+  if (!Number.isInteger(jobPositionId) || !activePositions.some((jp) => jp.id === jobPositionId)) {
+    fieldErrors.jobPositionId = "Job Position / Jabatan wajib dipilih dari Master Data yang aktif.";
+  }
+
+  const jobLevelId = Number(params.jobLevelId || 0);
+  if (!Number.isInteger(jobLevelId) || !activeLevels.some((jl) => jl.id === jobLevelId)) {
+    fieldErrors.jobLevelId = "Job Level wajib dipilih dari Master Data yang aktif.";
+  }
+
+  if (Object.keys(fieldErrors).length > 0 || !gender) {
+    return {
+      ok: false,
+      error: Object.values(fieldErrors)[0] || "Data profil kepegawaian belum lengkap.",
+      fieldErrors,
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      gender,
+      companyId,
+      placementId,
+      jobPositionId,
+      jobLevelId,
+    },
+  };
 }

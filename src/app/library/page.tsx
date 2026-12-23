@@ -24,11 +24,13 @@ import {
   Video,
   X,
 } from "lucide-react";
+import { withCsrfHeaders } from "@/lib/client-csrf";
 import { LibraryItemFormModal } from "@/components/library/LibraryItemFormModal";
-import { dispatchNavigationStart } from "@/components/LoadingIndicators";
+import { ContentLoading, dispatchNavigationStart } from "@/components/loading";
 import { useFeedback } from "@/context/FeedbackContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useLMS } from "@/context/LMSContext";
+import { getApprovalBadgeMeta, normalizeApprovalStatus } from "@/lib/lms-approval";
 import {
   getDistinctLibraryCategories,
   isLibraryCategory,
@@ -83,7 +85,7 @@ export default function LibraryPage() {
   const router = useRouter();
   const { tr } = useLanguage();
   const { notify, confirm } = useFeedback();
-  const { currentUser } = useLMS();
+  const { currentUser, submitForApproval, decideApproval } = useLMS();
 
   const [activeTab, setActiveTab] = useState<LibraryTabFilter>("all");
   const [divisionFilter, setDivisionFilter] = useState<string>("all");
@@ -269,7 +271,7 @@ export default function LibraryPage() {
 
     setDeletingId(item.id);
     try {
-      const res = await fetch(`/api/library/${item.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/library/${item.id}`, { method: "DELETE", headers: withCsrfHeaders() });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
         notify({
@@ -327,7 +329,7 @@ export default function LibraryPage() {
           <button
             type="button"
             onClick={handleOpenCreate}
-            className="min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs inline-flex items-center justify-center gap-2 shrink-0 whitespace-nowrap transition"
+            className="min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 shrink-0 whitespace-nowrap transition"
           >
             <Plus className="w-4 h-4 shrink-0" />
             <span>{tr("Tambah Pustaka", "Add Resource")}</span>
@@ -354,7 +356,7 @@ export default function LibraryPage() {
                 onClick={() => setActiveTab(tab.id)}
                 className={`min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl border text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition ${
                   isActive
-                    ? "bg-blue-600 border-blue-600 text-white shadow-xs"
+                    ? "bg-blue-600 border-blue-600 text-white shadow-sm"
                     : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300"
                 }`}
               >
@@ -541,26 +543,12 @@ export default function LibraryPage() {
 
       {/* Content Grid */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {[1, 2, 3, 4, 5, 6].map((n) => (
-            <div
-              key={n}
-              className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 animate-pulse"
-            >
-              <div className="flex items-center gap-2">
-                <div className="h-6 w-28 rounded-full bg-slate-100" />
-                <div className="h-6 w-24 rounded-full bg-slate-100" />
-              </div>
-              <div className="h-5 w-4/5 rounded bg-slate-100" />
-              <div className="h-4 w-full rounded bg-slate-100" />
-              <div className="h-4 w-2/3 rounded bg-slate-100" />
-              <div className="pt-3 border-t border-slate-100 flex justify-between">
-                <div className="h-4 w-24 rounded bg-slate-100" />
-                <div className="h-4 w-16 rounded bg-slate-100" />
-              </div>
-            </div>
-          ))}
-        </div>
+        <ContentLoading
+          size="md"
+          title="Memuat Pustaka Kerja..."
+          subtitle="Mengambil daftar dokumen SOP, panduan, dan media pembelajaran..."
+          statusText="Memuat item Pustaka Kerja..."
+        />
       ) : items.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 px-6 py-14 text-center space-y-4">
           <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
@@ -677,6 +665,20 @@ export default function LibraryPage() {
                         <span>{tr("Khusus Department", "Department Only")}</span>
                       </span>
                     )}
+
+                    {(() => {
+                      const apStatus = normalizeApprovalStatus(item.approvalStatus, "Approved");
+                      if (apStatus === "Approved" && !item.canEdit) return null;
+                      const apMeta = getApprovalBadgeMeta(apStatus);
+                      return (
+                        <span
+                          className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${apMeta.badgeClass}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${apMeta.dotClass}`} />
+                          <span>{apMeta.label}</span>
+                        </span>
+                      );
+                    })()}
                   </div>
 
                   {/* Title & Summary */}
@@ -728,6 +730,58 @@ export default function LibraryPage() {
                       {formatShortDate(item.updatedAt)}
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {(() => {
+                        const apSt = normalizeApprovalStatus(item.approvalStatus, "Approved");
+                        if (
+                          item.canEdit &&
+                          (apSt === "Draft" || apSt === "Revision Required" || apSt === "Rejected")
+                        ) {
+                          return (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const r = await submitForApproval({
+                                  entityType: "library",
+                                  entityId: item.id,
+                                });
+                                if (!r.ok) {
+                                  notify({ type: "error", message: r.error || "Gagal mengajukan." });
+                                  return;
+                                }
+                                notify({ type: "success", message: `"${item.title}" diajukan ke Head Admin.` });
+                                void loadLibrary();
+                              }}
+                              className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-semibold inline-flex items-center gap-1 transition"
+                            >
+                              <span>{tr("Ajukan Approval", "Submit Approval")}</span>
+                            </button>
+                          );
+                        }
+                        if (currentUser?.role === "kepala_admin" && apSt !== "Approved") {
+                          return (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const r = await decideApproval({
+                                  entityType: "library",
+                                  entityId: item.id,
+                                  toStatus: "Approved",
+                                });
+                                if (!r.ok) {
+                                  notify({ type: "error", message: r.error || "Gagal menyetujui." });
+                                  return;
+                                }
+                                notify({ type: "success", message: `"${item.title}" disetujui (Approved).` });
+                                void loadLibrary();
+                              }}
+                              className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold inline-flex items-center gap-1 transition"
+                            >
+                              <span>Approve</span>
+                            </button>
+                          );
+                        }
+                        return null;
+                      })()}
                       {item.canEdit && (
                         <>
                           <Link

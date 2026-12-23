@@ -280,7 +280,7 @@ export function TraineeOverviewCharts({
                 onClick={() => setBarMode("scores")}
                 className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap ${
                   effectiveMode === "scores"
-                    ? "bg-white text-slate-900 shadow-2xs"
+                    ? "bg-white text-slate-900 shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -292,7 +292,7 @@ export function TraineeOverviewCharts({
               onClick={() => setBarMode("progress")}
               className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap ${
                 effectiveMode === "progress"
-                  ? "bg-white text-slate-900 shadow-2xs"
+                  ? "bg-white text-slate-900 shadow-sm"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
@@ -304,7 +304,7 @@ export function TraineeOverviewCharts({
                 onClick={() => setBarMode("modules")}
                 className={`px-2.5 py-1.5 rounded-lg transition whitespace-nowrap ${
                   effectiveMode === "modules"
-                    ? "bg-white text-slate-900 shadow-2xs"
+                    ? "bg-white text-slate-900 shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >

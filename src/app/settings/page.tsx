@@ -365,7 +365,7 @@ export default function SettingsMasterAuditPage() {
       {activeTab === "MASTER" && editingMaster && (
         <form
           onSubmit={handleSaveMasterEdit}
-          className="bg-blue-50/70 border border-blue-200 rounded-2xl p-4 sm:p-5 flex flex-wrap items-end gap-3 text-xs shadow-xs"
+          className="bg-blue-50/70 border border-blue-200 rounded-2xl p-4 sm:p-5 flex flex-wrap items-end gap-3 text-xs shadow-sm"
         >
           <div className="font-bold text-blue-900 w-full">
             Mode Edit Master Data ({editingMaster.kind.toUpperCase()} #{editingMaster.id})
@@ -446,462 +446,462 @@ export default function SettingsMasterAuditPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* 1. Master Placement */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
-                <MapPin className="w-3.5 h-3.5 text-rose-500" />
-                Master System Operasi ({placements.filter((p) => p.isActive).length}/{placements.length} Aktif)
-              </h3>
-              <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1 text-xs">
-                {placements.map((p) => (
-                  <div
-                    key={p.id}
-                    className={`p-2 rounded-lg border flex items-center justify-between gap-2 ${p.isActive
-                      ? "bg-slate-50 border-slate-200"
-                      : "bg-slate-100/70 border-slate-200 opacity-70"
-                      }`}
-                  >
-                    <div className="min-w-0">
-                      <span className="font-semibold text-slate-800">{p.placementName}</span>
-                      <span className="text-slate-400 ml-2">({p.region})</span>
-                      {!p.isActive && (
-                        <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-bold">
-                          Arsip
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingMaster({
-                            kind: "placement",
-                            id: p.id,
-                            field1: p.placementName,
-                            field2: p.region,
-                          })
-                        }
-                        className="px-2 py-1 rounded bg-white border border-slate-200 text-blue-700 hover:bg-blue-50 font-semibold"
-                        title="Edit System Operasi"
-                      >
-                        <SquarePen className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const r = toggleMasterPlacementStatus(p.id);
-                          if (!r.ok && r.error) showFeedback("error", r.error);
-                        }}
-                        className={`px-2 py-1 rounded border text-[10px] font-bold inline-flex items-center gap-1 ${p.isActive
-                          ? "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
-                          : "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
-                          }`}
-                      >
-                        <Archive className="w-2.5 h-2.5 shrink-0" />
-                        <span>{p.isActive ? "Arsip" : "Aktifkan"}</span>
-                      </button>
-                      {canDeleteMaster && (
+            {/* 1. Master Placement */}
+            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+                  <MapPin className="w-3.5 h-3.5 text-rose-500" />
+                  Master System Operasi ({placements.filter((p) => p.isActive).length}/{placements.length} Aktif)
+                </h3>
+                <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1 text-xs">
+                  {placements.map((p) => (
+                    <div
+                      key={p.id}
+                      className={`p-2 rounded-lg border flex items-center justify-between gap-2 ${p.isActive
+                        ? "bg-slate-50 border-slate-200"
+                        : "bg-slate-100/70 border-slate-200 opacity-70"
+                        }`}
+                    >
+                      <div className="min-w-0">
+                        <span className="font-semibold text-slate-800">{p.placementName}</span>
+                        <span className="text-slate-400 ml-2">({p.region})</span>
+                        {!p.isActive && (
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-bold">
+                            Arsip
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          disabled={deleteMasterBusy}
-                          onClick={() => requestDeleteMasterInSettings("placements", p.id, p.placementName)}
-                          className="px-2 py-1 rounded bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-50"
-                          title="Hapus Permanen System Operasi"
+                          onClick={() =>
+                            setEditingMaster({
+                              kind: "placement",
+                              id: p.id,
+                              field1: p.placementName,
+                              field2: p.region,
+                            })
+                          }
+                          className="px-2 py-1 rounded bg-white border border-slate-200 text-blue-700 hover:bg-blue-50 font-semibold"
+                          title="Edit System Operasi"
                         >
-                          <Trash2 className="w-3 h-3" />
+                          <SquarePen className="w-3 h-3" />
                         </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const res = addMasterPlacement(
-                  placeName.trim(),
-                  placeRegion.trim() || "Indonesia"
-                );
-                if (res.ok) {
-                  setPlaceName("");
-                  setPlaceRegion("");
-                  showFeedback("success", "System Operasi baru ditambahkan.");
-                } else {
-                  showFeedback("error", res.error || "Gagal menambah System Operasi.");
-                }
-              }}
-              className="pt-3 border-t border-slate-200 space-y-2 text-xs"
-            >
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="Nama Kota/System Operasi baru..."
-                  value={placeName}
-                  onChange={(e) => setPlaceName(e.target.value)}
-                  className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5"
-                  required
-                />
-                <input
-                  type="text"
-                  placeholder="Region (Jabar/Jabodetabek)"
-                  value={placeRegion}
-                  onChange={(e) => setPlaceRegion(e.target.value)}
-                  className="w-40 rounded-lg border border-slate-200 px-2.5 py-1.5"
-                />
-                <button
-                  type="submit"
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1"
-                >
-                  <Plus className="w-3 h-3" /> Tambah
-                </button>
-              </div>
-            </form>
-          </div>
-
-          {/* 2. Master Job Position */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
-                <Briefcase className="w-3.5 h-3.5 text-blue-600" />
-                Master Posisi Jabatan ({jobPositions.filter((p) => p.isActive).length}/{jobPositions.length} Aktif)
-              </h3>
-              <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1 text-xs">
-                {jobPositions.map((jp) => (
-                  <div
-                    key={jp.id}
-                    className={`p-2 rounded-lg border flex items-center justify-between gap-2 ${jp.isActive
-                      ? "bg-slate-50 border-slate-200"
-                      : "bg-slate-100/70 border-slate-200 opacity-70"
-                      }`}
-                  >
-                    <div className="min-w-0">
-                      <span className="font-semibold text-slate-800">{jp.positionName}</span>
-                      <span className="text-slate-400 ml-2">({jp.department})</span>
-                      {!jp.isActive && (
-                        <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-bold">
-                          Arsip
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingMaster({
-                            kind: "position",
-                            id: jp.id,
-                            field1: jp.positionName,
-                            field2: jp.department,
-                          })
-                        }
-                        className="px-2 py-1 rounded bg-white border border-slate-200 text-blue-700 hover:bg-blue-50 font-semibold"
-                      >
-                        <SquarePen className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const r = toggleMasterJobPositionStatus(jp.id);
-                          if (!r.ok && r.error) showFeedback("error", r.error);
-                        }}
-                        className={`px-2 py-1 rounded border text-[10px] font-bold ${jp.isActive
-                          ? "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
-                          : "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
-                          }`}
-                      >
-                        {jp.isActive ? "Arsip" : "Aktifkan"}
-                      </button>
-                      {canDeleteMaster && (
                         <button
                           type="button"
-                          disabled={deleteMasterBusy}
-                          onClick={() => requestDeleteMasterInSettings("positions", jp.id, jp.positionName)}
-                          className="px-2 py-1 rounded bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-50"
-                          title="Hapus Permanen Jabatan"
+                          onClick={() => {
+                            const r = toggleMasterPlacementStatus(p.id);
+                            if (!r.ok && r.error) showFeedback("error", r.error);
+                          }}
+                          className={`px-2 py-1 rounded border text-[10px] font-bold inline-flex items-center gap-1 ${p.isActive
+                            ? "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
+                            : "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
+                            }`}
                         >
-                          <Trash2 className="w-3 h-3" />
+                          <Archive className="w-2.5 h-2.5 shrink-0" />
+                          <span>{p.isActive ? "Arsip" : "Aktifkan"}</span>
                         </button>
-                      )}
+                        {canDeleteMaster && (
+                          <button
+                            type="button"
+                            disabled={deleteMasterBusy}
+                            onClick={() => requestDeleteMasterInSettings("placements", p.id, p.placementName)}
+                            className="px-2 py-1 rounded bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-50"
+                            title="Hapus Permanen System Operasi"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const res = addMasterJobPosition(
-                  posName.trim(),
-                  posDept.trim() || "Technical Operations"
-                );
-                if (res.ok) {
-                  setPosName("");
-                  setPosDept("");
-                  showFeedback("success", "Posisi jabatan baru ditambahkan.");
-                } else {
-                  showFeedback("error", res.error || "Gagal menambah posisi.");
-                }
-              }}
-              className="pt-3 border-t border-slate-200 space-y-2 text-xs"
-            >
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="Nama Posisi baru..."
-                  value={posName}
-                  onChange={(e) => setPosName(e.target.value)}
-                  className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5"
-                  required
-                />
-                <input
-                  type="text"
-                  placeholder="Department"
-                  value={posDept}
-                  onChange={(e) => setPosDept(e.target.value)}
-                  className="w-36 rounded-lg border border-slate-200 px-2.5 py-1.5"
-                />
-                <button
-                  type="submit"
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1"
-                >
-                  <Plus className="w-3 h-3" /> Tambah
-                </button>
-              </div>
-            </form>
-          </div>
-
-          {/* 3. Master Job Level */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
-                <Layers className="w-3.5 h-3.5 text-amber-600" />
-                Master Level Jabatan ({jobLevels.filter((l) => l.isActive).length}/{jobLevels.length} Aktif)
-              </h3>
-              <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1 text-xs">
-                {jobLevels.map((jl) => (
-                  <div
-                    key={jl.id}
-                    className={`p-2 rounded-lg border flex items-center justify-between gap-2 ${jl.isActive
-                      ? "bg-slate-50 border-slate-200"
-                      : "bg-slate-100/70 border-slate-200 opacity-70"
-                      }`}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const res = addMasterPlacement(
+                    placeName.trim(),
+                    placeRegion.trim() || "Indonesia"
+                  );
+                  if (res.ok) {
+                    setPlaceName("");
+                    setPlaceRegion("");
+                    showFeedback("success", "System Operasi baru ditambahkan.");
+                  } else {
+                    showFeedback("error", res.error || "Gagal menambah System Operasi.");
+                  }
+                }}
+                className="pt-3 border-t border-slate-200 space-y-2 text-xs"
+              >
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    placeholder="Nama Kota/System Operasi baru..."
+                    value={placeName}
+                    onChange={(e) => setPlaceName(e.target.value)}
+                    className="flex-1 min-w-0 rounded-lg border border-slate-200 px-2.5 py-1.5"
+                    required
+                  />
+                  <input
+                    type="text"
+                    placeholder="Region (Jabar/Jabodetabek)"
+                    value={placeRegion}
+                    onChange={(e) => setPlaceRegion(e.target.value)}
+                    className="w-full sm:w-40 rounded-lg border border-slate-200 px-2.5 py-1.5"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3 py-1.5 rounded-lg flex items-center justify-center gap-1 shrink-0"
                   >
-                    <div>
-                      <span className="font-semibold text-slate-800">{jl.levelName}</span>
-                      <span className="font-mono text-slate-400 ml-2">Rank {jl.levelRank}</span>
-                      {!jl.isActive && (
-                        <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-bold">
-                          Arsip
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingMaster({
-                            kind: "level",
-                            id: jl.id,
-                            field1: jl.levelName,
-                            field2: String(jl.levelRank),
-                          })
-                        }
-                        className="px-2 py-1 rounded bg-white border border-slate-200 text-blue-700 hover:bg-blue-50 font-semibold"
-                      >
-                        <SquarePen className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const r = toggleMasterJobLevelStatus(jl.id);
-                          if (!r.ok && r.error) showFeedback("error", r.error);
-                        }}
-                        className={`px-2 py-1 rounded border text-[10px] font-bold ${jl.isActive
-                          ? "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
-                          : "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
-                          }`}
-                      >
-                        {jl.isActive ? "Arsip" : "Aktifkan"}
-                      </button>
-                      {canDeleteMaster && (
+                    <Plus className="w-3 h-3" /> Tambah
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* 2. Master Job Position */}
+            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+                  <Briefcase className="w-3.5 h-3.5 text-blue-600" />
+                  Master Posisi Jabatan ({jobPositions.filter((p) => p.isActive).length}/{jobPositions.length} Aktif)
+                </h3>
+                <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1 text-xs">
+                  {jobPositions.map((jp) => (
+                    <div
+                      key={jp.id}
+                      className={`p-2 rounded-lg border flex items-center justify-between gap-2 ${jp.isActive
+                        ? "bg-slate-50 border-slate-200"
+                        : "bg-slate-100/70 border-slate-200 opacity-70"
+                        }`}
+                    >
+                      <div className="min-w-0">
+                        <span className="font-semibold text-slate-800">{jp.positionName}</span>
+                        <span className="text-slate-400 ml-2">({jp.department})</span>
+                        {!jp.isActive && (
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-bold">
+                            Arsip
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          disabled={deleteMasterBusy}
-                          onClick={() => requestDeleteMasterInSettings("levels", jl.id, jl.levelName)}
-                          className="px-2 py-1 rounded bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-50"
-                          title="Hapus Permanen Level"
+                          onClick={() =>
+                            setEditingMaster({
+                              kind: "position",
+                              id: jp.id,
+                              field1: jp.positionName,
+                              field2: jp.department,
+                            })
+                          }
+                          className="px-2 py-1 rounded bg-white border border-slate-200 text-blue-700 hover:bg-blue-50 font-semibold"
                         >
-                          <Trash2 className="w-3 h-3" />
+                          <SquarePen className="w-3 h-3" />
                         </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const res = addMasterJobLevel(lvlName.trim(), lvlRank);
-                if (res.ok) {
-                  setLvlName("");
-                  showFeedback("success", "Level jabatan baru ditambahkan.");
-                } else {
-                  showFeedback("error", res.error || "Gagal menambah level.");
-                }
-              }}
-              className="pt-3 border-t border-slate-200 space-y-2 text-xs"
-            >
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="Nama Level (misal: Lead Tech)"
-                  value={lvlName}
-                  onChange={(e) => setLvlName(e.target.value)}
-                  className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5"
-                  required
-                />
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={lvlRank}
-                  onChange={(e) => setLvlRank(Number(e.target.value))}
-                  className="w-20 rounded-lg border border-slate-200 px-2.5 py-1.5"
-                />
-                <button
-                  type="submit"
-                  className="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1"
-                >
-                  <Plus className="w-3 h-3" /> Tambah
-                </button>
-              </div>
-            </form>
-          </div>
-
-          {/* 4. Master Company */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
-                <Building2 className="w-3.5 h-3.5 text-emerald-600" />
-                Master Company ({companies.filter((c) => c.isActive).length}/{companies.length} Aktif)
-              </h3>
-              <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1 text-xs">
-                {companies.map((c) => (
-                  <div
-                    key={c.id}
-                    className={`p-2 rounded-lg border flex items-center justify-between gap-2 ${c.isActive
-                      ? "bg-slate-50 border-slate-200"
-                      : "bg-slate-100/70 border-slate-200 opacity-70"
-                      }`}
-                  >
-                    <div className="min-w-0">
-                      <span className="font-mono text-emerald-700 font-bold mr-2">
-                        {c.companyCode}
-                      </span>
-                      <span className="font-semibold text-slate-800">{c.companyName}</span>
-                      {!c.isActive && (
-                        <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-bold">
-                          Arsip
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingMaster({
-                            kind: "company",
-                            id: c.id,
-                            field1: c.companyCode,
-                            field2: c.companyName,
-                          })
-                        }
-                        className="px-2 py-1 rounded bg-white border border-slate-200 text-blue-700 hover:bg-blue-50 font-semibold"
-                      >
-                        <SquarePen className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const r = toggleMasterCompanyStatus(c.id);
-                          if (!r.ok && r.error) showFeedback("error", r.error);
-                        }}
-                        className={`px-2 py-1 rounded border text-[10px] font-bold ${c.isActive
-                          ? "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
-                          : "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
-                          }`}
-                      >
-                        {c.isActive ? "Arsip" : "Aktifkan"}
-                      </button>
-                      {canDeleteMaster && (
                         <button
                           type="button"
-                          disabled={deleteMasterBusy}
-                          onClick={() => requestDeleteMasterInSettings("companies", c.id, c.companyName)}
-                          className="px-2 py-1 rounded bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-50"
-                          title="Hapus Permanen Perusahaan"
+                          onClick={() => {
+                            const r = toggleMasterJobPositionStatus(jp.id);
+                            if (!r.ok && r.error) showFeedback("error", r.error);
+                          }}
+                          className={`px-2 py-1 rounded border text-[10px] font-bold ${jp.isActive
+                            ? "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
+                            : "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
+                            }`}
                         >
-                          <Trash2 className="w-3 h-3" />
+                          {jp.isActive ? "Arsip" : "Aktifkan"}
                         </button>
-                      )}
+                        {canDeleteMaster && (
+                          <button
+                            type="button"
+                            disabled={deleteMasterBusy}
+                            onClick={() => requestDeleteMasterInSettings("positions", jp.id, jp.positionName)}
+                            className="px-2 py-1 rounded bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-50"
+                            title="Hapus Permanen Jabatan"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const res = addMasterJobPosition(
+                    posName.trim(),
+                    posDept.trim() || "Technical Operations"
+                  );
+                  if (res.ok) {
+                    setPosName("");
+                    setPosDept("");
+                    showFeedback("success", "Posisi jabatan baru ditambahkan.");
+                  } else {
+                    showFeedback("error", res.error || "Gagal menambah posisi.");
+                  }
+                }}
+                className="pt-3 border-t border-slate-200 space-y-2 text-xs"
+              >
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    placeholder="Nama Posisi baru..."
+                    value={posName}
+                    onChange={(e) => setPosName(e.target.value)}
+                    className="flex-1 min-w-0 rounded-lg border border-slate-200 px-2.5 py-1.5"
+                    required
+                  />
+                  <input
+                    type="text"
+                    placeholder="Department"
+                    value={posDept}
+                    onChange={(e) => setPosDept(e.target.value)}
+                    className="w-full sm:w-36 rounded-lg border border-slate-200 px-2.5 py-1.5"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3 py-1.5 rounded-lg flex items-center justify-center gap-1 shrink-0"
+                  >
+                    <Plus className="w-3 h-3" /> Tambah
+                  </button>
+                </div>
+              </form>
             </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const res = addMasterCompany(
-                  compCode.trim() || `CMP-${companies.length + 1}`,
-                  compName.trim()
-                );
-                if (res.ok) {
-                  setCompCode("");
-                  setCompName("");
-                  showFeedback("success", "Perusahaan mitra baru ditambahkan.");
-                } else {
-                  showFeedback("error", res.error || "Gagal menambah perusahaan.");
-                }
-              }}
-              className="pt-3 border-t border-slate-200 space-y-2 text-xs"
-            >
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="Kode (CMP-XX)"
-                  value={compCode}
-                  onChange={(e) => setCompCode(e.target.value)}
-                  className="w-28 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono"
-                />
-                <input
-                  type="text"
-                  placeholder="Nama PT / Mitra baru..."
-                  value={compName}
-                  onChange={(e) => setCompName(e.target.value)}
-                  className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5"
-                  required
-                />
-                <button
-                  type="submit"
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1"
-                >
-                  <Plus className="w-3 h-3" /> Tambah
-                </button>
-              </div>
-            </form>
-          </div>
 
-          {/* 5. Master Training Name */}
-          <div className="md:col-span-2">
-            <MasterTrainingProgramCard
-              canManage={can("manage_training_programs")}
-              onFeedback={showFeedback}
-            />
-          </div>
+            {/* 3. Master Job Level */}
+            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+                  <Layers className="w-3.5 h-3.5 text-amber-600" />
+                  Master Level Jabatan ({jobLevels.filter((l) => l.isActive).length}/{jobLevels.length} Aktif)
+                </h3>
+                <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1 text-xs">
+                  {jobLevels.map((jl) => (
+                    <div
+                      key={jl.id}
+                      className={`p-2 rounded-lg border flex items-center justify-between gap-2 ${jl.isActive
+                        ? "bg-slate-50 border-slate-200"
+                        : "bg-slate-100/70 border-slate-200 opacity-70"
+                        }`}
+                    >
+                      <div>
+                        <span className="font-semibold text-slate-800">{jl.levelName}</span>
+                        <span className="font-mono text-slate-400 ml-2">Rank {jl.levelRank}</span>
+                        {!jl.isActive && (
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-bold">
+                            Arsip
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingMaster({
+                              kind: "level",
+                              id: jl.id,
+                              field1: jl.levelName,
+                              field2: String(jl.levelRank),
+                            })
+                          }
+                          className="px-2 py-1 rounded bg-white border border-slate-200 text-blue-700 hover:bg-blue-50 font-semibold"
+                        >
+                          <SquarePen className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const r = toggleMasterJobLevelStatus(jl.id);
+                            if (!r.ok && r.error) showFeedback("error", r.error);
+                          }}
+                          className={`px-2 py-1 rounded border text-[10px] font-bold ${jl.isActive
+                            ? "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
+                            : "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
+                            }`}
+                        >
+                          {jl.isActive ? "Arsip" : "Aktifkan"}
+                        </button>
+                        {canDeleteMaster && (
+                          <button
+                            type="button"
+                            disabled={deleteMasterBusy}
+                            onClick={() => requestDeleteMasterInSettings("levels", jl.id, jl.levelName)}
+                            className="px-2 py-1 rounded bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-50"
+                            title="Hapus Permanen Level"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const res = addMasterJobLevel(lvlName.trim(), lvlRank);
+                  if (res.ok) {
+                    setLvlName("");
+                    showFeedback("success", "Level jabatan baru ditambahkan.");
+                  } else {
+                    showFeedback("error", res.error || "Gagal menambah level.");
+                  }
+                }}
+                className="pt-3 border-t border-slate-200 space-y-2 text-xs"
+              >
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="Nama Level (misal: Lead Tech)"
+                    value={lvlName}
+                    onChange={(e) => setLvlName(e.target.value)}
+                    className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5"
+                    required
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={lvlRank}
+                    onChange={(e) => setLvlRank(Number(e.target.value))}
+                    className="w-20 rounded-lg border border-slate-200 px-2.5 py-1.5"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" /> Tambah
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* 4. Master Company */}
+            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+                  <Building2 className="w-3.5 h-3.5 text-emerald-600" />
+                  Master Company ({companies.filter((c) => c.isActive).length}/{companies.length} Aktif)
+                </h3>
+                <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1 text-xs">
+                  {companies.map((c) => (
+                    <div
+                      key={c.id}
+                      className={`p-2 rounded-lg border flex items-center justify-between gap-2 ${c.isActive
+                        ? "bg-slate-50 border-slate-200"
+                        : "bg-slate-100/70 border-slate-200 opacity-70"
+                        }`}
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono text-emerald-700 font-bold mr-2">
+                          {c.companyCode}
+                        </span>
+                        <span className="font-semibold text-slate-800">{c.companyName}</span>
+                        {!c.isActive && (
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-bold">
+                            Arsip
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingMaster({
+                              kind: "company",
+                              id: c.id,
+                              field1: c.companyCode,
+                              field2: c.companyName,
+                            })
+                          }
+                          className="px-2 py-1 rounded bg-white border border-slate-200 text-blue-700 hover:bg-blue-50 font-semibold"
+                        >
+                          <SquarePen className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const r = toggleMasterCompanyStatus(c.id);
+                            if (!r.ok && r.error) showFeedback("error", r.error);
+                          }}
+                          className={`px-2 py-1 rounded border text-[10px] font-bold ${c.isActive
+                            ? "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
+                            : "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
+                            }`}
+                        >
+                          {c.isActive ? "Arsip" : "Aktifkan"}
+                        </button>
+                        {canDeleteMaster && (
+                          <button
+                            type="button"
+                            disabled={deleteMasterBusy}
+                            onClick={() => requestDeleteMasterInSettings("companies", c.id, c.companyName)}
+                            className="px-2 py-1 rounded bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-50"
+                            title="Hapus Permanen Perusahaan"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const res = addMasterCompany(
+                    compCode.trim() || `CMP-${companies.length + 1}`,
+                    compName.trim()
+                  );
+                  if (res.ok) {
+                    setCompCode("");
+                    setCompName("");
+                    showFeedback("success", "Perusahaan mitra baru ditambahkan.");
+                  } else {
+                    showFeedback("error", res.error || "Gagal menambah perusahaan.");
+                  }
+                }}
+                className="pt-3 border-t border-slate-200 space-y-2 text-xs"
+              >
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    placeholder="Kode (CMP-XX)"
+                    value={compCode}
+                    onChange={(e) => setCompCode(e.target.value)}
+                    className="w-full sm:w-28 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Nama PT / Mitra baru..."
+                    value={compName}
+                    onChange={(e) => setCompName(e.target.value)}
+                    className="flex-1 min-w-0 rounded-lg border border-slate-200 px-2.5 py-1.5"
+                    required
+                  />
+                  <button
+                    type="submit"
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-1.5 rounded-lg flex items-center justify-center gap-1 shrink-0"
+                  >
+                    <Plus className="w-3 h-3" /> Tambah
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* 5. Master Training Name */}
+            <div className="md:col-span-2">
+              <MasterTrainingProgramCard
+                canManage={can("manage_training_programs")}
+                onFeedback={showFeedback}
+              />
+            </div>
           </div>
         </div>
       )}
@@ -919,14 +919,14 @@ export default function SettingsMasterAuditPage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <div className="relative">
+              <div className="relative flex-1 sm:flex-none">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   placeholder="Cari aktor, aksi, entitas..."
                   value={auditSearch}
                   onChange={(e) => setAuditSearch(e.target.value)}
-                  className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 w-56"
+                  className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 w-full sm:w-56"
                 />
               </div>
               <select
@@ -1004,7 +1004,7 @@ export default function SettingsMasterAuditPage() {
           onClick={(e) => {
             if (e.target === e.currentTarget) setSelectedAuditItem(null);
           }}
-         role="dialog" aria-modal="true">
+          role="dialog" aria-modal="true">
           <div className="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 border border-slate-200 shadow-2xl text-xs">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
@@ -1073,7 +1073,7 @@ export default function SettingsMasterAuditPage() {
           onClick={(e) => {
             if (e.target === e.currentTarget && !deleteMasterBusy) setDeleteMasterPending(null);
           }}
-         role="dialog" aria-modal="true">
+          role="dialog" aria-modal="true">
           <form
             onSubmit={confirmDeleteMasterWithReassign}
             className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 border border-slate-200 shadow-2xl text-xs"

@@ -38,6 +38,7 @@ import {
   SearchableSelect,
 } from "@/components/repository";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
+import { formatOptionalMinutes } from "@/lib/lms-audience";
 
 type CurrTab = "modules" | "materials" | "programs" | "weights";
 
@@ -442,7 +443,9 @@ export default function RepositoryCurriculumPage() {
       header: "Tipe & Durasi",
       render: (mat) => (
         <span className="font-medium text-slate-700">
-          {mat.contentType} • {mat.estimatedMinutes} mnt
+          {[mat.contentType, formatOptionalMinutes(mat.estimatedMinutes, "short")]
+            .filter(Boolean)
+            .join(" • ")}
         </span>
       ),
     },

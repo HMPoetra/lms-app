@@ -87,7 +87,7 @@ export const QUIZ_CATEGORY_META: Record<QuizCategory, QuizCategoryVisualMeta> = 
   "Pilihan Ganda": {
     shortBadge: "Quiz",
     title: "Quiz Pilihan Ganda",
-    subtitle: "Evaluasi objektif pilihan ganda (default Aâ€“D, opsi fleksibel) + bobot per soal.",
+    subtitle: "Evaluasi objektif pilihan ganda (default A–D, opsi fleksibel) + bobot per soal.",
     ctaLabel: "Detail",
     modalHeading: "Form Quiz Pilihan Ganda, Builder Soal & Data Pengisi",
     icon: ListChecks,
@@ -245,8 +245,8 @@ interface RespondentIdentityPickerProps {
   onChange: (next: RespondentFormState) => void;
   enrollments: UserTrainingEnrollment[];
   selectedModuleId: number;
-  getPlacementName: (id: number) => string;
-  getCompanyName: (id: number) => string;
+  getPlacementName: (id?: number | null) => string;
+  getCompanyName: (id?: number | null) => string;
 }
 
 export const RespondentIdentityPicker: React.FC<RespondentIdentityPickerProps> = ({
@@ -335,7 +335,7 @@ export const RespondentIdentityPicker: React.FC<RespondentIdentityPickerProps> =
           >
             {sortedEnrollments.map((enr) => (
               <option key={enr.id} value={enr.id}>
-                {enr.fullName} â€” {getPlacementName(enr.placementId)} (
+                {enr.fullName} — {getPlacementName(enr.placementId)} (
                 {enr.moduleId === selectedModuleId ? "Peserta Modul Ini" : `Modul #${enr.moduleId}`})
               </option>
             ))}
@@ -344,7 +344,7 @@ export const RespondentIdentityPicker: React.FC<RespondentIdentityPickerProps> =
             <div className="text-[11px] text-slate-600">
               System Operasi / Instansi:{" "}
               <strong>
-                {getPlacementName(selectedEnr.placementId)} â€¢{" "}
+                {getPlacementName(selectedEnr.placementId)} •{" "}
                 {getCompanyName(selectedEnr.companyId)}
               </strong>
             </div>
@@ -381,7 +381,7 @@ export const RespondentIdentityPicker: React.FC<RespondentIdentityPickerProps> =
               type="text"
               value={value.manualUnit}
               onChange={(e) => onChange({ ...value, manualUnit: e.target.value })}
-              placeholder="Contoh: Bandung Dago â€¢ PT Link Net"
+              placeholder="Contoh: Bandung Dago • PT Link Net"
               className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
@@ -519,9 +519,9 @@ export const SameLinkRemedialControl: React.FC<SameLinkRemedialControlProps> = (
       {value.isRemedial && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-purple-200/80">
           <p className="text-[11px] text-purple-900 leading-relaxed">
-            Menggunakan link yang sama â€” pada tabel pengisi akan muncul{" "}
+            Menggunakan link yang sama — pada tabel pengisi akan muncul{" "}
             <strong>mark REMEDIAL #{nextRemedialNum}</strong> beserta perbandingan{" "}
-            <strong>Nilai Sebelum â†’ Nilai Sesudah</strong>.
+            <strong>Nilai Sebelum → Nilai Sesudah</strong>.
           </p>
           <div className="flex items-center gap-1.5 shrink-0">
             <label className="text-[11px] font-bold text-purple-900 whitespace-nowrap">
@@ -554,8 +554,8 @@ interface TrainerManualGradePanelProps {
   onRespondentChange: (next: RespondentFormState) => void;
   enrollments: UserTrainingEnrollment[];
   submissions: AssessmentSubmissionRecord[];
-  getPlacementName: (id: number) => string;
-  getCompanyName: (id: number) => string;
+  getPlacementName: (id?: number | null) => string;
+  getCompanyName: (id?: number | null) => string;
   onSaveManualGrade: (payload: {
     score: number;
     isRemedial: boolean;
@@ -623,7 +623,7 @@ export const TrainerManualGradePanel: React.FC<TrainerManualGradePanelProps> = (
             <span>Input Nilai Manual Trainer</span>
           </div>
           <h3 className="text-sm font-bold text-slate-900 mt-1.5">
-            Input Nilai Langsung {category} â€” {quizTitle}
+            Input Nilai Langsung {category} — {quizTitle}
           </h3>
           <p className="text-[11px] text-slate-500 mt-0.5">
             Gunakan form ini untuk menginput nilai secara manual oleh Trainer (hasil ujian offline,
@@ -661,7 +661,7 @@ export const TrainerManualGradePanel: React.FC<TrainerManualGradePanelProps> = (
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end bg-white p-4 rounded-xl border border-slate-200">
         <div className="sm:col-span-4">
           <label className="block font-semibold text-slate-700 mb-1">
-            {remedialState.isRemedial ? "Nilai Sesudah Remedial (0â€“100)" : "Nilai Manual Trainer (0â€“100)"}{" "}
+            {remedialState.isRemedial ? "Nilai Sesudah Remedial (0–100)" : "Nilai Manual Trainer (0–100)"}{" "}
             <span className="text-rose-600">*</span>
           </label>
           <input
@@ -728,7 +728,7 @@ export const TrainerManualGradePanel: React.FC<TrainerManualGradePanelProps> = (
           {remedialState.isRemedial ? <RefreshCw className="w-3.5 h-3.5" /> : <SquarePen className="w-3.5 h-3.5" />}
           <span>
             {remedialState.isRemedial
-              ? "Simpan Nilai Remedial (Sebelum â†’ Sesudah)"
+              ? "Simpan Nilai Remedial (Sebelum → Sesudah)"
               : "Simpan Nilai Manual Trainer"}
           </span>
         </button>
@@ -931,7 +931,7 @@ export const CardSubmissionTable: React.FC<CardSubmissionTableProps> = ({
               type="button"
               onClick={() => setScope("module")}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${scope === "module"
-                ? "bg-white text-slate-900 shadow-xs"
+                ? "bg-white text-slate-900 shadow-sm"
                 : "text-slate-600 hover:text-slate-900"
                 }`}
             >
@@ -941,7 +941,7 @@ export const CardSubmissionTable: React.FC<CardSubmissionTableProps> = ({
               type="button"
               onClick={() => setScope("all")}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${scope === "all"
-                ? "bg-white text-slate-900 shadow-xs"
+                ? "bg-white text-slate-900 shadow-sm"
                 : "text-slate-600 hover:text-slate-900"
                 }`}
             >
@@ -954,7 +954,7 @@ export const CardSubmissionTable: React.FC<CardSubmissionTableProps> = ({
               type="button"
               onClick={() => setStatusFilter("all")}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${statusFilter === "all"
-                ? "bg-white text-slate-900 shadow-xs"
+                ? "bg-white text-slate-900 shadow-sm"
                 : "text-slate-600 hover:text-slate-900"
                 }`}
             >
@@ -964,7 +964,7 @@ export const CardSubmissionTable: React.FC<CardSubmissionTableProps> = ({
               type="button"
               onClick={() => setStatusFilter("remedial")}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${statusFilter === "remedial"
-                ? "bg-purple-600 text-white shadow-xs"
+                ? "bg-purple-600 text-white shadow-sm"
                 : "text-purple-700 hover:bg-purple-50"
                 }`}
             >
@@ -974,7 +974,7 @@ export const CardSubmissionTable: React.FC<CardSubmissionTableProps> = ({
               type="button"
               onClick={() => setStatusFilter("manual")}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${statusFilter === "manual"
-                ? "bg-slate-900 text-white shadow-xs"
+                ? "bg-slate-900 text-white shadow-sm"
                 : "text-slate-700 hover:bg-slate-200/70"
                 }`}
             >
@@ -1031,7 +1031,7 @@ export const CardSubmissionTable: React.FC<CardSubmissionTableProps> = ({
                   <th className="py-3 px-3.5">Pengisi &amp; Unit</th>
                   <th className="py-3 px-3">Modul</th>
                   <th className="py-3 px-3">Detail Hasil Pengisian</th>
-                  <th className="py-3 px-3 text-center">Skor (Sebelum â†’ Sesudah)</th>
+                  <th className="py-3 px-3 text-center">Skor (Sebelum → Sesudah)</th>
                   <th className="py-3 px-3">Waktu Isi</th>
                   <th className="py-3 px-3 text-center">Status</th>
                   <th className="py-3 px-3.5 text-right">Aksi</th>
@@ -1172,7 +1172,7 @@ export const CardSubmissionTable: React.FC<CardSubmissionTableProps> = ({
                       <td className="py-2.5 px-3 text-center whitespace-nowrap">
                         {hasRemedialScores ? (
                           <div className="inline-flex flex-col items-center gap-1">
-                            <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white border border-purple-200 shadow-2xs">
+                            <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white border border-purple-200 shadow-sm">
                               <span
                                 className="text-[11px] font-extrabold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded"
                                 title="Nilai Sebelum Remedial"
@@ -1233,7 +1233,7 @@ export const CardSubmissionTable: React.FC<CardSubmissionTableProps> = ({
                               }`}
                           >
                             <RefreshCw className="w-2.5 h-2.5" />
-                            {passed ? "Remedial â€¢ Lulus" : "Remedial â€¢ Belum Tuntas"}
+                            {passed ? "Remedial • Lulus" : "Remedial • Belum Tuntas"}
                           </span>
                         ) : passed ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
@@ -1323,7 +1323,7 @@ export const CardSubmissionTable: React.FC<CardSubmissionTableProps> = ({
                   {editingRow.participantName}
                 </h4>
                 <p className="text-[11px] text-slate-500">
-                  {editingRow.category} â€¢ Nilai saat ini:{" "}
+                  {editingRow.category} • Nilai saat ini:{" "}
                   <strong className="text-slate-900">{editingRow.score}</strong>
                 </p>
               </div>
@@ -1350,7 +1350,7 @@ export const CardSubmissionTable: React.FC<CardSubmissionTableProps> = ({
               />
               <span className="inline-flex items-center gap-1.5">
                 <RefreshCw className="w-3 h-3 text-purple-600" />
-                <span>Tandai sebagai Remedial (Tampilkan Nilai Sebelum â†’ Sesudah)</span>
+                <span>Tandai sebagai Remedial (Tampilkan Nilai Sebelum → Sesudah)</span>
               </span>
             </label>
 
@@ -1358,7 +1358,7 @@ export const CardSubmissionTable: React.FC<CardSubmissionTableProps> = ({
               {editIsRemedial && (
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Nilai Sebelum (0â€“100)
+                    Nilai Sebelum (0–100)
                   </label>
                   <input
                     type="number"
@@ -1373,7 +1373,7 @@ export const CardSubmissionTable: React.FC<CardSubmissionTableProps> = ({
               )}
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  {editIsRemedial ? "Nilai Sesudah (0â€“100)" : "Nilai Manual Baru (0â€“100)"}
+                  {editIsRemedial ? "Nilai Sesudah (0–100)" : "Nilai Manual Baru (0–100)"}
                 </label>
                 <input
                   type="number"
@@ -1428,8 +1428,8 @@ export interface QuizParticipantScoreTableProps {
   submissions: AssessmentSubmissionRecord[];
   modules: ModuleItem[];
   selectedModuleId: number;
-  getCompanyName: (id: number) => string;
-  getPlacementName: (id: number) => string;
+  getCompanyName: (id?: number | null) => string;
+  getPlacementName: (id?: number | null) => string;
   onInspect: (sub: AssessmentSubmissionRecord) => void;
   onEditScore?: (
     submissionId: number,
@@ -1633,6 +1633,12 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
         trainerNote: editNote.trim(),
         markAsManualTrainer: true,
       });
+      notify({
+        type: "success",
+        title: "Nilai Diperbarui",
+        message: `Nilai ${editingTarget.submission.participantName} disimpan (${nextScore}).`,
+        category: "Penilaian",
+      });
     } else if (editingTarget.rosterRow && onCreateManualScore) {
       onCreateManualScore({
         enrollment: editingTarget.rosterRow.enrollment,
@@ -1643,6 +1649,12 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
         trainerNote: editNote.trim(),
         isRemedial: editIsRemedial,
         scoreBefore: editIsRemedial ? parsedBefore : undefined,
+      });
+      notify({
+        type: "success",
+        title: "Nilai Manual Ditambahkan",
+        message: `Nilai ${editingTarget.rosterRow.participantName} disimpan (${nextScore}).`,
+        category: "Penilaian",
       });
     }
     setEditingTarget(null);
@@ -1713,11 +1725,11 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
               Rekap Nilai Seluruh Peserta
             </span>
             <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">
-              {quizPackage.category} â€¢ KKM {kkm}%
+              {quizPackage.category} • KKM {kkm}%
             </span>
           </div>
           <h3 className="text-base sm:text-lg font-extrabold text-slate-900 mt-1.5">
-            Daftar Nilai &amp; Jawaban Seluruh Peserta â€” {quizPackage.title}
+            Daftar Nilai &amp; Jawaban Seluruh Peserta — {quizPackage.title}
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
             Menampilkan semua peserta terdaftar beserta nilai, letak kesalahan, dan tombol detail isi jawaban dalam satu tabel utuh.
@@ -1810,7 +1822,7 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
         <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200/80">
           <div className="text-[10px] font-bold uppercase text-rose-700">Remedial / Belum</div>
           <div className="text-lg font-black text-rose-800 tabular-nums mt-0.5">
-            {stats.remedialCount} Rem â€¢ {stats.notTakenCount} Blm
+            {stats.remedialCount} Rem • {stats.notTakenCount} Blm
           </div>
         </div>
         <div className="p-3 rounded-xl bg-purple-50/70 border border-purple-200/80 col-span-2 sm:col-span-1">
@@ -1830,7 +1842,7 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
               onClick={() => setViewMode("roster")}
               className={`px-3 py-1 rounded-lg transition ${
                 viewMode === "roster"
-                  ? "bg-white text-slate-900 shadow-xs"
+                  ? "bg-white text-slate-900 shadow-sm"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
@@ -1841,7 +1853,7 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
               onClick={() => setViewMode("attempts")}
               className={`px-3 py-1 rounded-lg transition ${
                 viewMode === "attempts"
-                  ? "bg-white text-slate-900 shadow-xs"
+                  ? "bg-white text-slate-900 shadow-sm"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
@@ -1856,7 +1868,7 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
                 onClick={() => setModuleScope("all_linked")}
                 className={`px-2.5 py-1 rounded-lg transition ${
                   moduleScope === "all_linked"
-                    ? "bg-white text-slate-900 shadow-xs"
+                    ? "bg-white text-slate-900 shadow-sm"
                     : "text-slate-600"
                 }`}
               >
@@ -1867,7 +1879,7 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
                 onClick={() => setModuleScope("selected")}
                 className={`px-2.5 py-1 rounded-lg transition ${
                   moduleScope === "selected"
-                    ? "bg-white text-slate-900 shadow-xs"
+                    ? "bg-white text-slate-900 shadow-sm"
                     : "text-slate-600"
                 }`}
               >
@@ -2163,7 +2175,7 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
                                 {row.allSubmissions.map((att, aIdx) => (
                                   <div
                                     key={att.id}
-                                    className="inline-flex items-center rounded-lg bg-white border border-slate-200 text-xs shadow-2xs overflow-hidden"
+                                    className="inline-flex items-center rounded-lg bg-white border border-slate-200 text-xs shadow-sm overflow-hidden"
                                   >
                                     <button
                                       type="button"
@@ -2372,7 +2384,7 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
                     editingTarget.rosterRow?.participantName}
                 </h4>
                 <p className="text-[11px] text-slate-500">
-                  {quizPackage.category} â€¢ KKM {kkm}%
+                  {quizPackage.category} • KKM {kkm}%
                 </p>
               </div>
               <button
@@ -2400,14 +2412,14 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
                 }}
                 className="rounded border-purple-400 text-purple-600 focus:ring-purple-500"
               />
-              <span>Tandai sebagai Remedial (Nilai Sebelum â†’ Sesudah)</span>
+              <span>Tandai sebagai Remedial (Nilai Sebelum → Sesudah)</span>
             </label>
 
             <div className={`grid gap-3 ${editIsRemedial ? "grid-cols-2" : "grid-cols-1"}`}>
               {editIsRemedial && (
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Nilai Sebelum (0â€“100)
+                    Nilai Sebelum (0–100)
                   </label>
                   <input
                     type="number"
@@ -2422,7 +2434,7 @@ export const QuizParticipantScoreTable: React.FC<QuizParticipantScoreTableProps>
               )}
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  {editIsRemedial ? "Nilai Sesudah (0â€“100)" : "Nilai (0â€“100)"}
+                  {editIsRemedial ? "Nilai Sesudah (0–100)" : "Nilai (0–100)"}
                 </label>
                 <input
                   type="number"
@@ -2719,11 +2731,11 @@ export const QuizQuestionBankTable: React.FC<QuizQuestionBankTableProps> = ({
               Tabel Daftar Isi Soal ({totalItems} Butir)
             </span>
             <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold">
-              {quizPackage.category} â€¢ KKM {quizPackage.passingGrade}%
+              {quizPackage.category} • KKM {quizPackage.passingGrade}%
             </span>
           </div>
           <h2 className="text-base sm:text-lg font-extrabold text-slate-900 mt-1.5">
-            Daftar Soal &amp; Konten Evaluasi â€” {quizPackage.title}
+            Daftar Soal &amp; Konten Evaluasi — {quizPackage.title}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             Seluruh butir soal, kunci jawaban, bobot nilai, dan ringkasan kesalahan peserta ditampilkan langsung dalam tabel di bagian utama/atas.
@@ -2735,7 +2747,7 @@ export const QuizQuestionBankTable: React.FC<QuizQuestionBankTableProps> = ({
             <button
               type="button"
               onClick={onJumpToBuilder}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition shadow-sm"
             >
               <Plus className="w-3.5 h-3.5 text-emerald-400" />
               <span>Tambah Soal di Form Builder</span>
@@ -2743,7 +2755,7 @@ export const QuizQuestionBankTable: React.FC<QuizQuestionBankTableProps> = ({
           )}
           <Link
             href={detailSoalHref}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-2xs transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition"
           >
             <BarChart3 className="w-3.5 h-3.5" />
             <span>Laporan Detail Quiz</span>
@@ -2765,7 +2777,7 @@ export const QuizQuestionBankTable: React.FC<QuizQuestionBankTableProps> = ({
                 onClick={() => handleToggleWeightMode("auto")}
                 className={`px-2.5 py-1 rounded-md transition ${
                   activeWeightMode === "auto"
-                    ? "bg-blue-600 text-white shadow-2xs"
+                    ? "bg-blue-600 text-white shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -2776,7 +2788,7 @@ export const QuizQuestionBankTable: React.FC<QuizQuestionBankTableProps> = ({
                 onClick={() => handleToggleWeightMode("manual")}
                 className={`px-2.5 py-1 rounded-md transition ${
                   activeWeightMode === "manual"
-                    ? "bg-white text-slate-900 shadow-2xs"
+                    ? "bg-white text-slate-900 shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -2888,7 +2900,7 @@ export const QuizQuestionBankTable: React.FC<QuizQuestionBankTableProps> = ({
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
                             <span>
-                              Edit Pilihan Jawaban (Aâ€“{getMcOptionLetter(editMcOpts.length - 1)}) &amp; Kunci:
+                              Edit Pilihan Jawaban (A–{getMcOptionLetter(editMcOpts.length - 1)}) &amp; Kunci:
                             </span>
                             <span className="text-slate-500 font-semibold">
                               {editMcOpts.length} Opsi
@@ -3551,7 +3563,7 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
               Detail Pengisian: {submission.participantName}
             </h3>
             <p className="text-xs text-slate-500">
-              {submission.participantUnit} â€¢ Dikirim pada {submission.submittedAt}
+              {submission.participantUnit} • Dikirim pada {submission.submittedAt}
             </p>
           </div>
           <button
@@ -3627,7 +3639,7 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
                 </span>
               </div>
               <span className="text-[11px] font-semibold">
-                {analysis.correctEntries.length} Benar â€¢ {analysis.wrongEntries.length} Salah
+                {analysis.correctEntries.length} Benar • {analysis.wrongEntries.length} Salah
               </span>
             </div>
 
@@ -3668,7 +3680,7 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
                   type="button"
                   onClick={() => setAnswerFilter("all")}
                   className={`px-2.5 py-1 rounded-lg transition ${answerFilter === "all"
-                    ? "bg-white text-slate-900 shadow-xs"
+                    ? "bg-white text-slate-900 shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                     }`}
                 >
@@ -3678,7 +3690,7 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
                   type="button"
                   onClick={() => setAnswerFilter("wrong")}
                   className={`px-2.5 py-1 rounded-lg transition ${answerFilter === "wrong"
-                    ? "bg-rose-600 text-white shadow-xs"
+                    ? "bg-rose-600 text-white shadow-sm"
                     : analysis.wrongEntries.length > 0
                       ? "text-rose-700 hover:bg-rose-50"
                       : "text-slate-500"
@@ -3690,7 +3702,7 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
                   type="button"
                   onClick={() => setAnswerFilter("correct")}
                   className={`px-2.5 py-1 rounded-lg transition ${answerFilter === "correct"
-                    ? "bg-emerald-600 text-white shadow-xs"
+                    ? "bg-emerald-600 text-white shadow-sm"
                     : "text-emerald-700 hover:bg-emerald-50"
                     }`}
                 >
@@ -3702,7 +3714,7 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
             {visibleEntries.length === 0 ? (
               <div className="p-4 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-center text-xs text-slate-500">
                 {answerFilter === "wrong"
-                  ? "Tidak ada kesalahan pada pengisian ini â€” seluruh nomor dijawab dengan tepat."
+                  ? "Tidak ada kesalahan pada pengisian ini — seluruh nomor dijawab dengan tepat."
                   : "Belum ada item jawaban pada filter ini."}
               </div>
             ) : (
@@ -3764,7 +3776,7 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
                                     onClick={() =>
                                       setPreviewUrl({
                                         url: parsedAttachment.url!,
-                                        title: `${submission.participantName} â€” ${ans.label}`,
+                                        title: `${submission.participantName} — ${ans.label}`,
                                       })
                                     }
                                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 font-semibold text-[11px] transition text-left break-all"
@@ -4123,7 +4135,7 @@ export const TrainerSubmissionInboxPanel: React.FC<
           </div>
           <p className="text-xs text-slate-500">
             {subtitle ||
-              "Periksa tautan / dokumen tugas mandiri maupun esai peserta, lalu lakukan ACC dan berikan nilai akhir (0â€“100) serta catatan feedback."}
+              "Periksa tautan / dokumen tugas mandiri maupun esai peserta, lalu lakukan ACC dan berikan nilai akhir (0–100) serta catatan feedback."}
           </p>
         </div>
 
@@ -4133,7 +4145,7 @@ export const TrainerSubmissionInboxPanel: React.FC<
             onClick={() => setStatusFilter("pending")}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
               statusFilter === "pending"
-                ? "bg-amber-500 text-slate-950 font-black shadow-xs"
+                ? "bg-amber-500 text-slate-950 font-black shadow-sm"
                 : "bg-slate-100 text-slate-600 hover:bg-slate-200"
             }`}
           >
@@ -4144,7 +4156,7 @@ export const TrainerSubmissionInboxPanel: React.FC<
             onClick={() => setStatusFilter("graded")}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
               statusFilter === "graded"
-                ? "bg-emerald-700 text-white shadow-xs"
+                ? "bg-emerald-700 text-white shadow-sm"
                 : "bg-slate-100 text-slate-600 hover:bg-slate-200"
             }`}
           >
@@ -4155,7 +4167,7 @@ export const TrainerSubmissionInboxPanel: React.FC<
             onClick={() => setStatusFilter("all")}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
               statusFilter === "all"
-                ? "bg-slate-900 text-white shadow-xs"
+                ? "bg-slate-900 text-white shadow-sm"
                 : "bg-slate-100 text-slate-600 hover:bg-slate-200"
             }`}
           >
@@ -4302,7 +4314,7 @@ export const TrainerSubmissionInboxPanel: React.FC<
                       )}
 
                       <span className="font-mono text-[10px] font-bold text-slate-500">
-                        {mod?.moduleCode || `MOD-${sub.moduleId}`} â€¢{" "}
+                        {mod?.moduleCode || `MOD-${sub.moduleId}`} •{" "}
                         {sub.submittedAt}
                       </span>
                     </div>
@@ -4339,8 +4351,8 @@ export const TrainerSubmissionInboxPanel: React.FC<
                         {isPending
                           ? "Saran Skor"
                           : isPassing
-                          ? "Nilai Final â€¢ Lulus"
-                          : "Nilai Final â€¢ < KKM"}
+                          ? "Nilai Final • Lulus"
+                          : "Nilai Final • < KKM"}
                       </div>
                       <div
                         className={`text-2xl font-black font-mono ${
@@ -4370,7 +4382,7 @@ export const TrainerSubmissionInboxPanel: React.FC<
                     {!isPending && sub.gradedByName && (
                       <span className="text-[10px] font-semibold text-emerald-700">
                         Di-ACC oleh {sub.gradedByName}
-                        {sub.gradedAt ? ` â€¢ ${sub.gradedAt}` : ""}
+                        {sub.gradedAt ? ` • ${sub.gradedAt}` : ""}
                       </span>
                     )}
                   </div>
@@ -4406,7 +4418,7 @@ export const TrainerSubmissionInboxPanel: React.FC<
                                   onClick={() =>
                                     openAttachmentPreview(
                                       parsed.url!,
-                                      `Lampiran ${sub.category} â€” ${sub.participantName}`
+                                      `Lampiran ${sub.category} — ${sub.participantName}`
                                     )
                                   }
                                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 font-semibold text-xs transition text-left break-all"
@@ -4447,7 +4459,7 @@ export const TrainerSubmissionInboxPanel: React.FC<
                     <div className="md:col-span-3 space-y-1">
                       <div className="flex items-center justify-between gap-1">
                         <label className="block text-[10px] font-bold uppercase text-slate-600">
-                          Nilai Final (0â€“100)
+                          Nilai Final (0–100)
                         </label>
                         <div className="flex items-center gap-1">
                           {[passingGrade, 85, 95].map((preset) => (
@@ -4518,7 +4530,7 @@ export const TrainerSubmissionInboxPanel: React.FC<
                   <div className="px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-[11px] text-slate-600 flex items-center gap-2">
                     <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                     <span>
-                      Mode baca saja â€” hanya Trainer atau Admin yang berwenang
+                      Mode baca saja — hanya Trainer atau Admin yang berwenang
                       melakukan ACC dan memberikan nilai.
                     </span>
                   </div>

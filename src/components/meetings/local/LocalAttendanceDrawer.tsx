@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { OpenBookAnimation } from "@/components/loading";
 import {
   Activity,
   ChevronDown,
@@ -225,7 +226,11 @@ export const LocalAttendanceDrawer: React.FC<LocalAttendanceDrawerProps> = ({
                   : "border-slate-200 hover:bg-white text-slate-600"
               }`}
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+              {loading ? (
+                <OpenBookAnimation size="xs" tone={dark ? "dark" : "light"} />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" />
+              )}
             </button>
             {detail.attendance.length > 0 && (
               <button

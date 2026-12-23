@@ -118,7 +118,7 @@ export const QuizShareModal: React.FC<QuizShareModalProps> = ({ pkg, onClose }) 
           {/* QR Barcode Preview */}
           {qrData && (
             <div className="flex flex-col items-center gap-2.5 p-4 rounded-2xl bg-slate-50 border border-slate-200">
-              <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs w-48 h-48">
+              <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm w-48 h-48">
                 <svg
                   viewBox={`0 0 ${qrData.matrix.size + 8} ${qrData.matrix.size + 8}`}
                   className="w-full h-full"

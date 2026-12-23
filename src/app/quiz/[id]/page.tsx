@@ -64,10 +64,13 @@ import {
   removeMcOptionAt,
 } from "@/lib/lms-engine";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
+import { OptionalDurationField } from "@/components/OptionalDurationField";
+import { formatOptionalMinutes } from "@/lib/lms-audience";
 import { MaterialFileDropzone } from "@/components/MaterialFileDropzone";
 import { QuizAttemptLimitField } from "@/components/QuizAttemptLimitField";
 import { ModalPortal } from "@/components/ui/ModalPortal";
 import { DuplicateQuizModal } from "@/components/DuplicateQuizModal";
+import { useFeedback } from "@/context/FeedbackContext";
 
 const InAppResourceModal = dynamic(
   () =>
@@ -85,6 +88,7 @@ type WorkspaceTab = "all" | "form" | "manual" | "builder" | "submissions";
 export default function QuizDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const { notify } = useFeedback();
   const rawIdParam = Array.isArray(params?.id) ? params.id[0] : params?.id;
   const quizIdParam = rawIdParam ? decodeURIComponent(String(rawIdParam)) : "";
 
@@ -151,7 +155,18 @@ export default function QuizDetailPage() {
     url: string;
     title?: string;
   } | null>(null);
-  const [pageNotice, setPageNotice] = useState<string | null>(null);
+  const [pageNotice, setPageNoticeRaw] = useState<string | null>(null);
+  const setPageNotice = (msg: string | null) => {
+    setPageNoticeRaw(msg);
+    if (msg) {
+      notify({
+        type: "success",
+        title: "Evaluasi Diperbarui",
+        message: msg,
+        category: "Evaluasi",
+      });
+    }
+  };
 
   // Atur Modul Terkait & Detail Quiz Modal state
   const [editingModulesPkg, setEditingModulesPkg] = useState<ModuleQuizPackage | null>(null);
@@ -407,7 +422,8 @@ export default function QuizDetailPage() {
     );
     updateQuizPackageModules(editingModulesPkg.id, cleanLinked, {
       title: draftEditTitle.trim() || editingModulesPkg.title,
-      estimatedMinutes: Math.max(5, Number(draftEditMinutes) || 25),
+      estimatedMinutes:
+        Number(draftEditMinutes) === 0 ? 0 : Math.max(1, Number(draftEditMinutes) || 25),
       passingGrade: Math.min(100, Math.max(1, Number(draftEditKkm) || 75)),
       attemptLimit: Math.max(0, Math.floor(Number(draftEditAttemptLimit) || 0)),
     });
@@ -785,6 +801,12 @@ export default function QuizDetailPage() {
       weight:
         ttsMode === "manual" ? Math.max(0, Number(newClueWeight) || 0) : undefined,
     });
+    notify({
+      type: "success",
+      title: "Petunjuk TTS Ditambahkan",
+      message: `Kata "${newClueWord.trim().toUpperCase()}" (${newClueDir}) ditambahkan.`,
+      category: "Evaluasi",
+    });
     setNewClueWord("");
     setNewClueText("");
   };
@@ -985,6 +1007,12 @@ export default function QuizDetailPage() {
       selectedModuleId,
       activeQuizPackage.id
     );
+    notify({
+      type: "success",
+      title: "Langkah SOP Ditambahkan",
+      message: "Tahapan prosedur baru berhasil ditambahkan ke skenario game.",
+      category: "Evaluasi",
+    });
     setNewSopStepText("");
   };
 
@@ -1004,6 +1032,12 @@ export default function QuizDetailPage() {
       title: newGameTitle.trim(),
       description: newGameDesc.trim() || "Susun urutan SOP secara berurutan.",
       orderedSteps: [newGameInitStep1.trim(), newGameInitStep2.trim()],
+    });
+    notify({
+      type: "success",
+      title: "Game SOP Dibuat",
+      message: `Tantangan game "${newGameTitle.trim()}" berhasil dibuat.`,
+      category: "Evaluasi",
     });
     setNewGameTitle("");
     setNewGameInitStep1("");
@@ -1446,7 +1480,7 @@ export default function QuizDetailPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href={`/quiz?moduleId=${selectedModuleId}`}
-              className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 hover:text-blue-700 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:border-blue-200 transition shadow-2xs"
+              className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 hover:text-blue-700 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:border-blue-200 transition shadow-sm"
             >
               <ArrowLeft className="w-3 h-3" />
               <span>Kembali ke Daftar Quiz</span>
@@ -1454,7 +1488,7 @@ export default function QuizDetailPage() {
 
             <Link
               href={detailSoalHref}
-              className="inline-flex items-center gap-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 px-3.5 py-1.5 rounded-xl transition shadow-xs"
+              className="inline-flex items-center gap-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 px-3.5 py-1.5 rounded-xl transition shadow-sm"
             >
               <BarChart3 className="w-3.5 h-3.5" />
               <span>Laporan Detail Quiz (Wayground)</span>
@@ -1497,10 +1531,12 @@ export default function QuizDetailPage() {
               <span className="font-mono text-xs font-bold text-slate-700 bg-white px-2.5 py-0.5 rounded-lg border border-slate-200">
                 {selectedModule?.moduleCode || (selectedModuleId > 0 ? `MOD-${selectedModuleId}` : "MANDIRI")}
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1">
-                <Clock className="w-2.5 h-2.5 text-slate-500" />
-                {activeQuizPackage.estimatedMinutes} Menit
-              </span>
+              {formatOptionalMinutes(activeQuizPackage.estimatedMinutes) && (
+                <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1">
+                  <Clock className="w-2.5 h-2.5 text-slate-500" />
+                  {formatOptionalMinutes(activeQuizPackage.estimatedMinutes)}
+                </span>
+              )}
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold inline-flex items-center gap-1">
                 <Award className="w-2.5 h-2.5 text-emerald-600" />
                 KKM {activeQuizPackage.passingGrade}%
@@ -1538,7 +1574,7 @@ export default function QuizDetailPage() {
               <button
                 type="button"
                 onClick={() => setShareModalOpen(true)}
-                className="px-2.5 py-0.5 rounded-full bg-purple-700 hover:bg-purple-800 text-white text-[11px] font-bold inline-flex items-center gap-1 transition shadow-2xs"
+                className="px-2.5 py-0.5 rounded-full bg-purple-700 hover:bg-purple-800 text-white text-[11px] font-bold inline-flex items-center gap-1 transition shadow-sm"
                 title="Bagikan Kode Unik, Link Evaluasi, dan Barcode QR"
               >
                 <QrCode className="w-3 h-3" />
@@ -1546,7 +1582,7 @@ export default function QuizDetailPage() {
               </button>
               <Link
                 href={`/quiz/${encodeURIComponent(activeQuizPackage.id)}/live`}
-                className="px-2.5 py-0.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 transition shadow-2xs"
+                className="px-2.5 py-0.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 transition shadow-sm"
                 title="Buka halaman Live Score, Pengawasan Kecurangan, & Review Ranking 1–3"
               >
                 <Radio className="w-3 h-3" />
@@ -1556,7 +1592,7 @@ export default function QuizDetailPage() {
                 <button
                   type="button"
                   onClick={() => setDuplicateModalOpen(true)}
-                  className="px-2.5 py-0.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold inline-flex items-center gap-1 transition shadow-2xs"
+                  className="px-2.5 py-0.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold inline-flex items-center gap-1 transition shadow-sm"
                   title="Duplikat seluruh soal kuis ini untuk sesi, program, atau modul berbeda tanpa mengetik ulang"
                 >
                   <Copy className="w-3 h-3" />
@@ -1594,7 +1630,7 @@ export default function QuizDetailPage() {
                       type="button"
                       onClick={() => setSelectedModuleId(mid)}
                       className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-md border transition ${isSelected
-                        ? "bg-blue-600 text-white border-blue-600 shadow-2xs"
+                        ? "bg-blue-600 text-white border-blue-600 shadow-sm"
                         : "bg-white text-slate-700 border-slate-200 hover:border-blue-200"
                         }`}
                       title={mod?.moduleTitle || `Modul #${mid}`}
@@ -1609,7 +1645,7 @@ export default function QuizDetailPage() {
 
           {/* Section Filter Tabs */}
           <div className="flex flex-wrap items-center gap-2 shrink-0 self-start xl:self-center">
-            <div className="inline-flex flex-wrap rounded-xl bg-white/95 p-1 border border-slate-200 shadow-2xs">
+            <div className="inline-flex flex-wrap rounded-xl bg-white/95 p-1 border border-slate-200 shadow-sm">
               {(activeQuizPackage.category === "Pilihan Ganda"
                 ? ([
                   { id: "all", label: "Utama (Tabel & Builder)" },
@@ -3370,20 +3406,18 @@ export default function QuizDetailPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    Durasi (Menit)
-                  </label>
-                  <input
-                    type="number"
-                    min={5}
-                    max={180}
-                    value={draftEditMinutes}
-                    onChange={(e) => setDraftEditMinutes(Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 font-bold bg-white"
-                  />
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <OptionalDurationField
+                  label="Durasi (Menit)"
+                  labelClassName="block font-bold text-slate-700"
+                  value={draftEditMinutes}
+                  onChange={(v) => setDraftEditMinutes(Number(v))}
+                  defaultEnabledValue={25}
+                  minWhenEnabled={1}
+                  max={180}
+                  accentColor="blue"
+                  inputClassName="w-full rounded-lg border border-slate-200 px-3 py-2 font-bold bg-white"
+                />
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">KKM (%)</label>
                   <input

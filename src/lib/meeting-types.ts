@@ -80,6 +80,7 @@ export interface VirtualRoomDTO {
   endedAt: string | null;
   activeParticipantCount: number;
   waitingParticipantCount: number;
+  hasActiveHost?: boolean;
   messageCount: number;
   myRole: VirtualParticipantRole | null;
   myStatus: VirtualParticipantStatus | null;

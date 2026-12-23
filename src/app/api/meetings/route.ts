@@ -5,6 +5,7 @@ import {
   isSameOriginRequest,
   rateLimiter,
   readJsonBodyBounded,
+  verifyCsrfDoubleSubmit,
 } from "@/lib/server-security";
 import { getPublicLiveKitStatus } from "@/lib/server-livekit";
 import {
@@ -21,6 +22,12 @@ export async function GET(request: Request) {
     return NextResponse.json(
       { ok: false, error: "Sesi autentikasi wajib untuk mengakses Kelas Online." },
       { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+  if (actor.accountStatus === "Pending Profile Completion") {
+    return NextResponse.json(
+      { ok: false, error: "Lengkapi profil Anda terlebih dahulu sebelum mengakses Kelas Online." },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
     );
   }
 
@@ -58,7 +65,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (!isSameOriginRequest(request)) {
+  if (!isSameOriginRequest(request) || !verifyCsrfDoubleSubmit(request)) {
     return NextResponse.json(
       { ok: false, error: "Origin permintaan tidak diizinkan." },
       { status: 403 }
@@ -70,6 +77,12 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { ok: false, error: "Sesi login diperlukan untuk membuat ruang Kelas Online." },
       { status: 401 }
+    );
+  }
+  if (actor.accountStatus === "Pending Profile Completion") {
+    return NextResponse.json(
+      { ok: false, error: "Lengkapi profil Anda terlebih dahulu sebelum membuat Kelas Online." },
+      { status: 403 }
     );
   }
 

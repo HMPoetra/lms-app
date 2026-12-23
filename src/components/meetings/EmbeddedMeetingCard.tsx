@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { OpenBookAnimation } from "@/components/loading";
 import {
   AlertCircle,
   ArrowRight,
@@ -102,7 +103,7 @@ export const EmbeddedMeetingCard: React.FC<EmbeddedMeetingCardProps> = ({
     const cleanExternal = (url || "").trim();
     const isHttp = /^https?:\/\//i.test(cleanExternal);
     return (
-      <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/80 via-white to-sky-50/70 p-5 space-y-4">
+      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 space-y-4">
         <div className="flex items-start gap-3">
           <div className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
             <Video className="w-5 h-5" />
@@ -126,7 +127,7 @@ export const EmbeddedMeetingCard: React.FC<EmbeddedMeetingCardProps> = ({
               href={cleanExternal}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               <span>Buka Tautan Kelas Online</span>
@@ -134,7 +135,7 @@ export const EmbeddedMeetingCard: React.FC<EmbeddedMeetingCardProps> = ({
           ) : (
             <Link
               href="/meetings"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition"
             >
               <Video className="w-3.5 h-3.5" />
               <span>Buka Daftar Kelas Online</span>
@@ -146,7 +147,7 @@ export const EmbeddedMeetingCard: React.FC<EmbeddedMeetingCardProps> = ({
   }
 
   return (
-    <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950 text-white p-5 sm:p-6 space-y-4 shadow-md">
+    <div className="rounded-2xl border border-slate-800 bg-slate-900 text-white p-5 sm:p-6 space-y-4 shadow-md">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
           <div className="w-11 h-11 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
@@ -194,7 +195,11 @@ export const EmbeddedMeetingCard: React.FC<EmbeddedMeetingCardProps> = ({
           title="Perbarui status ruang"
           className="p-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-slate-200 transition disabled:opacity-50"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+          {loading ? (
+            <OpenBookAnimation size="xs" tone="dark" />
+          ) : (
+            <RefreshCw className="w-3.5 h-3.5" />
+          )}
         </button>
       </div>
 
@@ -236,9 +241,12 @@ export const EmbeddedMeetingCard: React.FC<EmbeddedMeetingCardProps> = ({
       )}
 
       <div className="flex flex-wrap items-center gap-2.5 pt-1">
-        {room?.roomStatus === "ended" ? (
-          <span className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 text-xs font-semibold">
-            Sesi Kelas Online telah berakhir
+        {room?.roomStatus === "ended" || (room?.isLocked && !room?.canModerate) ? (
+          <span className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-rose-300 text-xs font-semibold">
+            <Lock className="w-3.5 h-3.5" />
+            {room?.roomStatus === "ended"
+              ? "Sesi Kelas Online telah berakhir & terkunci"
+              : "Sesi Kelas Online sedang terkunci"}
           </span>
         ) : (
           <a

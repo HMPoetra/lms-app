@@ -44,6 +44,7 @@ import { ModalPortal } from "@/components/ui/ModalPortal";
 
 export default function UsersDataMatrixPage() {
   const {
+    can,
     users,
     enrollments,
     companies,
@@ -148,11 +149,11 @@ export default function UsersDataMatrixPage() {
 
   const [fullName, setFullName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
-  const [jobPositionId, setJobPositionId] = useState<number>(1);
-  const [jobLevelId, setJobLevelId] = useState<number>(2);
-  const [placementId, setPlacementId] = useState<number>(1);
-  const [gender, setGender] = useState<GenderType>("Male");
-  const [companyId, setCompanyId] = useState<number>(1);
+  const [jobPositionId, setJobPositionId] = useState<number>(0);
+  const [jobLevelId, setJobLevelId] = useState<number>(0);
+  const [placementId, setPlacementId] = useState<number>(0);
+  const [gender, setGender] = useState<GenderType | "">("");
+  const [companyId, setCompanyId] = useState<number>(0);
   const [trainingNameId, setTrainingNameId] = useState<number>(1);
   const [method, setMethod] = useState<TrainingMethod>("Offline");
   const [status, setStatus] = useState<EnrollmentStatus>("On Progress");
@@ -214,6 +215,12 @@ export default function UsersDataMatrixPage() {
   const handleClearProctoringViolations = () => {
     if (!proctoringModalTarget) return;
     clearProctoringViolations(proctoringModalTarget.id);
+    notify({
+      type: "success",
+      title: "Catatan Pelanggaran Direset",
+      message: `Catatan proctoring untuk ${proctoringModalTarget.fullName} telah dibersihkan.`,
+      category: "Proctoring",
+    });
   };
 
   // Only Approved modules appear in primary group, with non-archived modules available as fallback
@@ -348,12 +355,16 @@ export default function UsersDataMatrixPage() {
     }
     setSelectedUserId(targetUser.id);
     setFullName(targetUser.fullName);
-    setPhoneNumber(targetUser.phoneNumber || "0812");
-    setJobPositionId(targetUser.jobPositionId || jobPositions.find((p) => p.isActive)?.id || 1);
-    setJobLevelId(targetUser.jobLevelId || jobLevels.find((l) => l.isActive)?.id || 1);
-    setPlacementId(targetUser.placementId || placements.find((p) => p.isActive)?.id || 1);
-    setGender(targetUser.gender || "Male");
-    setCompanyId(targetUser.companyId || companies.find((c) => c.isActive)?.id || 1);
+    setPhoneNumber(targetUser.phoneNumber || "");
+    setJobPositionId(Number(targetUser.jobPositionId || 0));
+    setJobLevelId(Number(targetUser.jobLevelId || 0));
+    setPlacementId(Number(targetUser.placementId || 0));
+    setGender(
+      targetUser.gender === "Male" || targetUser.gender === "Female"
+        ? targetUser.gender
+        : ""
+    );
+    setCompanyId(Number(targetUser.companyId || 0));
   };
 
   const openAddModalForUser = (targetUser?: UserAccount) => {
@@ -362,18 +373,19 @@ export default function UsersDataMatrixPage() {
     if (targetUser) {
       applySelectedUserToForm(targetUser);
     } else {
-      setSelectedUserId("");
-      setFullName("");
-      setPhoneNumber("0857");
-      setJobPositionId(
-        jobPositions.find((p) => p.isActive)?.id || jobPositions[0]?.id || 1
-      );
-      setJobLevelId(jobLevels.find((l) => l.isActive)?.id || jobLevels[1]?.id || 2);
-      setPlacementId(
-        placements.find((p) => p.isActive)?.id || placements[0]?.id || 1
-      );
-      setGender("Male");
-      setCompanyId(companies.find((c) => c.isActive)?.id || companies[0]?.id || 1);
+      const defaultPick = users.find((u) => u.role === "trainee" && u.isActive);
+      if (defaultPick) {
+        applySelectedUserToForm(defaultPick);
+      } else {
+        setSelectedUserId("");
+        setFullName("");
+        setPhoneNumber("");
+        setJobPositionId(0);
+        setJobLevelId(0);
+        setPlacementId(0);
+        setGender("");
+        setCompanyId(0);
+      }
     }
     setTrainingNameId(
       trainingNames.find((t) => t.isActive)?.id || trainingNames[0]?.id || 1
@@ -404,11 +416,11 @@ export default function UsersDataMatrixPage() {
     setModalError(null);
     setFullName(enr.fullName);
     setPhoneNumber(enr.phoneNumber);
-    setJobPositionId(enr.jobPositionId);
-    setJobLevelId(enr.jobLevelId);
-    setPlacementId(enr.placementId);
-    setGender(enr.gender);
-    setCompanyId(enr.companyId);
+    setJobPositionId(Number(enr.jobPositionId || 0));
+    setJobLevelId(Number(enr.jobLevelId || 0));
+    setPlacementId(Number(enr.placementId || 0));
+    setGender(enr.gender === "Male" || enr.gender === "Female" ? enr.gender : "");
+    setCompanyId(Number(enr.companyId || 0));
     setTrainingNameId(enr.trainingNameId);
     setMethod(enr.method);
     setStatus(enr.status);
@@ -450,7 +462,7 @@ export default function UsersDataMatrixPage() {
           jobPositionId,
           jobLevelId,
           placementId,
-          gender,
+          ...(gender ? { gender } : {}),
           companyId,
           trainingNameId,
           method,
@@ -476,7 +488,7 @@ export default function UsersDataMatrixPage() {
           jobPositionId,
           jobLevelId,
           placementId,
-          gender,
+          ...(gender ? { gender } : {}),
           companyId,
           trainingNameId,
           method,
@@ -610,6 +622,12 @@ export default function UsersDataMatrixPage() {
     e.preventDefault();
     if (!transcriptTarget) return;
     updateAllEnrollmentQuizScores(transcriptTarget.id, simScores, simFeedback);
+    notify({
+      type: "success",
+      title: "Transkrip Nilai Diperbarui",
+      message: `Nilai & catatan trainer untuk ${transcriptTarget.fullName} berhasil disimpan.`,
+      category: "Penilaian",
+    });
     setTranscriptTarget(null);
   };
 
@@ -643,7 +661,7 @@ export default function UsersDataMatrixPage() {
       safeCell(getPositionName(e.jobPositionId)),
       safeCell(getLevelName(e.jobLevelId)),
       safeCell(getPlacementName(e.placementId)),
-      safeCell(e.gender),
+      safeCell(e.gender || "Belum Diisi"),
       safeCell(getCompanyName(e.companyId)),
       safeCell(getTrainingTitle(e.trainingNameId)),
       safeCell(e.method),
@@ -690,15 +708,28 @@ export default function UsersDataMatrixPage() {
         <div className="min-w-0">
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 flex items-start sm:items-center gap-2.5">
             <Users className="text-xl sm:text-2xl text-blue-600 shrink-0 mt-0.5 sm:mt-0" />
-            <span>Data User / Matriks Peserta Pelatihan (15 Atribut Eksplisit)</span>
+            <span>Peserta Training — Matriks Pelatihan &amp; Evaluasi (Training Management)</span>
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Matriks terpadu dengan Select Box dinamis, konversi otomatis Duration ke Hours, dan kalkulasi real-time{" "}
-            <strong className="text-blue-700">Penilaian</strong> dari Bobot Quiz. Klik angka nilai untuk simulasi transkrip!
+            Pengelolaan kepesertaan modul, metode pelatihan, trainer pengampu, durasi jam, serta{" "}
+            <strong className="text-blue-700">Penilaian</strong> transkrip. Pembuatan &amp; pengelolaan akun pengguna dilakukan terpisah di{" "}
+            <Link href="/users" className="font-semibold text-blue-700 hover:underline">
+              Manajemen Pengguna (/users)
+            </Link>
+            .
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {can("manage_users") && (
+            <Link
+              href="/users/create"
+              className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm"
+            >
+              <Plus className="w-3.5 h-3.5 text-slate-600" />
+              Buat Akun Pengguna
+            </Link>
+          )}
           <input
             ref={fileInputRef}
             type="file"
@@ -710,10 +741,10 @@ export default function UsersDataMatrixPage() {
             type="button"
             onClick={() => fileInputRef.current?.click()}
             className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm"
-            title="Impor peserta dari file CSV berformat export 15 kolom"
+            title="Impor kepesertaan modul dari file CSV"
           >
             <Upload className="w-3.5 h-3.5 text-blue-600" />
-            Import CSV
+            Import Enrollment CSV
           </button>
           <button
             onClick={handleExportCSV}
@@ -727,7 +758,7 @@ export default function UsersDataMatrixPage() {
             className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm"
           >
             <Plus className="w-3.5 h-3.5" />
-            Tambah Data User Baru
+            Daftarkan Peserta ke Modul
           </button>
         </div>
       </div>
@@ -879,18 +910,20 @@ export default function UsersDataMatrixPage() {
           <div>
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Users className="w-4 h-4 text-blue-600" />
-              <span>Akun Peserta Terdaftar ({registeredTraineeAccounts.length})</span>
+              <span>Direktori Akun Peserta Siap Training ({registeredTraineeAccounts.length})</span>
             </h2>
             <p className="text-[11px] text-slate-500">
-              Seluruh akun dengan role Trainee otomatis masuk ke daftar peserta dan siap didaftarkan ke modul pelatihan.
+              Identitas akun berasal dari Manajemen Pengguna (`/users`). Pilih peserta di bawah untuk mendaftarkannya ke modul pelatihan.
             </p>
           </div>
-          <Link
-            href="/repository/users"
-            className="text-[11px] font-semibold text-blue-700 hover:underline"
-          >
-            Kelola Akun Pengguna →
-          </Link>
+          {can("manage_users") && (
+            <Link
+              href="/users"
+              className="text-[11px] font-semibold text-blue-700 hover:underline"
+            >
+              Kelola di Manajemen Pengguna →
+            </Link>
+          )}
         </div>
         {registeredTraineeAccounts.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-500">
@@ -901,9 +934,9 @@ export default function UsersDataMatrixPage() {
             <table className="w-full text-left border-collapse whitespace-nowrap text-xs">
               <thead>
                 <tr className="bg-slate-50/60 border-b border-slate-200 text-slate-600 font-semibold">
+                  <th className="py-2.5 px-4">NIK</th>
                   <th className="py-2.5 px-4">Nama Peserta</th>
-                  <th className="py-2.5 px-4">Email</th>
-                  <th className="py-2.5 px-4">Department</th>
+                  <th className="py-2.5 px-4">Username</th>
                   <th className="py-2.5 px-4">Jabatan &amp; Job Level</th>
                   <th className="py-2.5 px-4">System Operasi</th>
                   <th className="py-2.5 px-4">Status Modul</th>
@@ -915,6 +948,11 @@ export default function UsersDataMatrixPage() {
                   const userEnrs = enrollments.filter((e) => e.traineeId === u.id);
                   return (
                     <tr key={u.id} className="hover:bg-slate-50/70">
+                      <td className="py-2.5 px-4 font-mono text-slate-700">
+                        {u.nikMasked || (
+                          <span className="font-sans italic text-slate-400">Belum Diisi</span>
+                        )}
+                      </td>
                       <td className="py-2.5 px-4 font-bold text-slate-900">
                         <div className="flex items-center gap-2">
                           <span>{u.fullName}</span>
@@ -925,9 +963,8 @@ export default function UsersDataMatrixPage() {
                           )}
                         </div>
                       </td>
-                      <td className="py-2.5 px-4 font-mono text-slate-600">{u.email}</td>
-                      <td className="py-2.5 px-4 text-slate-700">
-                        {getUserDivision(u) || getPositionDepartment(u.jobPositionId)}
+                      <td className="py-2.5 px-4 font-mono text-slate-600">
+                        {u.username ? `@${u.username}` : u.email}
                       </td>
                       <td className="py-2.5 px-4 text-slate-700">
                         {getPositionName(u.jobPositionId)} •{" "}
@@ -996,7 +1033,7 @@ export default function UsersDataMatrixPage() {
                 <th className="py-3.5 px-3">Duration</th>
                 <th className="py-3.5 px-3">Hours</th>
                 <th className="py-3.5 px-3">Modul</th>
-                <th className="py-3.5 px-3 text-center bg-blue-950">
+                <th className="py-3.5 px-3 text-center bg-blue-50 text-blue-900 border-x border-blue-200">
                   Penilaian (Klik Nilai)
                 </th>
                 <th className="py-3.5 px-3 text-right">Aksi</th>
@@ -1028,14 +1065,19 @@ export default function UsersDataMatrixPage() {
                     {getPlacementName(enr.placementId)}
                   </td>
                   <td className="py-3 px-3">
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${enr.gender === "Male"
-                        ? "bg-blue-50 text-blue-700"
-                        : "bg-pink-50 text-pink-700"
+                    {enr.gender === "Male" || enr.gender === "Female" ? (
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          enr.gender === "Male"
+                            ? "bg-blue-50 text-blue-700"
+                            : "bg-pink-50 text-pink-700"
                         }`}
-                    >
-                      {enr.gender}
-                    </span>
+                      >
+                        {enr.gender}
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-slate-400 italic">Belum Diisi</span>
+                    )}
                   </td>
                   <td className="py-3 px-3 text-slate-700">
                     {getCompanyName(enr.companyId)}
@@ -1242,11 +1284,11 @@ export default function UsersDataMatrixPage() {
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
                   {editingId
-                    ? "Edit Data Peserta Pelatihan (15 Atribut)"
-                    : "Tambah Data Peserta Pelatihan Baru (15 Atribut)"}
+                    ? "Edit Kepesertaan Training & Evaluasi"
+                    : "Daftarkan Peserta ke Modul Pelatihan"}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Seluruh Select Box terhubung ke Master Data dan Penilaian dihitung otomatis dari Bobot Quiz Modul.
+                  Pilih akun pengguna yang sudah terdaftar atau sesuaikan parameter training modul, batch, metode, dan trainer.
                 </p>
               </div>
               <button
@@ -1317,9 +1359,10 @@ export default function UsersDataMatrixPage() {
                   </label>
                   <select
                     value={gender}
-                    onChange={(e) => setGender(e.target.value as GenderType)}
+                    onChange={(e) => setGender(e.target.value as GenderType | "")}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
                   >
+                    <option value="">Belum Diisi</option>
                     <option value="Male">Male</option>
                     <option value="Female">Female</option>
                   </select>
@@ -1334,6 +1377,7 @@ export default function UsersDataMatrixPage() {
                     onChange={(e) => setJobPositionId(Number(e.target.value))}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
                   >
+                    <option value={0}>Belum Diisi</option>
                     {jobPositions
                       .filter((jp) => jp.isActive || jp.id === jobPositionId)
                       .map((jp) => (
@@ -1353,6 +1397,7 @@ export default function UsersDataMatrixPage() {
                     onChange={(e) => setJobLevelId(Number(e.target.value))}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
                   >
+                    <option value={0}>Belum Diisi</option>
                     {jobLevels
                       .filter((jl) => jl.isActive || jl.id === jobLevelId)
                       .map((jl) => (
@@ -1372,6 +1417,7 @@ export default function UsersDataMatrixPage() {
                     onChange={(e) => setPlacementId(Number(e.target.value))}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
                   >
+                    <option value={0}>Belum Diisi</option>
                     {placements
                       .filter((pl) => pl.isActive || pl.id === placementId)
                       .map((pl) => (
@@ -1391,6 +1437,7 @@ export default function UsersDataMatrixPage() {
                     onChange={(e) => setCompanyId(Number(e.target.value))}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
                   >
+                    <option value={0}>Belum Diisi</option>
                     {companies
                       .filter((c) => c.isActive || c.id === companyId)
                       .map((c) => (

@@ -126,13 +126,12 @@ export const ParticipantTile: React.FC<ParticipantTileProps> = React.memo(
     return (
       <div
         ref={containerRef}
-        className={`group relative w-full h-full min-h-[140px] rounded-2xl overflow-hidden bg-slate-900 border transition-all duration-200 select-none ${
-          participant.isSpeaking
-            ? "border-blue-500 ring-2 ring-blue-500/70 shadow-[0_0_24px_rgba(37,99,235,0.28)]"
-            : isPinned
-              ? "border-sky-400/70 ring-1 ring-sky-400/50"
-              : "border-slate-800 hover:border-slate-700"
-        }`}
+        className={`group relative w-full h-full min-h-[140px] rounded-2xl overflow-hidden bg-slate-900 border transition-all duration-200 select-none ${participant.isSpeaking
+          ? "border-blue-500 ring-2 ring-blue-500/70 shadow-[0_0_24px_rgba(37,99,235,0.28)]"
+          : isPinned
+            ? "border-sky-400/70 ring-1 ring-sky-400/50"
+            : "border-slate-800 hover:border-slate-700"
+          }`}
       >
         {/* Remote Audio Sink */}
         {!participant.isLocal && <audio ref={audioRef} autoPlay playsInline />}
@@ -143,22 +142,19 @@ export const ParticipantTile: React.FC<ParticipantTileProps> = React.memo(
           autoPlay
           playsInline
           muted
-          className={`w-full h-full object-cover ${
-            participant.isLocal ? "-scale-x-100" : ""
-          } ${showVideo ? "block" : "hidden"}`}
+          className={`w-full h-full object-cover ${participant.isLocal ? "-scale-x-100" : ""
+            } ${showVideo ? "block" : "hidden"}`}
         />
 
         {/* Camera Disabled Placeholder */}
         {!showVideo && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-b from-slate-800/80 to-slate-950 p-3">
             <div
-              className={`${
-                compact ? "w-12 h-12 text-base" : "w-20 h-20 text-2xl"
-              } rounded-full bg-gradient-to-br ${getAvatarGradient(
-                participant.identity
-              )} text-white font-bold flex items-center justify-center shadow-lg transition-transform ${
-                participant.isSpeaking ? "scale-105 ring-4 ring-blue-500/40" : ""
-              }`}
+              className={`${compact ? "w-12 h-12 text-base" : "w-20 h-20 text-2xl"
+                } rounded-full bg-gradient-to-br ${getAvatarGradient(
+                  participant.identity
+                )} text-white font-bold flex items-center justify-center shadow-lg transition-transform ${participant.isSpeaking ? "scale-105 ring-4 ring-blue-500/40" : ""
+                }`}
             >
               {getInitials(participant.displayName)}
             </div>
@@ -207,11 +203,10 @@ export const ParticipantTile: React.FC<ParticipantTileProps> = React.memo(
             type="button"
             onClick={() => onTogglePin(participant.identity)}
             title={isPinned ? "Lepas Pin Peserta" : "Pin Peserta"}
-            className={`p-1.5 rounded-lg backdrop-blur-md border transition ${
-              isPinned
-                ? "bg-blue-600 border-blue-500 text-white"
-                : "bg-slate-950/70 hover:bg-slate-900 border-white/10 text-slate-200"
-            }`}
+            className={`p-1.5 rounded-lg backdrop-blur-md border transition ${isPinned
+              ? "bg-blue-600 border-blue-500 text-white"
+              : "bg-slate-950/70 hover:bg-slate-900 border-white/10 text-slate-200"
+              }`}
           >
             {isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
           </button>
@@ -229,13 +224,12 @@ export const ParticipantTile: React.FC<ParticipantTileProps> = React.memo(
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/50 to-transparent px-2.5 py-2 flex items-center justify-between gap-2 z-10">
           <div className="flex items-center gap-1.5 min-w-0">
             <span
-              className={`p-1 rounded-full shrink-0 ${
-                participant.isMicEnabled
-                  ? participant.isSpeaking
-                    ? "bg-blue-600 text-white"
-                    : "bg-slate-900/80 text-emerald-400"
-                  : "bg-rose-600/90 text-white"
-              }`}
+              className={`p-1 rounded-full shrink-0 ${participant.isMicEnabled
+                ? participant.isSpeaking
+                  ? "bg-blue-600 text-white"
+                  : "bg-slate-900/80 text-emerald-400"
+                : "bg-rose-600/90 text-white"
+                }`}
               title={participant.isMicEnabled ? "Mikrofon Aktif" : "Mikrofon Dibisukan"}
             >
               {participant.isMicEnabled ? (

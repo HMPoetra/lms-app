@@ -1,11 +1,10 @@
-import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import {
   canActorAccessUploadedFile,
   resolveAuthenticatedUserFromRequest,
 } from "@/lib/server-lms-service";
-import { resolveUploadFilePathForRead } from "@/lib/server-storage-paths";
+import { readUploadedMaterialFileFromDb } from "@/lib/server-material-files-db";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +13,8 @@ const MIME_BY_EXT: Record<string, string> = {
   ".doc": "application/msword",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".txt": "text/plain; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".png": "image/png",
@@ -74,37 +75,23 @@ export async function GET(
     );
   }
 
-  const filePath = resolveUploadFilePathForRead(decoded);
-  if (!filePath) {
+  const stored = await readUploadedMaterialFileFromDb(decoded);
+  if (!stored) {
     return NextResponse.json(
-      { ok: false, error: "Berkas materi tidak ditemukan di server." },
+      { ok: false, error: "Berkas materi tidak ditemukan di database atau penyimpanan server." },
       { status: 404 }
     );
   }
 
   const ext = path.extname(decoded).toLowerCase();
-  let originalName = decoded;
-  const metaPath = `${filePath}.meta.json`;
-  let mimeType = MIME_BY_EXT[ext] || "application/octet-stream";
-  let uploadedBy: string | number | undefined;
-
-  if (fs.existsSync(metaPath)) {
-    try {
-      const meta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as {
-        originalName?: string;
-        mimeType?: string;
-        uploadedBy?: string | number;
-      };
-      if (meta.originalName) originalName = meta.originalName;
-      if (meta.mimeType) mimeType = meta.mimeType;
-      uploadedBy = meta.uploadedBy;
-    } catch {
-      // Fallback to extension mime
-    }
-  }
+  const originalName = stored.originalName || decoded;
+  const mimeType =
+    stored.mimeType && stored.mimeType !== "application/octet-stream"
+      ? stored.mimeType
+      : MIME_BY_EXT[ext] || "application/octet-stream";
 
   try {
-    if (!(await canActorAccessUploadedFile(actor, decoded, uploadedBy))) {
+    if (!(await canActorAccessUploadedFile(actor, decoded, stored.uploadedBy))) {
       return NextResponse.json(
         { ok: false, error: "Anda tidak memiliki izin mengakses berkas ini." },
         { status: 403, headers: { "Cache-Control": "no-store" } }
@@ -113,10 +100,10 @@ export async function GET(
 
     const { searchParams } = new URL(request.url);
     const forceDownload = searchParams.get("download") === "1";
-    const data = fs.readFileSync(filePath);
+    const data = stored.buffer;
     const safeDispositionName = originalName.replace(/["\\\r\n]/g, "_");
 
-    return new NextResponse(data, {
+    return new NextResponse(new Uint8Array(data), {
       status: 200,
       headers: {
         "Content-Type": mimeType,

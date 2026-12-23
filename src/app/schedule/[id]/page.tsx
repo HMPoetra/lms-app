@@ -24,6 +24,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useFeedback } from "@/context/FeedbackContext";
 import { useLMS, AttendanceStatus } from "@/context/LMSContext";
+import { getScheduleSyllabusComponents } from "@/lib/lms-audience";
 
 const ATTENDANCE_OPTIONS: AttendanceStatus[] = [
   "Hadir",
@@ -39,6 +40,8 @@ export default function ScheduleBatchAttendancePage() {
   const {
     currentUser,
     schedules,
+    materials,
+    tieredPrograms,
     enrollments,
     assignEnrollmentToSchedule,
     removeEnrollmentFromSchedule,
@@ -57,27 +60,27 @@ export default function ScheduleBatchAttendancePage() {
     [schedules, scheduleIdParam]
   );
 
+  const linkedSyllabusComponents = useMemo(
+    () =>
+      schedule ? getScheduleSyllabusComponents(schedule, materials, tieredPrograms) : [],
+    [schedule, materials, tieredPrograms]
+  );
+
   const isReadOnly = currentUser.role === "trainee";
 
   const [selectedEnrollmentToAdd, setSelectedEnrollmentToAdd] = useState<string>("");
   const [noteDrafts, setNoteDrafts] = useState<Record<number, string>>({});
   const [showHistory, setShowHistory] = useState<boolean>(false);
-  const [toast, setToast] = useState<{
-    type: "success" | "error";
-    msg: string;
-  } | null>(null);
 
   const { notify, confirm } = useFeedback();
 
   const showToast = (msg: string, type: "success" | "error" = "success") => {
-    setToast({ type, msg });
     notify({
       type,
       title: type === "error" ? "Presensi Batch Gagal" : "Presensi Batch",
       message: msg,
       category: "Presensi",
     });
-    setTimeout(() => setToast(null), 4000);
   };
 
   const participantIds = schedule?.participantEnrollmentIds || [];
@@ -207,20 +210,6 @@ export default function ScheduleBatchAttendancePage() {
 
   return (
     <div className="space-y-6">
-      {toast && (
-        <div
-          className={`fixed top-20 right-6 z-50 px-4 py-3 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2.5 text-white ${toast.type === "error" ? "bg-rose-700" : "bg-slate-900"
-            }`}
-        >
-          {toast.type === "error" ? (
-            <AlertTriangle className="text-amber-300 w-4 h-4" />
-          ) : (
-            <CheckCircle2 className="text-emerald-400 w-4 h-4" />
-          )}
-          <span>{toast.msg}</span>
-        </div>
-      )}
-
       {/* Header */}
       <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/90 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -269,6 +258,23 @@ export default function ScheduleBatchAttendancePage() {
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
             Modul: <strong className="text-slate-900">{getModuleTitle(schedule.moduleId)}</strong>
           </p>
+          {linkedSyllabusComponents.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold text-indigo-700">Komponen Silabus:</span>
+              {linkedSyllabusComponents.map((c, idx) => (
+                <span
+                  key={`det-comp-${idx}`}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-[11px] font-semibold text-indigo-900"
+                >
+                  <span>{c.title}</span>
+                  <span className="text-[10px] font-bold text-indigo-600">({c.contentType})</span>
+                  {c.sessionTitle && (
+                    <span className="text-[10px] text-slate-500">• {c.sessionTitle}</span>
+                  )}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs text-slate-600 pt-2 border-t border-slate-100">

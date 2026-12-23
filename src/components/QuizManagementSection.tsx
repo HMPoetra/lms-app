@@ -42,6 +42,10 @@ import {
 } from "@/context/LMSContext";
 import { useFeedback } from "@/context/FeedbackContext";
 import {
+  getApprovalBadgeMeta,
+  resolveQuizPackageApprovalStatus,
+} from "@/lib/lms-approval";
+import {
   QUIZ_CATEGORY_META,
   SubmissionDetailModal,
   TrainerSubmissionInboxPanel,
@@ -50,6 +54,8 @@ import { InAppResourceModal } from "@/components/InAppMaterialViewer";
 import { QuizShareModal } from "@/components/QuizShareModal";
 import { DuplicateQuizModal } from "@/components/DuplicateQuizModal";
 import { QuizAttemptLimitField } from "@/components/QuizAttemptLimitField";
+import { OptionalDurationField } from "@/components/OptionalDurationField";
+import { formatOptionalMinutes } from "@/lib/lms-audience";
 import { deriveQuizShareCode } from "@/lib/lms-engine";
 import { ModalPortal } from "@/components/ui/ModalPortal";
 
@@ -84,6 +90,8 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
     recordAssessmentSubmission,
     getCompanyName,
     getPlacementName,
+    submitForApproval,
+    decideApproval,
   } = useLMS();
 
   const { confirm, notify } = useFeedback();
@@ -403,7 +411,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
         enrollment: enr,
         submission: sub,
         participantName: enr.fullName,
-        unit: `${getCompanyName(enr.companyId)} â€¢ ${getPlacementName(
+        unit: `${getCompanyName(enr.companyId)} • ${getPlacementName(
           enr.placementId
         )}`,
         companyName: getCompanyName(enr.companyId),
@@ -601,14 +609,14 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
         category: pkg.category,
         enrollmentId: enr.id,
         participantName: enr.fullName,
-        participantUnit: `${getCompanyName(enr.companyId)} â€¢ ${getPlacementName(
+        participantUnit: `${getCompanyName(enr.companyId)} • ${getPlacementName(
           enr.placementId
         )}`,
         score: newScore,
         rawScore: newScore,
         weightingMode: "manual",
         detailSummary: `Input Manual Trainer untuk ${pkg.title}`,
-        durationSeconds: pkg.estimatedMinutes * 60,
+        durationSeconds: pkg.estimatedMinutes > 0 ? pkg.estimatedMinutes * 60 : 0,
         entrySource: "manual_trainer",
         reviewStatus: "graded",
         isRemedial: editIsRemedial,
@@ -783,7 +791,8 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
       cleanLinked,
       {
         title: draftEditTitle.trim() || editingModulesPkg.title,
-        estimatedMinutes: Math.max(5, Number(draftEditMinutes) || 25),
+        estimatedMinutes:
+          Number(draftEditMinutes) === 0 ? 0 : Math.max(1, Number(draftEditMinutes) || 25),
         passingGrade: Math.min(100, Math.max(1, Number(draftEditKkm) || 75)),
         attemptLimit: Math.max(0, Math.floor(Number(draftEditAttemptLimit) || 0)),
       }
@@ -992,7 +1001,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                 Semua Paket Quiz ({quizPackages.length} Paket)
               </option>
               <option value={0}>
-                Quiz Mandiri â€” Tanpa Modul ({standaloneQuizCount} Paket)
+                Quiz Mandiri — Tanpa Modul ({standaloneQuizCount} Paket)
               </option>
               {modules.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -1028,7 +1037,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                   className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline"
                   title="Buka silabus lengkap modul ini"
                 >
-                  <span>Silabus Modul â†’</span>
+                  <span>Silabus Modul →</span>
                 </Link>
               </>
             )}
@@ -1069,7 +1078,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                     onClick={() => setCategoryFilter(cat)}
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition ${
                       categoryFilter === cat
-                        ? "bg-purple-700 text-white shadow-xs"
+                        ? "bg-purple-700 text-white shadow-sm"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                     }`}
                   >
@@ -1121,7 +1130,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                   ) : (
                     <>
                       Belum ada paket quiz yang cocok dengan filter ini. Klik
-                      tombol di bawah untuk membuat quiz baru â€” bisa langsung
+                      tombol di bawah untuk membuat quiz baru — bisa langsung
                       mandiri tanpa modul.
                     </>
                   )}
@@ -1174,24 +1183,82 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                             <meta.icon className="w-2.5 h-2.5" />
                             {meta.shortBadge}
                           </span>
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600 inline-flex items-center gap-1">
-                            <Clock className="w-2.5 h-2.5" />
-                            {pkg.estimatedMinutes}m
-                          </span>
+                          {formatOptionalMinutes(pkg.estimatedMinutes, "compact") && (
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600 inline-flex items-center gap-1">
+                              <Clock className="w-2.5 h-2.5" />
+                              {formatOptionalMinutes(pkg.estimatedMinutes, "compact")}
+                            </span>
+                          )}
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
                             <Award className="w-2.5 h-2.5 text-emerald-600" />
                             KKM {pkg.passingGrade}%
                           </span>
+                          {(() => {
+                            const apSt = resolveQuizPackageApprovalStatus(pkg);
+                            const apMeta = getApprovalBadgeMeta(apSt);
+                            return (
+                              <span
+                                className={`text-[10px] font-semibold px-2 py-0.5 rounded border inline-flex items-center gap-1 ${apMeta.badgeClass}`}
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full ${apMeta.dotClass}`} />
+                                {apMeta.label}
+                              </span>
+                            );
+                          })()}
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePackage(pkg)}
-                          className="p-1 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 hover:border-rose-200 transition"
-                          title="Hapus atau lepas tautan quiz"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {(() => {
+                            const apSt = resolveQuizPackageApprovalStatus(pkg);
+                            if (apSt === "Draft" || apSt === "Revision Required" || apSt === "Rejected") {
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const res = await submitForApproval({
+                                      entityType: "quiz",
+                                      entityId: pkg.id,
+                                    });
+                                    if (!res.ok) return;
+                                    notify({ type: "success", message: `"${pkg.title}" diajukan ke Head Admin.` });
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-semibold transition"
+                                  title="Ajukan Approval ke Head Admin"
+                                >
+                                  Ajukan
+                                </button>
+                              );
+                            }
+                            if (currentUser.role === "kepala_admin" && apSt !== "Approved") {
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const res = await decideApproval({
+                                      entityType: "quiz",
+                                      entityId: pkg.id,
+                                      toStatus: "Approved",
+                                    });
+                                    if (!res.ok) return;
+                                    notify({ type: "success", message: `"${pkg.title}" disetujui.` });
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold transition"
+                                >
+                                  Approve
+                                </button>
+                              );
+                            }
+                            return null;
+                          })()}
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePackage(pkg)}
+                            className="p-1 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 hover:border-rose-200 transition"
+                            title="Hapus atau lepas tautan quiz"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
 
                       {/* Title & Desc */}
@@ -1295,7 +1362,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                               ? `/quiz/${encodeURIComponent(pkg.id)}?moduleId=${selectedModuleId}`
                               : `/quiz/${encodeURIComponent(pkg.id)}`
                           }
-                          className="w-full py-2 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition shadow-xs flex items-center justify-center gap-1.5"
+                          className="w-full py-2 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition shadow-sm flex items-center justify-center gap-1.5"
                         >
                           <Edit3 className="w-3 h-3 text-emerald-400" />
                           <span>Kelola Soal</span>
@@ -1345,7 +1412,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
 
                           <Link
                             href={`/quiz/${encodeURIComponent(pkg.id)}/live`}
-                            className="w-full py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition flex items-center justify-center gap-1.5 shadow-2xs"
+                            className="w-full py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition flex items-center justify-center gap-1.5 shadow-sm"
                             title="Buka halaman Live Score, Pengawasan Alt-Tab, dan Review Ranking"
                           >
                             <Radio className="w-3.5 h-3.5" />
@@ -1413,10 +1480,10 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
 
             {/* Banner Ringkasan Quiz Terpilih */}
             {activeScoreQuizPackage && (
-              <div className="p-4 rounded-xl bg-gradient-to-r from-blue-50/60 via-purple-50/40 to-slate-50 border border-blue-200/80 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-purple-700 text-white">
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-800 text-white">
                       {activeScoreQuizPackage.category}
                     </span>
                     <h4 className="text-sm sm:text-base font-extrabold text-slate-900">
@@ -1430,25 +1497,27 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3 text-xs shrink-0 font-semibold">
-                  <div className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 shadow-2xs">
+                  <div className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 shadow-sm">
                     KKM Kelulusan:{" "}
                     <strong className="text-emerald-700">
                       {activeScoreQuizPackage.passingGrade}%
                     </strong>
                   </div>
-                  <div className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 shadow-2xs">
-                    Estimasi:{" "}
-                    <strong className="text-blue-700">
-                      {activeScoreQuizPackage.estimatedMinutes} Menit
-                    </strong>
-                  </div>
+                  {formatOptionalMinutes(activeScoreQuizPackage.estimatedMinutes) && (
+                    <div className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 shadow-sm">
+                      Estimasi:{" "}
+                      <strong className="text-blue-700">
+                        {formatOptionalMinutes(activeScoreQuizPackage.estimatedMinutes)}
+                      </strong>
+                    </div>
+                  )}
                   <Link
                     href={
                       selectedModuleId > 0
                         ? `/quiz/${encodeURIComponent(activeScoreQuizPackage.id)}/detail-soal?moduleId=${selectedModuleId}`
                         : `/quiz/${encodeURIComponent(activeScoreQuizPackage.id)}/detail-soal`
                     }
-                    className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition inline-flex items-center gap-1.5 shadow-2xs"
+                    className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition inline-flex items-center gap-1.5 shadow-sm"
                   >
                     <BarChart3 className="w-3.5 h-3.5" />
                     <span>Detail Soal &amp; Pilihan</span>
@@ -1522,7 +1591,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                   {quizStatistics.avgScore}
                 </div>
                 <div className="text-[10px] text-purple-600">
-                  Tertinggi: {quizStatistics.maxScore} â€¢ Terendah:{" "}
+                  Tertinggi: {quizStatistics.maxScore} • Terendah:{" "}
                   {quizStatistics.minScore}
                 </div>
               </div>
@@ -1670,7 +1739,7 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                           {/* 1. Peserta */}
                           <td className="py-3 px-3.5">
                             <div className="flex items-center gap-2.5">
-                              <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-purple-600 to-blue-500 text-white text-[11px] font-black flex items-center justify-center shrink-0 shadow-2xs">
+                              <div className="w-8 h-8 rounded-full bg-slate-800 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                                 {initial}
                               </div>
                               <div className="min-w-0">
@@ -2061,22 +2130,18 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Durasi (Menit)
-                  </label>
-                  <input
-                    type="number"
-                    min={5}
-                    max={180}
-                    value={draftEditMinutes}
-                    onChange={(e) =>
-                      setDraftEditMinutes(Number(e.target.value))
-                    }
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono bg-white"
-                  />
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <OptionalDurationField
+                  label="Durasi (Menit)"
+                  labelClassName="block text-xs font-bold text-slate-700 uppercase"
+                  value={draftEditMinutes}
+                  onChange={(v) => setDraftEditMinutes(Number(v))}
+                  defaultEnabledValue={25}
+                  minWhenEnabled={1}
+                  max={180}
+                  accentColor="slate"
+                  inputClassName="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono bg-white"
+                />
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
                     Standar KKM (%)
@@ -2238,13 +2303,18 @@ export const QuizManagementSection: React.FC<QuizManagementSectionProps> = ({
                         />
                         <div className="min-w-0">
                           <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                            <span className="px-1.5 py-0.2 rounded text-[10px] bg-purple-100 text-purple-800 font-semibold">
+                            <span className="px-1.5 py-0.5 rounded text-[10px] bg-purple-100 text-purple-800 font-semibold">
                               {pkg.category}
                             </span>
                             <span>{pkg.title}</span>
                           </div>
                           <div className="text-[10px] text-slate-500 mt-0.5">
-                            KKM {pkg.passingGrade}% â€¢ {pkg.estimatedMinutes} Menit
+                            {[
+                              `KKM ${pkg.passingGrade}%`,
+                              formatOptionalMinutes(pkg.estimatedMinutes),
+                            ]
+                              .filter(Boolean)
+                              .join(" • ")}
                           </div>
                         </div>
                       </label>

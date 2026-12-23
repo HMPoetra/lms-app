@@ -5,7 +5,6 @@ import {
   AlertCircle,
   ArrowRight,
   Layers,
-  Loader2,
   Lock,
   Pin,
   X,
@@ -18,6 +17,7 @@ import {
   LibraryItemRecord,
 } from "@/lib/library-types";
 import { ModalPortal } from "@/components/ui/ModalPortal";
+import { ActionLoading } from "@/components/loading";
 
 const CUSTOM_DIVISION_SENTINEL = "__custom_division__";
 
@@ -454,17 +454,20 @@ export const LibraryItemFormModal: React.FC<LibraryItemFormModalProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs flex items-center justify-center gap-2 transition disabled:opacity-60"
+              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm flex items-center justify-center gap-2 transition disabled:opacity-60"
             >
-              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>
-                {saving
-                  ? tr("Menyimpan...", "Saving...")
-                  : mode === "edit"
-                    ? tr("Simpan Perubahan", "Save Changes")
-                    : tr("Simpan & Kelola Bahan Ajar", "Save & Manage Materials")}
-              </span>
-              {!saving && mode === "create" && <ArrowRight className="w-4 h-4" />}
+              {saving ? (
+                <ActionLoading inline tone="dark" label={tr("Menyimpan...", "Saving...")} />
+              ) : (
+                <>
+                  <span>
+                    {mode === "edit"
+                      ? tr("Simpan Perubahan", "Save Changes")
+                      : tr("Simpan & Kelola Bahan Ajar", "Save & Manage Materials")}
+                  </span>
+                  {mode === "create" && <ArrowRight className="w-4 h-4" />}
+                </>
+              )}
             </button>
           </div>
         </form>

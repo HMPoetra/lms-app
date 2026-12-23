@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { ContentLoading, OpenBookAnimation } from "@/components/loading";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -22,6 +23,7 @@ import {
   Users,
   Video,
 } from "lucide-react";
+import { withCsrfHeaders } from "@/lib/client-csrf";
 import { useFeedback } from "@/context/FeedbackContext";
 import {
   extractRoomCodeFromInput,
@@ -163,6 +165,8 @@ export default function VirtualMeetingsHubPage() {
     try {
       const res = await fetch(`/api/meetings/${encodeURIComponent(room.roomCode)}`, {
         method: "DELETE",
+        credentials: "same-origin",
+        headers: withCsrfHeaders(),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -228,7 +232,7 @@ export default function VirtualMeetingsHubPage() {
             {canCreate && (
               <Link
                 href="/meetings/create"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs transition whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition whitespace-nowrap"
               >
                 <Plus className="w-4 h-4 shrink-0" />
                 <span>Buat Kelas Online</span>
@@ -251,7 +255,11 @@ export default function VirtualMeetingsHubPage() {
               className="w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center transition disabled:opacity-50"
               title="Muat ulang"
             >
-              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+              {loading ? (
+                <OpenBookAnimation size="xs" />
+              ) : (
+                <RefreshCw className="w-4 h-4" />
+              )}
             </button>
           </div>
         </div>
@@ -369,18 +377,12 @@ export default function VirtualMeetingsHubPage() {
         )}
 
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {[1, 2, 3].map((i) => (
-              <div
-                key={i}
-                className="rounded-2xl border border-slate-200 p-5 space-y-3 animate-pulse"
-              >
-                <div className="h-4 w-24 bg-slate-200 rounded" />
-                <div className="h-5 w-3/4 bg-slate-200 rounded" />
-                <div className="h-10 w-full bg-slate-100 rounded-xl" />
-              </div>
-            ))}
-          </div>
+          <ContentLoading
+            size="md"
+            title="Memuat Daftar Kelas Online..."
+            subtitle="Mengambil jadwal sesi dan status koneksi kelas..."
+            statusText="Memuat ruang Kelas Online..."
+          />
         ) : filteredRooms.length === 0 ? (
           <div className="text-center py-12 px-4 rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center mx-auto">
@@ -411,7 +413,7 @@ export default function VirtualMeetingsHubPage() {
             {filteredRooms.map((room) => (
               <div
                 key={room.id}
-                className="rounded-2xl border border-slate-200/90 hover:border-blue-300 bg-white p-5 flex flex-col justify-between gap-4 transition shadow-2xs"
+                className="rounded-2xl border border-slate-200/90 hover:border-blue-300 bg-white p-5 flex flex-col justify-between gap-4 transition shadow-sm"
               >
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
@@ -477,7 +479,7 @@ export default function VirtualMeetingsHubPage() {
                 </div>
 
                 <div className="flex items-center gap-2 pt-1">
-                  {room.roomStatus !== "ended" ? (
+                  {room.roomStatus !== "ended" && (!room.isLocked || room.canModerate) ? (
                     <>
                       <a
                         href={`/meetings/${encodeURIComponent(room.roomCode)}?tab=meeting`}
@@ -486,7 +488,13 @@ export default function VirtualMeetingsHubPage() {
                         className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition"
                       >
                         <Video className="w-4 h-4 shrink-0" />
-                        <span>{room.roomStatus === "active" ? "Gabung" : "Masuk"}</span>
+                        <span>
+                          {!room.canModerate && !room.hasActiveHost
+                            ? "Lobby (Menunggu Trainer)"
+                            : room.roomStatus === "active"
+                              ? "Gabung"
+                              : "Masuk"}
+                        </span>
                       </a>
                       <Link
                         href={`/meetings/${encodeURIComponent(room.roomCode)}/detail`}
@@ -502,8 +510,12 @@ export default function VirtualMeetingsHubPage() {
                       href={`/meetings/${encodeURIComponent(room.roomCode)}/detail`}
                       className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition"
                     >
-                      <ClipboardList className="w-4 h-4 shrink-0" />
-                      <span>Detail & Absensi</span>
+                      <Lock className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                      <span>
+                        {room.roomStatus === "ended"
+                          ? "Terkunci · Detail & Absensi"
+                          : "Terkunci oleh Host · Detail"}
+                      </span>
                     </Link>
                   )}
 

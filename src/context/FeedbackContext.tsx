@@ -11,6 +11,9 @@ export interface FeedbackNotifyInput {
   durationMs?: number;
   category?: string;
   persistent?: boolean;
+  dedupeKey?: string;
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 export interface ToastItem {
@@ -20,6 +23,8 @@ export interface ToastItem {
   message: string;
   createdAt: string;
   durationMs: number;
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 export interface NotificationRecord {
@@ -92,6 +97,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
 
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const counterRef = useRef(0);
+  const recentDedupeRef = useRef<Map<string, number>>(new Map());
 
   const dismissToast = useCallback((id: string) => {
     const existingTimer = timersRef.current.get(id);
@@ -104,6 +110,19 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
 
   const notify = useCallback(
     (input: FeedbackNotifyInput) => {
+      const dedupeSignature = input.dedupeKey || `${input.type}::${input.message.trim()}`;
+      const nowMs = Date.now();
+      const prevTs = recentDedupeRef.current.get(dedupeSignature);
+      if (prevTs && nowMs - prevTs < 1500) {
+        return "";
+      }
+      recentDedupeRef.current.set(dedupeSignature, nowMs);
+      if (recentDedupeRef.current.size > 100) {
+        for (const [k, ts] of recentDedupeRef.current) {
+          if (nowMs - ts >= 3000) recentDedupeRef.current.delete(k);
+        }
+      }
+
       counterRef.current += 1;
       const id = `fb-${Date.now()}-${counterRef.current}`;
       const title = input.title?.trim() || DEFAULT_TITLES[input.type];
@@ -119,6 +138,8 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
           message: input.message,
           createdAt,
           durationMs,
+          actionLabel: input.actionLabel,
+          onAction: input.onAction,
         },
         ...prev.slice(0, 3),
       ]);

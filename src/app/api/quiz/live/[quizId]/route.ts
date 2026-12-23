@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { hasPermission } from "@/lib/lms-rbac";
-import { resolveAuthenticatedUserFromRequest } from "@/lib/server-lms-service";
+import {
+  getFullServerSnapshot,
+  resolveAuthenticatedUserFromRequest,
+} from "@/lib/server-lms-service";
 import {
   getLiveQuizControlRoomData,
   trainerControlLiveQuiz,
@@ -9,9 +12,35 @@ import {
   isSameOriginRequest,
   rateLimiter,
   readJsonBodyBounded,
+  verifyCsrfDoubleSubmit,
 } from "@/lib/server-security";
 
 export const dynamic = "force-dynamic";
+
+async function canActorManageLiveQuiz(
+  actor: { id: string; role: string },
+  quizPackageId: string
+): Promise<boolean> {
+  if (actor.role === "kepala_admin" || actor.role === "admin") return true;
+  const snap = await getFullServerSnapshot();
+  const pkg = snap.quizPackages.find((p) => p.id === quizPackageId);
+  if (!pkg) return false;
+  if (pkg.createdBy === actor.id) return true;
+  const linkedIds = new Set([
+    ...(pkg.moduleId > 0 ? [pkg.moduleId] : []),
+    ...(pkg.linkedModuleIds || []),
+  ]);
+  for (const mid of linkedIds) {
+    const mod = snap.modules.find((m) => m.id === mid);
+    if (mod && (mod.ownerTrainerId === actor.id || mod.createdBy === actor.id)) {
+      return true;
+    }
+    if (snap.schedules.some((s) => s.moduleId === mid && s.trainerId === actor.id)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export async function GET(
   request: Request,
@@ -33,6 +62,12 @@ export async function GET(
 
   const { quizId } = await context.params;
   const decodedId = decodeURIComponent(String(quizId || "")).trim();
+  if (!(await canActorManageLiveQuiz(actor, decodedId))) {
+    return NextResponse.json(
+      { ok: false, error: "Anda hanya dapat mengakses Live Quiz milik modul/paket Anda sendiri." },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
+    );
+  }
   const data = await getLiveQuizControlRoomData(decodedId);
   if (!data.ok) {
     return NextResponse.json(
@@ -51,7 +86,7 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ quizId: string }> }
 ) {
-  if (!isSameOriginRequest(request)) {
+  if (!isSameOriginRequest(request) || !verifyCsrfDoubleSubmit(request)) {
     return NextResponse.json(
       { ok: false, error: "Origin permintaan tidak diizinkan." },
       { status: 403 }
@@ -122,6 +157,12 @@ export async function POST(
 
   const { quizId } = await context.params;
   const decodedId = decodeURIComponent(String(quizId || "")).trim();
+  if (!(await canActorManageLiveQuiz(actor, decodedId))) {
+    return NextResponse.json(
+      { ok: false, error: "Anda hanya dapat mengontrol Live Quiz milik modul/paket Anda sendiri." },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 
   const res = await trainerControlLiveQuiz({
     quizPackageId: decodedId,

@@ -17,7 +17,10 @@ export interface QueueItemLockInfo {
 export function computeTraineeQueueLockMap(params: {
   unifiedQueue: UnifiedModuleQueueItem[];
   enrollment: UserTrainingEnrollment | null;
-  activeModule: { lockTaskUntilMaterialsCompleted?: boolean } | null;
+  activeModule: {
+    lockTaskUntilMaterialsCompleted?: boolean;
+    requireSequentialMaterials?: boolean;
+  } | null;
   moduleMaterials: ModuleMaterial[];
   completedIds: number[];
   submissions: AssessmentSubmissionRecord[];
@@ -35,6 +38,8 @@ export function computeTraineeQueueLockMap(params: {
     submissions,
     getMaterialLockState,
   } = params;
+
+  const seqEnabled = activeModule?.requireSequentialMaterials !== false;
 
   const nonQuizMaterials = moduleMaterials.filter(
     (m) => m.contentType !== "Quiz" && m.contentType !== "Exam" && !m.isExam
@@ -82,7 +87,9 @@ export function computeTraineeQueueLockMap(params: {
 
       if (
         !itemDone &&
+        seqEnabled &&
         firstUnfinishedPrior &&
+        item.material?.prerequisiteMode !== "none" &&
         !item.material?.quizIsManuallyUnlocked
       ) {
         const seqMsg = `Selesaikan pelajaran #${firstUnfinishedPrior.queueOrder} (${firstUnfinishedPrior.title}) terlebih dahulu`;
@@ -95,7 +102,8 @@ export function computeTraineeQueueLockMap(params: {
         }
       }
 
-      if (!itemDone && !firstUnfinishedPrior) {
+      const isMandatoryItem = item.material ? item.material.isMandatory !== false : true;
+      if (!itemDone && isMandatoryItem && !firstUnfinishedPrior) {
         firstUnfinishedPrior = item;
       }
     }

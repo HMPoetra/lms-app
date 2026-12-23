@@ -76,7 +76,7 @@ export const RepositoryModalForm: React.FC<RepositoryModalFormProps> = ({
           <button
             type="submit"
             disabled={submitDisabled}
-            className={`px-5 py-2 rounded-xl text-white font-semibold shadow-xs transition disabled:opacity-50 disabled:cursor-not-allowed ${
+            className={`px-5 py-2 rounded-xl text-white font-semibold shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed ${
               submitVariant === "danger"
                 ? "bg-rose-600 hover:bg-rose-700"
                 : "bg-blue-600 hover:bg-blue-700"
@@ -117,6 +117,7 @@ interface SearchableSelectOption {
 interface SearchableSelectProps {
   label: string;
   required?: boolean;
+  disabled?: boolean;
   value: string;
   onChange: (value: string) => void;
   options: SearchableSelectOption[];
@@ -128,6 +129,7 @@ interface SearchableSelectProps {
  */
 export const SearchableSelect: React.FC<SearchableSelectProps> = ({
   label,
+  disabled = false,
   required,
   value,
   onChange,
@@ -159,8 +161,9 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
       </label>
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-left flex items-center justify-between gap-2 text-xs text-slate-900 hover:border-blue-400 transition"
+        disabled={disabled}
+        onClick={() => !disabled && setOpen((v) => !v)}
+        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-left flex items-center justify-between gap-2 text-xs text-slate-900 hover:border-blue-400 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed transition"
       >
         <span className="truncate font-medium">
           {selected ? selected.label : "Pilih..."}
@@ -168,7 +171,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
         <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
       </button>
 
-      {open && (
+      {open && !disabled && (
         <div className="absolute z-20 mt-1 w-full bg-white rounded-xl border border-slate-200 shadow-lg p-2 space-y-1.5">
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />

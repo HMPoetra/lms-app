@@ -4,6 +4,7 @@ import {
   isSameOriginRequest,
   rateLimiter,
   readJsonBodyBounded,
+  verifyCsrfDoubleSubmit,
 } from "@/lib/server-security";
 import { getPublicLiveKitStatus } from "@/lib/server-livekit";
 import {
@@ -24,6 +25,12 @@ export async function GET(
     return NextResponse.json(
       { ok: false, requiresLogin: true, error: "Sesi login diperlukan untuk mengakses Kelas Online." },
       { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+  if (actor.accountStatus === "Pending Profile Completion") {
+    return NextResponse.json(
+      { ok: false, error: "Lengkapi profil Anda terlebih dahulu sebelum mengakses Kelas Online." },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
     );
   }
 
@@ -51,7 +58,7 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ code: string }> }
 ) {
-  if (!isSameOriginRequest(request)) {
+  if (!isSameOriginRequest(request) || !verifyCsrfDoubleSubmit(request)) {
     return NextResponse.json(
       { ok: false, error: "Origin permintaan tidak diizinkan." },
       { status: 403 }
@@ -119,7 +126,7 @@ export async function DELETE(
   request: Request,
   context: { params: Promise<{ code: string }> }
 ) {
-  if (!isSameOriginRequest(request)) {
+  if (!isSameOriginRequest(request) || !verifyCsrfDoubleSubmit(request)) {
     return NextResponse.json(
       { ok: false, error: "Origin permintaan tidak diizinkan." },
       { status: 403 }

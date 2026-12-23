@@ -199,7 +199,23 @@ const SENSITIVE_AUDIT_KEYS = new Set([
   "secret",
   "authSecret",
   "apiKey",
+  "nik",
+  "rawNik",
+  "nikEncrypted",
+  "nikHmac",
+  "emailEncrypted",
+  "phoneEncrypted",
+  "googleSub",
+  "codeHash",
+  "verificationCode",
+  "csrfToken",
 ]);
+
+function scrubAuditString(value: string): string {
+  return value
+    .replace(/\b(\d{4})\d{8}(\d{4})\b/g, "$1********$2")
+    .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{0,}/g, "[REDACTED_JWT]");
+}
 
 /**
  * Strips sensitive fields recursively before persisting audit log JSON payloads.
@@ -217,10 +233,14 @@ export function sanitizeAuditPayload(
       clean[k] = v.map((item) =>
         item && typeof item === "object" && !Array.isArray(item)
           ? sanitizeAuditPayload(item as Record<string, unknown>)
-          : item
+          : typeof item === "string"
+            ? scrubAuditString(item)
+            : item
       );
     } else if (v && typeof v === "object") {
       clean[k] = sanitizeAuditPayload(v as Record<string, unknown>);
+    } else if (typeof v === "string") {
+      clean[k] = scrubAuditString(v);
     } else {
       clean[k] = v;
     }
@@ -413,9 +433,10 @@ export function buildRepositoryGlobalIndex(
   // Users
   if (canAccessRepositoryGroup(role, "users")) {
     snapshot.users.forEach((u) => {
-      const co = companyNameMap.get(u.companyId) || "-";
-      const pl = placementNameMap.get(u.placementId) || "-";
-      const pos = positionNameMap.get(u.jobPositionId) || "-";
+      const co = u.companyId ? companyNameMap.get(u.companyId) || "Belum Diisi" : "Belum Diisi";
+      const pl = u.placementId ? placementNameMap.get(u.placementId) || "Belum Diisi" : "Belum Diisi";
+      const pos = u.jobPositionId ? positionNameMap.get(u.jobPositionId) || "Belum Diisi" : "Belum Diisi";
+      const profLabel = u.profileStatus === "Complete" ? "Profil Complete" : "Profil Incomplete";
       entries.push({
         uid: `user:${u.id}`,
         groupId: "users",
@@ -426,9 +447,9 @@ export function buildRepositoryGlobalIndex(
         name: u.fullName,
         status: u.isActive ? "Aktif" : "Nonaktif",
         isArchived: !u.isActive,
-        needsAction: false,
-        relationsText: `${u.email} • ${co} • ${pl} • ${pos}`,
-        targetHref: `/repository/users?inspect=${encodeURIComponent(u.id)}`,
+        needsAction: u.profileStatus === "Incomplete",
+        relationsText: `${u.username ? `@${u.username} • ` : ""}${u.email} • ${profLabel} • ${co} • ${pl} • ${pos}`,
+        targetHref: `/users/${encodeURIComponent(u.id)}`,
         updatedAt: u.createdAt,
       });
     });
@@ -571,7 +592,10 @@ export function buildRepositoryGlobalIndex(
         needsAction: enr.status === "Pending" || pendingCert,
         relationsText: `${mod?.moduleCode || "MOD"} • Nilai: ${Number(
           enr.finalGrade ?? 0
-        ).toFixed(1)} • ${getSafeCompanyOrPl(companyNameMap.get(enr.companyId), placementNameMap.get(enr.placementId))}`,
+        ).toFixed(1)} • ${getSafeCompanyOrPl(
+          enr.companyId ? companyNameMap.get(enr.companyId) : undefined,
+          enr.placementId ? placementNameMap.get(enr.placementId) : undefined
+        )}`,
         targetHref: `/repository/operations?tab=enrollments&inspect=${enr.id}`,
         updatedAt: enr.enrolledAt,
       });

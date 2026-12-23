@@ -12,13 +12,13 @@ import {
   Gamepad2,
   Hash,
   ImagePlus,
-  Loader2,
   Lock,
   LogIn,
   QrCode,
 } from "lucide-react";
 import { useLMS } from "@/context/LMSContext";
 import { normalizeQuizShareCode } from "@/lib/lms-engine";
+import { ActionLoading } from "@/components/loading";
 
 interface BarcodeDetectorLike {
   detect(source: ImageBitmapSource): Promise<Array<{ rawValue?: string }>>;
@@ -115,7 +115,7 @@ export default function PublicQuizHubPage() {
         if (!res.ok || !data.ok) {
           setErrorMsg(
             data.error ||
-              "Kode Quiz / Games / TTS tidak ditemukan. Periksa kembali kode Anda."
+            "Kode Quiz / Games / TTS tidak ditemukan. Periksa kembali kode Anda."
           );
           return;
         }
@@ -301,14 +301,16 @@ export default function PublicQuizHubPage() {
               <button
                 type="submit"
                 disabled={checking}
-                className="px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-xs transition shrink-0"
+                className="px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-sm transition shrink-0"
               >
                 {checking ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <ActionLoading inline tone="dark" label="Memeriksa..." />
                 ) : (
-                  <ArrowRight className="w-4 h-4" />
+                  <>
+                    <ArrowRight className="w-4 h-4" />
+                    <span>Mulai Kerjakan</span>
+                  </>
                 )}
-                <span>{checking ? "Memeriksa..." : "Mulai Kerjakan"}</span>
               </button>
             </div>
           </form>
@@ -372,7 +374,7 @@ export default function PublicQuizHubPage() {
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-                  <div className="w-40 h-40 rounded-2xl border-2 border-purple-400/90 shadow-[0_0_0_9999px_rgba(15,23,42,0.35)]" />
+                  <div className="w-40 h-40 rounded-2xl border-2 border-blue-500 shadow-sm" />
                 </div>
               </div>
             )}

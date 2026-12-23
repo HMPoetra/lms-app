@@ -50,7 +50,9 @@ export async function GET(request: Request) {
     });
 
     const approvedModules = snapshot.modules.filter(
-      (m) => m.verificationStatus === "Approved"
+      (m) =>
+        m.verificationStatus === "Approved" &&
+        (roleScope === "staff" || !m.invitedAudience || m.invitedAudience.mode !== "targeted")
     );
 
     // Public response strictly omits PII (no emails, phones, trainee lists, or audit entries)

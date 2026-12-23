@@ -3,6 +3,8 @@ export type NavSyncPhase = "idle" | "loading" | "completing";
 export interface NavSyncSnapshot {
   active: boolean;
   progress: number;
+  mode: "determinate" | "indeterminate";
+  statusText: string;
   phase: NavSyncPhase;
   activeLoaderCount: number;
   pendingTargetKey: string | null;
@@ -16,6 +18,8 @@ const listeners = new Set<NavSyncListener>();
 let state: NavSyncSnapshot = {
   active: false,
   progress: 0,
+  mode: "indeterminate",
+  statusText: "Menyiapkan halaman...",
   phase: "idle",
   activeLoaderCount: 0,
   pendingTargetKey: null,
@@ -82,7 +86,7 @@ export function registerActivePageLoader(): () => void {
     activeLoaderCount: state.activeLoaderCount + 1,
     active: true,
     phase: state.phase === "idle" ? "loading" : state.phase,
-    progress: state.progress > 0 ? state.progress : 14,
+    statusText: state.statusText || "Memuat halaman dan data pelatihan...",
   };
   emit();
 

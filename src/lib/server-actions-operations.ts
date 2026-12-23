@@ -46,6 +46,8 @@ import {
   reconcileSingleEnrollmentInSnapshot,
   ServerActionOutcome,
 } from "./server-reconcile";
+import { resolveModuleApprovalStatus } from "./lms-approval";
+import { matchUserAgainstInvitationRule } from "./lms-audience";
 
 function fail(error: string): ServerActionOutcome {
   return { ok: false, error };
@@ -161,25 +163,26 @@ function buildExternalTraineeUser(params: {
   traineeId: string;
   fullName: string;
   phoneNumber: string;
-  companyId: number;
-  placementId: number;
-  jobPositionId: number;
-  jobLevelId: number;
-  gender: "Male" | "Female";
+  companyId?: number | null;
+  placementId?: number | null;
+  jobPositionId?: number | null;
+  jobLevelId?: number | null;
+  gender?: "Male" | "Female" | null;
 }): UserAccount {
   return {
     id: params.traineeId,
     fullName: params.fullName,
     email: `${params.traineeId.toLowerCase()}@lms.id`,
-    phoneNumber: params.phoneNumber || "-",
+    phoneNumber: params.phoneNumber || "",
     role: "trainee",
-    gender: params.gender,
-    companyId: params.companyId,
-    placementId: params.placementId,
-    jobPositionId: params.jobPositionId,
-    jobLevelId: params.jobLevelId,
+    ...(params.gender === "Male" || params.gender === "Female" ? { gender: params.gender } : {}),
+    companyId: Number(params.companyId || 0),
+    placementId: Number(params.placementId || 0),
+    jobPositionId: Number(params.jobPositionId || 0),
+    jobLevelId: Number(params.jobLevelId || 0),
     isActive: true,
-    // Unpredictable locked token so imported participant stubs cannot log in without triggering expensive scrypt hashing
+    accountStatus: "Pending Profile Completion",
+    profileStatus: "Incomplete",
     password: `locked:${crypto.randomBytes(16).toString("hex")}`,
     createdAt: formatDateTimeNow().slice(0, 10),
   };
@@ -287,6 +290,24 @@ export function handleOperationsAction(params: {
 
       const mod = snap.modules.find((m) => m.id === moduleId);
       const modMats = snap.materials.filter((m) => m.moduleId === moduleId);
+      const traineeEnrs = snap.enrollments.filter((e) => e.traineeId === enr.traineeId);
+      if (actor.role === "trainee") {
+        if (!mod || resolveModuleApprovalStatus(mod) !== "Approved") {
+          return fail("Modul ini belum mendapatkan persetujuan Head Admin.");
+        }
+        const prereq = checkModulePrerequisites({
+          module: mod,
+          modules: snap.modules,
+          traineeEnrollments: traineeEnrs,
+        });
+        if (!prereq.ok) {
+          return fail(
+            `Prasyarat modul belum terpenuhi: ${prereq.missingModules
+              .map((m) => m.moduleTitle)
+              .join(", ")}`
+          );
+        }
+      }
 
       if (isExam && examMaterialId !== undefined) {
         const examMat = modMats.find(
@@ -299,6 +320,11 @@ export function handleOperationsAction(params: {
           moduleMaterials: modMats,
           completedMaterialIds: enr.completedMaterialIds || [],
           enrollmentId: enr.id,
+          enrollment: enr,
+          submissions: snap.assessmentSubmissions.filter((s) => s.enrollmentId === enr.id),
+          quizPackages: snap.quizPackages,
+          learningAssignments: snap.learningAssignments || [],
+          allEnrollments: traineeEnrs,
           schedules: snap.schedules,
         });
         if (lockState.locked && actor.role === "trainee") {
@@ -342,6 +368,11 @@ export function handleOperationsAction(params: {
             moduleMaterials: modMats,
             completedMaterialIds: enr.completedMaterialIds || [],
             enrollmentId: enr.id,
+            enrollment: enr,
+            submissions: snap.assessmentSubmissions.filter((s) => s.enrollmentId === enr.id),
+            quizPackages: snap.quizPackages,
+            learningAssignments: snap.learningAssignments || [],
+            allEnrollments: traineeEnrs,
             schedules: snap.schedules,
           });
           if (lockState.locked && actor.role === "trainee") {
@@ -384,10 +415,13 @@ export function handleOperationsAction(params: {
       const examMat = examMaterialId !== undefined
         ? modMats.find((m) => m.id === examMaterialId)
         : undefined;
-      const durationMinutes = Math.max(
-        5,
-        Math.min(240, pkg?.estimatedMinutes || examMat?.estimatedMinutes || 30)
-      );
+      const rawMinutes = isExam
+        ? examMat?.estimatedMinutes ?? pkg?.estimatedMinutes
+        : pkg?.estimatedMinutes ?? examMat?.estimatedMinutes;
+      const durationMinutes =
+        rawMinutes === 0
+          ? 1440
+          : Math.max(5, Math.min(240, Number(rawMinutes ?? 30)));
       const started = new Date();
       const expires = new Date(started.getTime() + (durationMinutes * 60 + 20) * 1000);
       const session: QuizAttemptSession = {
@@ -448,6 +482,11 @@ export function handleOperationsAction(params: {
             x.category === category
         );
 
+      const traineeEnrs = snap.enrollments.filter((e) => e.traineeId === enr.traineeId);
+      if (actor.role === "trainee" && (!mod || resolveModuleApprovalStatus(mod) !== "Approved")) {
+        return fail("Modul ini belum disetujui Head Admin.");
+      }
+
       const linkedMat = modMats.find(
         (m) =>
           m.contentType === "Quiz" &&
@@ -462,6 +501,11 @@ export function handleOperationsAction(params: {
           moduleMaterials: modMats,
           completedMaterialIds: enr.completedMaterialIds || [],
           enrollmentId: enr.id,
+          enrollment: enr,
+          submissions: snap.assessmentSubmissions.filter((s) => s.enrollmentId === enr.id),
+          quizPackages: snap.quizPackages,
+          learningAssignments: snap.learningAssignments || [],
+          allEnrollments: traineeEnrs,
           schedules: snap.schedules,
         });
         if (lockState.locked && actor.role === "trainee") {
@@ -575,25 +619,95 @@ export function handleOperationsAction(params: {
         answers = evalTts.answers;
         detailSummary = `Server Verified TTS: ${evalTts.correctCluesCount}/${clues.length} kata tepat`;
       } else if (category === "Games") {
-        const isManual = modeCfg?.gamesMode === "manual";
-        weightingMode = isManual ? "manual" : "auto";
-        const game = snap.sopGames.find((g) =>
-          pkg ? g.quizPackageId === pkg.id : g.moduleId === moduleId
-        ) || snap.sopGames.find((g) => g.moduleId === moduleId);
-        if (!game || game.orderedSteps.length === 0) {
-          return fail("Tantangan SOP Games belum memiliki langkah evaluasi.");
+        const actType = pkg?.activityType || pkg?.gamesConfig?.activityType || "sop_ordering";
+        if (actType !== "sop_ordering") {
+          const cfg = pkg?.gamesConfig;
+          if (actType === "scenario_case" || actType === "problem_solving") {
+            const summaryText = sanitizePlainText(p.customActivitySummary ?? p.essayText, 4000);
+            if (summaryText.length < 15) {
+              return fail("Tuliskan analisis penyelesaian minimal 15 karakter.");
+            }
+            reviewStatus = "pending_review";
+            suggestedScore = 80;
+            finalScore = 0;
+            nextEssayAnswer = summaryText;
+            detailSummary = `Aktivitas ${actType.replace(/_/g, " ")} dikirim — menunggu penilaian rubrik Trainer`;
+            answers = [
+              {
+                itemNumber: 1,
+                label: pkg?.title || "Scenario / Problem Solving",
+                userAnswer: summaryText,
+                isCorrect: false,
+              },
+            ];
+          } else if (actType === "drag_drop") {
+            const bucketItems = cfg?.bucketItems || [];
+            if (bucketItems.length === 0) {
+              return fail("Aktivitas Drag & Drop belum memiliki daftar item.");
+            }
+            const userBuckets = (p.customActivityBuckets || {}) as Record<string, unknown>;
+            let correctCount = 0;
+            answers = bucketItems.map((it, idx) => {
+              const chosen = String(userBuckets[it.id] || "").trim();
+              const isOk = chosen.toLowerCase() === it.category.trim().toLowerCase();
+              if (isOk) correctCount += 1;
+              return {
+                itemNumber: idx + 1,
+                label: it.label,
+                userAnswer: chosen || "-",
+                correctAnswer: it.category,
+                isCorrect: isOk,
+              };
+            });
+            finalScore = Number(((correctCount / bucketItems.length) * 100).toFixed(1));
+            detailSummary = `Server Verified Drag & Drop: ${correctCount}/${bucketItems.length} item tepat`;
+          } else {
+            // matching, quiz_challenge, memory
+            const pairs = cfg?.pairs || [];
+            if (pairs.length === 0) {
+              return fail("Aktivitas belum memiliki pasangan konsep.");
+            }
+            const userPairs = (p.customActivityPairs || {}) as Record<string, unknown>;
+            let correctCount = 0;
+            answers = pairs.map((pr, idx) => {
+              const chosen = String(userPairs[pr.id] || "").trim();
+              const isOk =
+                actType === "memory"
+                  ? chosen === "__matched__" || chosen.toLowerCase() === pr.right.trim().toLowerCase()
+                  : chosen.toLowerCase() === pr.right.trim().toLowerCase();
+              if (isOk) correctCount += 1;
+              return {
+                itemNumber: idx + 1,
+                label: pr.left,
+                userAnswer: chosen || "-",
+                correctAnswer: pr.right,
+                isCorrect: isOk,
+              };
+            });
+            finalScore = Number(((correctCount / pairs.length) * 100).toFixed(1));
+            detailSummary = `Server Verified ${actType.replace(/_/g, " ")}: ${correctCount}/${pairs.length} tepat`;
+          }
+        } else {
+          const isManual = modeCfg?.gamesMode === "manual";
+          weightingMode = isManual ? "manual" : "auto";
+          const game = snap.sopGames.find((g) =>
+            pkg ? g.quizPackageId === pkg.id : g.moduleId === moduleId
+          ) || snap.sopGames.find((g) => g.moduleId === moduleId);
+          if (!game || game.orderedSteps.length === 0) {
+            return fail("Tantangan SOP Games belum memiliki langkah evaluasi.");
+          }
+          const submittedSteps = Array.isArray(p.sopOrderedSteps)
+            ? p.sopOrderedSteps.map((s) => String(s || ""))
+            : [];
+          const evalSop = evaluateSopStepsSubmission({
+            game,
+            submittedSteps,
+            isManualWeight: isManual,
+          });
+          finalScore = evalSop.score;
+          answers = evalSop.answers;
+          detailSummary = `Server Verified SOP Games: ${evalSop.exactCount}/${game.orderedSteps.length} urutan presisi`;
         }
-        const submittedSteps = Array.isArray(p.sopOrderedSteps)
-          ? p.sopOrderedSteps.map((s) => String(s || ""))
-          : [];
-        const evalSop = evaluateSopStepsSubmission({
-          game,
-          submittedSteps,
-          isManualWeight: isManual,
-        });
-        finalScore = evalSop.score;
-        answers = evalSop.answers;
-        detailSummary = `Server Verified SOP Games: ${evalSop.exactCount}/${game.orderedSteps.length} urutan presisi`;
       } else if (category === "Esay") {
         const essayText = sanitizePlainText(p.essayText, 4000);
         if (essayText.length < 5) {
@@ -812,6 +926,11 @@ export function handleOperationsAction(params: {
         moduleMaterials: modMats,
         completedMaterialIds: enr.completedMaterialIds || [],
         enrollmentId: enr.id,
+        enrollment: enr,
+        submissions: snap.assessmentSubmissions.filter((s) => s.enrollmentId === enr.id),
+        quizPackages: snap.quizPackages,
+        learningAssignments: snap.learningAssignments || [],
+        allEnrollments: snap.enrollments.filter((e) => e.traineeId === enr.traineeId),
         schedules: snap.schedules,
       });
       if (lockState.locked && actor.role === "trainee") {
@@ -1381,6 +1500,10 @@ export function handleOperationsAction(params: {
       if (!enr || !QUIZ_CATEGORIES.includes(category)) {
         return fail("Enrollment atau kategori tidak ditemukan.");
       }
+      const mod = snap.modules.find((m) => m.id === enr.moduleId);
+      if (!canGradeModuleOrEnrollment(actor, snap, mod, enr)) {
+        return fail("Anda hanya dapat menilai peserta pada modul atau kelas yang Anda ampu.");
+      }
       const oldScore = enr.quizScores[category];
       const patched: UserTrainingEnrollment = {
         ...enr,
@@ -1415,6 +1538,16 @@ export function handleOperationsAction(params: {
       const enrollmentId = Number(p.enrollmentId);
       const enr = snap.enrollments.find((e) => e.id === enrollmentId);
       if (!enr) return fail("Enrollment tidak ditemukan.");
+      if (
+        !canGradeModuleOrEnrollment(
+          actor,
+          snap,
+          snap.modules.find((m) => m.id === enr.moduleId),
+          enr
+        )
+      ) {
+        return fail("Anda hanya dapat mengelola transkrip peserta pada modul yang Anda ampu.");
+      }
       const rawScores = (p.scores || {}) as Record<QuizCategory, number>;
       const cleanedScores = { ...enr.quizScores };
       for (const cat of QUIZ_CATEGORIES) {
@@ -1502,6 +1635,9 @@ export function handleOperationsAction(params: {
       if (!mod || !QUIZ_CATEGORIES.includes(category)) {
         return fail("Modul atau kategori tidak ditemukan.");
       }
+      if (!canGradeModuleOrEnrollment(actor, snap, mod)) {
+        return fail("Anda hanya dapat mengatur label transkrip modul yang Anda ampu.");
+      }
       const nextLabels = { ...(mod.transcriptCategoryLabels || {}) };
       if (!customLabel) delete nextLabels[category];
       else nextLabels[category] = customLabel;
@@ -1528,6 +1664,16 @@ export function handleOperationsAction(params: {
       const enrollmentId = Number(p.enrollmentId);
       const enr = snap.enrollments.find((e) => e.id === enrollmentId);
       if (!enr) return fail("Enrollment tidak ditemukan.");
+      if (
+        !canGradeModuleOrEnrollment(
+          actor,
+          snap,
+          snap.modules.find((m) => m.id === enr.moduleId),
+          enr
+        )
+      ) {
+        return fail("Anda hanya dapat mengubah entri transkrip untuk modul yang Anda ampu.");
+      }
       const rawEntry = (p.entry || {}) as Partial<ManualTranscriptEntry> & { id?: number };
       const title = sanitizePlainText(rawEntry.title, 160);
       if (!title) return fail("Judul komponen nilai manual wajib diisi.");
@@ -1583,6 +1729,16 @@ export function handleOperationsAction(params: {
       const entryId = Number(p.entryId);
       const enr = snap.enrollments.find((e) => e.id === enrollmentId);
       if (!enr) return fail("Enrollment tidak ditemukan.");
+      if (
+        !canGradeModuleOrEnrollment(
+          actor,
+          snap,
+          snap.modules.find((m) => m.id === enr.moduleId),
+          enr
+        )
+      ) {
+        return fail("Anda hanya dapat menghapus entri transkrip untuk modul yang Anda ampu.");
+      }
       const nextList = (enr.manualTranscriptEntries || []).filter((x) => x.id !== entryId);
       const patched: UserTrainingEnrollment = {
         ...enr,
@@ -1627,11 +1783,9 @@ export function handleOperationsAction(params: {
       const targetMod = snap.modules.find((m) => m.id === validInput.data!.moduleId);
       if (!targetMod) return fail("Modul pelatihan tidak ditemukan.");
 
-      const isSyllabusAuto = Boolean(raw.isSyllabusSchedule) || raw.overrideUnapprovedReason === "AUTO_SYLLABUS";
-      const wantOverride = Boolean(raw.overrideUnapprovedReason) && !isSyllabusAuto;
+      const wantOverride = Boolean(raw.overrideUnapprovedReason);
       const allowOverride =
-        isSyllabusAuto ||
-        (wantOverride && hasPermission(actor.role, "override_schedule_unapproved_module"));
+        wantOverride && hasPermission(actor.role, "override_schedule_unapproved_module");
       if (wantOverride && !allowOverride) {
         return fail("Hanya Kepala Admin yang berwenang melakukan override modul belum Approved.");
       }
@@ -1646,7 +1800,6 @@ export function handleOperationsAction(params: {
         modules: snap.modules,
         enrollments: snap.enrollments,
         allowUnapprovedOverride: allowOverride,
-        isSyllabusAutoSchedule: isSyllabusAuto,
       });
       if (!conflict.ok) return fail(conflict.errors[0]);
 
@@ -2161,6 +2314,23 @@ export function handleOperationsAction(params: {
       }
 
       const actorEnrollments = snap.enrollments.filter((e) => e.traineeId === actor.id);
+      if (actor.role === "trainee" && mod.invitedAudience?.mode === "targeted") {
+        const audienceMatch = matchUserAgainstInvitationRule(
+          actor,
+          mod.invitedAudience,
+          snap.jobPositions,
+          {
+            enrollments: actorEnrollments,
+            tieredPrograms: snap.tieredPrograms,
+            schedules: snap.schedules,
+          }
+        );
+        if (!audienceMatch.matched) {
+          return fail(
+            "Anda tidak termasuk dalam target Department / Job Level / peserta undangan modul ini."
+          );
+        }
+      }
       const alreadyActive = actorEnrollments.find(
         (e) => e.moduleId === moduleId && e.status !== "Cancelled"
       );
@@ -2189,11 +2359,11 @@ export function handleOperationsAction(params: {
         scheduleId: sched?.id,
         fullName: actor.fullName,
         phoneNumber: actor.phoneNumber || "-",
-        jobPositionId: actor.jobPositionId,
-        jobLevelId: actor.jobLevelId,
-        placementId: actor.placementId,
-        gender: actor.gender || "Male",
-        companyId: actor.companyId,
+        jobPositionId: Number(actor.jobPositionId || 0),
+        jobLevelId: Number(actor.jobLevelId || 0),
+        placementId: Number(actor.placementId || 0),
+        ...(actor.gender ? { gender: actor.gender } : {}),
+        companyId: Number(actor.companyId || 0),
         trainingNameId: mod.trainingNameId,
         method: sched?.method || "Online",
         status: "On Progress",
@@ -2297,11 +2467,15 @@ export function handleOperationsAction(params: {
         scheduleId: raw.scheduleId ? Number(raw.scheduleId) : undefined,
         fullName,
         phoneNumber: sanitizePlainText(raw.phoneNumber || linkedUser?.phoneNumber || "-", 32),
-        jobPositionId: Number(raw.jobPositionId || linkedUser?.jobPositionId || 1),
-        jobLevelId: Number(raw.jobLevelId || linkedUser?.jobLevelId || 1),
-        placementId: Number(raw.placementId || linkedUser?.placementId || 1),
-        gender: raw.gender === "Female" ? "Female" : "Male",
-        companyId: Number(raw.companyId || linkedUser?.companyId || 1),
+        jobPositionId: Number(raw.jobPositionId || linkedUser?.jobPositionId || 0),
+        jobLevelId: Number(raw.jobLevelId || linkedUser?.jobLevelId || 0),
+        placementId: Number(raw.placementId || linkedUser?.placementId || 0),
+        ...(raw.gender === "Female" || raw.gender === "Male"
+          ? { gender: raw.gender }
+          : linkedUser?.gender
+            ? { gender: linkedUser.gender }
+            : {}),
+        companyId: Number(raw.companyId || linkedUser?.companyId || 0),
         trainingNameId: Number(raw.trainingNameId || mod.trainingNameId),
         method: (raw.method || "Offline") as TrainingMethod,
         status:
@@ -2807,6 +2981,70 @@ export function handleOperationsAction(params: {
     }
 
     /* ------------------- LEARNING MATERIALS PROGRESS, NOTES & PROCTORING ------------------- */
+    case "RECORD_MATERIAL_PROGRESS": {
+      const enrollmentId = Number(p.enrollmentId);
+      const materialId = Number(p.materialId);
+      const watchedSeconds = Math.max(0, Math.round(Number(p.watchedSeconds || 0)));
+      const progressPercent = Math.min(100, Math.max(0, Math.round(Number(p.progressPercent || 0))));
+      const eventType =
+        p.eventType === "media_heartbeat" ? "media_heartbeat" : "viewed";
+
+      const enr = snap.enrollments.find((e) => e.id === enrollmentId);
+      const mat = snap.materials.find((m) => m.id === materialId);
+      if (!enr || !mat || mat.moduleId !== enr.moduleId) {
+        return fail("Enrollment atau materi tidak valid.");
+      }
+      if (!canMutateEnrollmentAsStaffOrOwner(actor, enr)) {
+        return fail("Akses enrollment ditolak.");
+      }
+
+      const mod = snap.modules.find((m) => m.id === enr.moduleId);
+      const modMats = snap.materials.filter((m) => m.moduleId === enr.moduleId);
+      const traineeEnrs = snap.enrollments.filter((e) => e.traineeId === enr.traineeId);
+      const lockState = evaluateMaterialLockState({
+        material: mat,
+        module: mod,
+        moduleMaterials: modMats,
+        completedMaterialIds: enr.completedMaterialIds || [],
+        enrollmentId: enr.id,
+        enrollment: enr,
+        submissions: snap.assessmentSubmissions.filter((s) => s.enrollmentId === enr.id),
+        quizPackages: snap.quizPackages,
+        learningAssignments: snap.learningAssignments || [],
+        allEnrollments: traineeEnrs,
+        schedules: snap.schedules,
+      });
+      if (lockState.locked && actor.role === "trainee") {
+        return fail(lockState.reason || "Materi ini masih terkunci.");
+      }
+
+      const nextLogs = snap.materialProgressLogs || [];
+      const nextLogId = nextLogs.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
+      const newLog = {
+        id: nextLogId,
+        enrollmentId: enr.id,
+        userId: enr.traineeId,
+        moduleId: enr.moduleId,
+        materialId: mat.id,
+        eventType: eventType as "viewed" | "media_heartbeat",
+        watchedSeconds,
+        progressPercent,
+        detail: `${mat.contentType}: ${mat.materialTitle}`,
+        createdAt: formatDateTimeNow(),
+      };
+      const nextStatus: EnrollmentStatus =
+        enr.status === "Pending" ? "On Progress" : enr.status;
+
+      const nextSnap: LMSStoreSnapshot = {
+        ...snap,
+        enrollments: snap.enrollments.map((e) =>
+          e.id === enrollmentId ? { ...e, status: nextStatus } : e
+        ),
+        materialProgressLogs: [newLog, ...nextLogs].slice(0, 1500),
+      };
+      return { ok: true, data: newLog, nextSnap };
+    }
+
     case "TOGGLE_MATERIAL_COMPLETE": {
       const enrollmentId = Number(p.enrollmentId);
       const materialId = Number(p.materialId);
@@ -2829,21 +3067,61 @@ export function handleOperationsAction(params: {
         return fail("Penyelesaian Quiz/Ujian Akhir hanya dicatat otomatis setelah submit evaluasi.");
       }
 
+      const mod = snap.modules.find((m) => m.id === enr.moduleId);
+      if (actor.role === "trainee" && (!mod || resolveModuleApprovalStatus(mod) !== "Approved")) {
+        return fail("Modul pelatihan belum mendapatkan persetujuan Head Admin.");
+      }
+
+      const modMats = snap.materials
+        .filter((m) => m.moduleId === enr.moduleId)
+        .sort((a, b) => a.sequenceOrder - b.sequenceOrder);
+      const traineeEnrs = snap.enrollments.filter((e) => e.traineeId === enr.traineeId);
+
       const currentCompleted = [...(enr.completedMaterialIds || [])];
       const isAlreadyDone = currentCompleted.includes(materialId);
       if (!isAlreadyDone && actor.role === "trainee") {
-        const mod = snap.modules.find((m) => m.id === enr.moduleId);
-        const modMats = snap.materials.filter((m) => m.moduleId === enr.moduleId);
+        const prereq = mod
+          ? checkModulePrerequisites({
+              module: mod,
+              modules: snap.modules,
+              traineeEnrollments: traineeEnrs,
+            })
+          : { ok: true, missingModules: [] };
+        if (!prereq.ok) {
+          return fail(
+            `Prasyarat modul belum selesai: ${prereq.missingModules
+              .map((m) => m.moduleTitle)
+              .join(", ")}`
+          );
+        }
         const lockState = evaluateMaterialLockState({
           material: mat,
           module: mod,
           moduleMaterials: modMats,
           completedMaterialIds: currentCompleted,
           enrollmentId: enr.id,
+          enrollment: enr,
+          submissions: snap.assessmentSubmissions.filter((s) => s.enrollmentId === enr.id),
+          quizPackages: snap.quizPackages,
+          learningAssignments: snap.learningAssignments || [],
+          allEnrollments: traineeEnrs,
           schedules: snap.schedules,
         });
         if (lockState.locked) {
           return fail(lockState.reason || "Materi ini masih terkunci.");
+        }
+      }
+
+      if (isAlreadyDone && actor.role === "trainee") {
+        const hasCompletedLater = modMats.some(
+          (later) =>
+            later.sequenceOrder > mat.sequenceOrder &&
+            currentCompleted.includes(later.id)
+        );
+        if (hasCompletedLater) {
+          return fail(
+            "Materi tidak dapat dibatalkan selesai karena materi lanjutan sudah diselesaikan."
+          );
         }
       }
 
@@ -2853,6 +3131,23 @@ export function handleOperationsAction(params: {
       const nextStatus: EnrollmentStatus =
         nextCompleted.length > 0 && enr.status === "Pending" ? "On Progress" : enr.status;
 
+      const prevLogs = snap.materialProgressLogs || [];
+      const nextLogId = prevLogs.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
+      const newLogEntry = {
+        id: nextLogId,
+        enrollmentId: enr.id,
+        userId: enr.traineeId,
+        moduleId: enr.moduleId,
+        materialId: mat.id,
+        eventType: (isAlreadyDone ? "uncompleted" : "completed") as
+          | "uncompleted"
+          | "completed",
+        watchedSeconds: Math.max(0, Math.round(Number(p.watchedSeconds || 0))),
+        progressPercent: isAlreadyDone ? 0 : 100,
+        detail: `${mat.contentType}: ${mat.materialTitle}`,
+        createdAt: formatDateTimeNow(),
+      };
+
       let nextSnap: LMSStoreSnapshot = {
         ...snap,
         enrollments: snap.enrollments.map((e) =>
@@ -2860,6 +3155,7 @@ export function handleOperationsAction(params: {
             ? { ...e, completedMaterialIds: nextCompleted, status: nextStatus }
             : e
         ),
+        materialProgressLogs: [newLogEntry, ...prevLogs].slice(0, 1500),
       };
       const patched = nextSnap.enrollments.find((e) => e.id === enrollmentId)!;
       const reconciled = reconcileSingleEnrollmentInSnapshot({
@@ -2950,6 +3246,16 @@ export function handleOperationsAction(params: {
       const enrollmentId = Number(p.enrollmentId);
       const enr = snap.enrollments.find((e) => e.id === enrollmentId);
       if (!enr) return fail("Enrollment tidak ditemukan.");
+      if (
+        !canGradeModuleOrEnrollment(
+          actor,
+          snap,
+          snap.modules.find((m) => m.id === enr.moduleId),
+          enr
+        )
+      ) {
+        return fail("Anda hanya dapat mereset log proctoring untuk modul yang Anda ampu.");
+      }
       let nextSnap: LMSStoreSnapshot = {
         ...snap,
         enrollments: snap.enrollments.map((e) =>

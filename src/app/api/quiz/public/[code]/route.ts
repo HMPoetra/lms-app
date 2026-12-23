@@ -6,10 +6,12 @@ import {
   ModuleQuizPackage,
 } from "@/lib/lms-types";
 import {
+  checkModulePrerequisites,
   computeTtsGridLayout,
   DEFAULT_MODULE_WEIGHT_CONFIG,
   deriveQuizShareCode,
   evaluateCrosswordSubmission,
+  evaluateMaterialLockState,
   evaluateMcSubmission,
   evaluateSopStepsSubmission,
   formatDateTimeNow,
@@ -19,16 +21,25 @@ import { sanitizePlainText, validateSafeUrl } from "@/lib/lms-validation";
 import {
   appendSingleAuditEntryInDb,
   commitSnapshotCache,
+  createCertSeqAllocatorFromSnapshot,
   readFullSnapshotFromDb,
   withDbTransaction,
   writeSnapshotIntoDb,
 } from "@/lib/server-db";
 import { resolveAuthenticatedUserFromRequest } from "@/lib/server-lms-service";
+import { matchUserAgainstInvitationRule } from "@/lib/lms-audience";
+import {
+  resolveModuleApprovalStatus,
+  resolveQuizPackageApprovalStatus,
+} from "@/lib/lms-approval";
+import { reconcileSingleEnrollmentInSnapshot } from "@/lib/server-reconcile";
+import type { LMSStoreSnapshot, UserAccount } from "@/lib/lms-types";
 import {
   getClientIpFromHeaders,
   isSameOriginRequest,
   rateLimiter,
   readJsonBodyBounded,
+  verifyCsrfDoubleSubmit,
 } from "@/lib/server-security";
 import {
   getPublicQuizAttemptStatus,
@@ -57,6 +68,144 @@ function resolvePackageByCode(
     }
   }
   return null;
+}
+
+function checkPublicQuizAccess(
+  snap: LMSStoreSnapshot,
+  pkg: ModuleQuizPackage,
+  authUser: UserAccount
+): { ok: true } | { ok: false; error: string } {
+  if (authUser.accountStatus === "Pending Profile Completion") {
+    return {
+      ok: false,
+      error:
+        "Akun Anda berstatus Pending Profile Completion. Harap lengkapi profil wajib sebelum mengakses evaluasi.",
+    };
+  }
+  if (authUser.role !== "trainee") return { ok: true };
+  if (resolveQuizPackageApprovalStatus(pkg) !== "Approved") {
+    return {
+      ok: false,
+      error: "Evaluasi ini belum mendapatkan persetujuan Head Admin.",
+    };
+  }
+  const linkedIds = [
+    ...(pkg.moduleId > 0 ? [pkg.moduleId] : []),
+    ...(pkg.linkedModuleIds || []).filter((id) => id > 0),
+  ];
+  const userEnrollments = snap.enrollments.filter((e) => e.traineeId === authUser.id);
+  if (linkedIds.length > 0) {
+    const approvedLinkedMods = linkedIds
+      .map((mid) => snap.modules.find((mod) => mod.id === mid))
+      .filter((m): m is NonNullable<typeof m> => Boolean(m && resolveModuleApprovalStatus(m) === "Approved"));
+    if (approvedLinkedMods.length === 0) {
+      return {
+        ok: false,
+        error: "Modul terkait evaluasi ini belum disetujui Head Admin.",
+      };
+    }
+
+    // Check module prerequisites & sequential material gating on trainee enrollment
+    for (const mod of approvedLinkedMods) {
+      const prereq = checkModulePrerequisites({
+        module: mod,
+        modules: snap.modules,
+        traineeEnrollments: userEnrollments,
+      });
+      if (!prereq.ok) {
+        return {
+          ok: false,
+          error: `Prasyarat modul "${prereq.missingModules.map((x) => x.moduleTitle).join(", ")}" belum selesai.`,
+        };
+      }
+      const enr = userEnrollments.find(
+        (e) => e.moduleId === mod.id && e.status !== "Cancelled"
+      );
+      if (enr) {
+        const modMats = snap.materials.filter((m) => m.moduleId === mod.id);
+        const linkedMat = modMats.find(
+          (m) =>
+            (m.contentType === "Quiz" || m.contentType === "Exam" || m.isExam) &&
+            (String(m.quizId || "") === pkg.id ||
+              m.materialTitle.trim().toLowerCase() === pkg.title.trim().toLowerCase())
+        );
+        if (linkedMat) {
+          const lock = evaluateMaterialLockState({
+            material: linkedMat,
+            module: mod,
+            moduleMaterials: modMats,
+            completedMaterialIds: enr.completedMaterialIds || [],
+            enrollmentId: enr.id,
+            enrollment: enr,
+            submissions: snap.assessmentSubmissions.filter(
+              (s) => s.enrollmentId === enr.id
+            ),
+            quizPackages: snap.quizPackages,
+            learningAssignments: snap.learningAssignments || [],
+            allEnrollments: userEnrollments,
+            schedules: snap.schedules,
+          });
+          if (lock.locked) {
+            return {
+              ok: false,
+              error: lock.reason || "Evaluasi ini masih terkunci sesuai urutan pembelajaran.",
+            };
+          }
+        }
+      }
+    }
+  }
+
+  const nowMs = Date.now();
+  if (pkg.startAt) {
+    const startMs = Date.parse(pkg.startAt);
+    if (Number.isFinite(startMs) && nowMs < startMs) {
+      return { ok: false, error: `Evaluasi ini baru dibuka pada ${pkg.startAt}.` };
+    }
+  }
+  if (pkg.endAt) {
+    const endMs = Date.parse(pkg.endAt);
+    if (Number.isFinite(endMs) && nowMs > endMs) {
+      return { ok: false, error: `Batas waktu pelaksanaan evaluasi telah berakhir (${pkg.endAt}).` };
+    }
+  }
+
+  const activeDist = (snap.assessmentDistributions || []).find(
+    (d) => d.quizPackageId === pkg.id && d.status === "published"
+  );
+  if (activeDist) {
+    if (
+      activeDist.targetConfig.mode === "targeted" &&
+      !activeDist.matchedUserIds.includes(authUser.id)
+    ) {
+      return {
+        ok: false,
+        error: "Anda tidak termasuk dalam target distribusi evaluasi ini.",
+      };
+    }
+    return { ok: true };
+  }
+
+  if (pkg.invitedAudience?.mode === "targeted") {
+    const matched = matchUserAgainstInvitationRule(
+      authUser,
+      pkg.invitedAudience,
+      snap.jobPositions,
+      {
+        enrollments: userEnrollments,
+        tieredPrograms: snap.tieredPrograms,
+        schedules: snap.schedules,
+      }
+    ).matched;
+    if (!matched) {
+      return {
+        ok: false,
+        error: "Anda tidak termasuk dalam target peserta yang diundang untuk evaluasi ini.",
+      };
+    }
+  }
+
+  return { ok: true };
 }
 
 function scrambleStepsCryptographically(orderedSteps: string[]): string[] {
@@ -113,6 +262,14 @@ export async function GET(
           "Kode unik Quiz / Games / TTS tidak ditemukan. Periksa kembali kode atau QR barcode Anda.",
       },
       { status: 404, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  const access = checkPublicQuizAccess(snap, pkg, authUser);
+  if (!access.ok) {
+    return NextResponse.json(
+      { ok: false, error: access.error },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
     );
   }
 
@@ -324,7 +481,7 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ code: string }> }
 ) {
-  if (!isSameOriginRequest(request)) {
+  if (!isSameOriginRequest(request) || !verifyCsrfDoubleSubmit(request)) {
     return NextResponse.json(
       { ok: false, error: "Origin permintaan tidak diizinkan." },
       { status: 403, headers: { "Cache-Control": "no-store" } }
@@ -365,8 +522,13 @@ export async function POST(
     typeof body.participantName === "string" ? body.participantName : "",
     100
   );
+  // Prevent trainees from spoofing another trainee's display name on public submissions
   const participantName =
-    rawParticipantName.length >= 2 ? rawParticipantName : authUser.fullName;
+    authUser.role === "trainee"
+      ? authUser.fullName
+      : rawParticipantName.length >= 2
+        ? rawParticipantName
+        : authUser.fullName;
   if (participantName.length < 2) {
     return NextResponse.json(
       { ok: false, error: "Nama lengkap peserta wajib diisi (minimal 2 karakter)." },
@@ -396,6 +558,15 @@ export async function POST(
         ok: false as const,
         status: 404,
         error: "Paket Quiz / Games / TTS tidak ditemukan.",
+      };
+    }
+
+    const access = checkPublicQuizAccess(snap, pkg, authUser);
+    if (!access.ok) {
+      return {
+        ok: false as const,
+        status: 403,
+        error: access.error,
       };
     }
 
@@ -617,14 +788,22 @@ export async function POST(
       detailSummary = `[Akses Kode ${shareCode}] Tugas dikirim (Menunggu Koreksi Trainer)`;
     }
 
+    const matchedEnr = snap.enrollments.find(
+      (e) =>
+        e.traineeId === authUser.id &&
+        e.status !== "Cancelled" &&
+        (e.moduleId === pkg.moduleId || pkg.linkedModuleIds.includes(e.moduleId))
+    );
+
     const newSubId =
       snap.assessmentSubmissions.reduce((m, s) => Math.max(m, Number(s.id) || 0), 0) + 1;
 
     const submission: AssessmentSubmissionRecord = {
       id: newSubId,
-      moduleId: modId,
+      moduleId: matchedEnr?.moduleId || modId,
       quizPackageId: pkg.id,
       category: pkg.category,
+      enrollmentId: matchedEnr?.id,
       participantName,
       participantUnit,
       score: computedScore,
@@ -637,12 +816,31 @@ export async function POST(
       answers,
     };
 
-    const nextSnap = {
+    const certAlloc = createCertSeqAllocatorFromSnapshot(snap);
+    let nextSnap: LMSStoreSnapshot = {
       ...snap,
       assessmentSubmissions: [...snap.assessmentSubmissions, submission],
     };
 
+    if (matchedEnr) {
+      const reconciled = reconcileSingleEnrollmentInSnapshot({
+        enrollment: matchedEnr,
+        snap: nextSnap,
+        actor: authUser,
+        allocateCertSeq: certAlloc.next,
+      });
+      nextSnap = {
+        ...nextSnap,
+        enrollments: nextSnap.enrollments.map((e) =>
+          e.id === matchedEnr.id ? reconciled.enrollment : e
+        ),
+      };
+    }
+
     await writeSnapshotIntoDb(nextSnap, undefined, snap);
+    if (certAlloc.hasAllocated()) {
+      await certAlloc.persist();
+    }
     commitSnapshotCache(nextSnap);
 
     const passedVal =
