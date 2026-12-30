@@ -64,12 +64,14 @@ export async function GET(request: Request) {
 
   const search = searchParams.get("search") || "";
   const category = searchParams.get("category") || "";
+  const groupId = searchParams.get("groupId") || "";
   const modeParam = searchParams.get("mode") === "bulk" ? "bulk" : "full";
   try {
     const data = await listTrainerCertificatesForActor({
       actor,
       search,
       category,
+      groupId,
       mode: modeParam,
     });
     return NextResponse.json(
@@ -189,6 +191,7 @@ export async function POST(request: Request) {
       actor,
       items,
       sharedDefaults: {
+        groupId: typeof rawShared.groupId === "string" ? rawShared.groupId : undefined,
         category: typeof rawShared.category === "string" ? rawShared.category : undefined,
         showQrCode:
           typeof rawShared.showQrCode === "boolean" ? rawShared.showQrCode : undefined,
@@ -219,6 +222,7 @@ export async function POST(request: Request) {
   if (operation === "issue") {
     const res = await issueTrainerCertificate({
       actor,
+      groupId: typeof body.groupId === "string" ? body.groupId : undefined,
       speakerMode: body.speakerMode === "custom" ? "custom" : "lms",
       trainerId: typeof body.trainerId === "string" ? body.trainerId : undefined,
       trainerName: typeof body.trainerName === "string" ? body.trainerName : undefined,
@@ -254,6 +258,12 @@ export async function POST(request: Request) {
     const res = await updateTrainerCertificate({
       actor,
       certId: String(body.certId || ""),
+      groupId:
+        body.groupId === null
+          ? null
+          : typeof body.groupId === "string"
+            ? body.groupId
+            : undefined,
       trainerName: typeof body.trainerName === "string" ? body.trainerName : undefined,
       positionTitle: typeof body.positionTitle === "string" ? body.positionTitle : undefined,
       moduleId: body.moduleId === null ? null : body.moduleId ? Number(body.moduleId) : undefined,

@@ -17,6 +17,7 @@ const SILENT_API_PATTERNS = [
   /^\/api\/lms\/actions(?:\/|$|\?)/i,
   /^\/api\/chatbot(?:\/|$|\?)/i,
   /^\/api\/health(?:\/|$|\?)/i,
+  /^\/api\/(?:trainer-)?certificates\/verify(?:\/|$|\?)/i,
 ];
 
 function shouldIgnoreUrl(pathnameAndSearch: string): boolean {
@@ -27,10 +28,24 @@ function shouldIgnoreUrl(pathnameAndSearch: string): boolean {
 
 function describeApiProcess(pathname: string, method: string): { title: string; statusText: string } {
   const m = method.toUpperCase();
+  if (pathname.includes("/participant-reports")) {
+    if (pathname.endsWith("/raport-pdf")) {
+      return { title: "Menyiapkan PDF Rapor", statusText: "Menyusun lembar rapor hasil pelatihan..." };
+    }
+    if (pathname.endsWith("/certificate-pdf")) {
+      return { title: "Menyiapkan PDF Sertifikat", statusText: "Menyusun sertifikat peserta 16:9..." };
+    }
+    return m === "GET"
+      ? { title: "Memuat Rapor & Sertifikat", statusText: "Mengambil data program dan nilai peserta..." }
+      : { title: "Menyimpan Rapor Peserta", statusText: "Memperbarui nilai, sesi, atau sertifikat peserta..." };
+  }
   if (pathname.includes("/trainer-certificates") && pathname.endsWith("/pdf")) {
     return { title: "Mengunduh PDF Sertifikat", statusText: "Menyiapkan berkas PDF 16:9..." };
   }
-  if (pathname.includes("/trainer-certificates/verify")) {
+  if (
+    pathname.includes("/trainer-certificates/verify") ||
+    pathname.includes("/certificates/verify")
+  ) {
     return { title: "Memverifikasi Sertifikat", statusText: "Memeriksa keaslian nomor seri & QR..." };
   }
   if (pathname.includes("/trainer-certificates")) {
@@ -157,12 +172,8 @@ export const GlobalApiLoadingBridge: React.FC = () => {
             if (response.ok) {
               loadingManager.completeTask(taskId, "Selesai", 260);
             } else {
-              loadingManager.failTask(taskId, {
-                message: `Permintaan gagal (HTTP ${response.status}).`,
-                kind: classifyLoadingError(undefined, response.status).kind,
-                allowRetry: false,
-              });
-              window.setTimeout(() => loadingManager.dismissTask(taskId), 2400);
+              // Callers inspect `!response.ok` and handle domain errors/fallbacks (e.g. 404 lookup miss or form validation) directly
+              loadingManager.dismissTask(taskId);
             }
           }
           return response;

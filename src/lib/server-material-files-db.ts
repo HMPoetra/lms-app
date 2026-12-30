@@ -14,6 +14,7 @@ import {
 
 const DIRECT_INLINE_MAX_BYTES = 1_500_000; // <= 1.5 MB stored in single row; larger files chunked cleanly
 const CHUNK_SIZE_BYTES = 1_000_000; // 1 MB per chunk row for safe PostgREST JSON transport
+const CHUNK_IO_CONCURRENCY = 4; // Parallel chunk writes/reads for fast 50 MB transfers
 const META_FILE_PREFIX = "lms_mod_file_v1_";
 const META_FILE_CHUNK_PREFIX = "lms_mod_file_c_";
 
@@ -96,17 +97,22 @@ async function persistFallbackSystemMetaFile(params: {
     createdAt: params.nowIso,
   };
 
-  for (let idx = 0; idx < chunks.length; idx += 1) {
-    await supabaseUpsert(
-      "system_meta",
-      [
-        {
-          meta_key: `${META_FILE_CHUNK_PREFIX}${params.storedName}_${idx}`,
-          meta_value: chunks[idx].toString("base64"),
-          updated_at: params.nowIso,
-        },
-      ],
-      "meta_key"
+  for (let start = 0; start < chunks.length; start += CHUNK_IO_CONCURRENCY) {
+    const batch = chunks.slice(start, start + CHUNK_IO_CONCURRENCY);
+    await Promise.all(
+      batch.map((chunk, offset) =>
+        supabaseUpsert(
+          "system_meta",
+          [
+            {
+              meta_key: `${META_FILE_CHUNK_PREFIX}${params.storedName}_${start + offset}`,
+              meta_value: chunk.toString("base64"),
+              updated_at: params.nowIso,
+            },
+          ],
+          "meta_key"
+        )
+      )
     );
   }
 
@@ -185,20 +191,25 @@ export async function saveUploadedMaterialFileInDb(params: {
     );
 
     if (isChunked && chunks.length > 0) {
-      for (let i = 0; i < chunks.length; i += 1) {
-        const ch = chunks[i];
-        await supabaseUpsert(
-          "module_uploaded_file_chunks",
-          [
-            {
-              id: `${id}#${i}`,
-              file_id: id,
-              chunk_index: i,
-              chunk_size_bytes: ch.length,
-              chunk_data: `\\x${ch.toString("hex")}`,
-            },
-          ],
-          "id"
+      for (let start = 0; start < chunks.length; start += CHUNK_IO_CONCURRENCY) {
+        const batch = chunks.slice(start, start + CHUNK_IO_CONCURRENCY);
+        await Promise.all(
+          batch.map((ch, offset) => {
+            const idx = start + offset;
+            return supabaseUpsert(
+              "module_uploaded_file_chunks",
+              [
+                {
+                  id: `${id}#${idx}`,
+                  file_id: id,
+                  chunk_index: idx,
+                  chunk_size_bytes: ch.length,
+                  chunk_data: `\\x${ch.toString("hex")}`,
+                },
+              ],
+              "id"
+            );
+          })
         );
       }
     }
@@ -271,17 +282,42 @@ export async function readUploadedMaterialFileFromDb(
     if (row) {
       let buf: Buffer | null = null;
       if (Number(row.is_chunked) === 1) {
-        const chunkRows = await supabaseSelectAll<Record<string, unknown>>(
-          "module_uploaded_file_chunks",
-          {
-            filters: [["file_id", `eq.${String(row.id)}`]],
-            order: "chunk_index.asc",
-          }
-        );
+        const fileIdStr = String(row.id);
+        const totalChunks = Math.max(0, Number(row.chunk_count || 0));
         const buffers: Buffer[] = [];
-        for (const cr of chunkRows) {
-          const decoded = decodeByteaOrBase64(cr.chunk_data);
-          if (decoded) buffers.push(decoded);
+
+        if (totalChunks > 0) {
+          for (let start = 0; start < totalChunks; start += CHUNK_IO_CONCURRENCY) {
+            const end = Math.min(totalChunks, start + CHUNK_IO_CONCURRENCY);
+            const sliceRows = await supabaseSelectAll<Record<string, unknown>>(
+              "module_uploaded_file_chunks",
+              {
+                filters: [
+                  ["file_id", `eq.${fileIdStr}`],
+                  ["chunk_index", `gte.${start}`],
+                  ["chunk_index", `lt.${end}`],
+                ],
+                order: "chunk_index.asc",
+              }
+            );
+            for (const cr of sliceRows) {
+              const decoded = decodeByteaOrBase64(cr.chunk_data);
+              if (decoded) buffers.push(decoded);
+            }
+          }
+        } else {
+          const chunkRows = await supabaseSelectAll<Record<string, unknown>>(
+            "module_uploaded_file_chunks",
+            {
+              filters: [["file_id", `eq.${fileIdStr}`]],
+              order: "chunk_index.asc",
+              pageSize: CHUNK_IO_CONCURRENCY,
+            }
+          );
+          for (const cr of chunkRows) {
+            const decoded = decodeByteaOrBase64(cr.chunk_data);
+            if (decoded) buffers.push(decoded);
+          }
         }
         if (buffers.length > 0) buf = Buffer.concat(buffers);
       } else {
@@ -339,20 +375,28 @@ export async function readUploadedMaterialFileFromDb(
       };
       const count = Math.max(1, Number(header.chunkCount || 1));
       const parts: Buffer[] = [];
-      for (let i = 0; i < count; i += 1) {
-        const chRow = await supabaseSelectSingle<{ meta_value: string }>(
-          "system_meta",
-          {
-            select: "meta_value",
-            filters: [
-              ["meta_key", `eq.${META_FILE_CHUNK_PREFIX}${cleanName}_${i}`],
-            ],
-          }
+      let broken = false;
+      for (let start = 0; start < count && !broken; start += CHUNK_IO_CONCURRENCY) {
+        const end = Math.min(count, start + CHUNK_IO_CONCURRENCY);
+        const batch = await Promise.all(
+          Array.from({ length: end - start }, (_, offset) =>
+            supabaseSelectSingle<{ meta_value: string }>("system_meta", {
+              select: "meta_value",
+              filters: [
+                ["meta_key", `eq.${META_FILE_CHUNK_PREFIX}${cleanName}_${start + offset}`],
+              ],
+            })
+          )
         );
-        if (!chRow?.meta_value) break;
-        parts.push(Buffer.from(chRow.meta_value, "base64"));
+        for (const chRow of batch) {
+          if (!chRow?.meta_value) {
+            broken = true;
+            break;
+          }
+          parts.push(Buffer.from(chRow.meta_value, "base64"));
+        }
       }
-      if (parts.length === count) {
+      if (!broken && parts.length === count) {
         const buf = Buffer.concat(parts);
         return {
           id: header.id,

@@ -647,7 +647,7 @@ function MegavisionFutureLeaderManageContent() {
               {activeProgram.title}
             </h1>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Owner: <strong className="text-slate-700">{getUserName(activeProgram.ownerTrainerId)}</strong>
+              PIC: <strong className="text-slate-700">{getUserName(activeProgram.ownerTrainerId)}</strong>
               {activeProgram.targetLevel ? ` • Target: ${activeProgram.targetLevel}` : ""}
               {activeProgram.description ? ` — ${activeProgram.description}` : ""}
             </p>

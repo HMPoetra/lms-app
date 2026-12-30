@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getFullServerSnapshot } from "@/lib/server-lms-service";
+import { findParticipantReportCertByCodePublic } from "@/lib/server-participant-reports-store";
 import { getGradeLetterAndPredicate } from "@/lib/lms-engine";
 import { validateCertificateSerialQuery } from "@/lib/lms-validation";
 import {
@@ -71,6 +72,43 @@ export async function GET(request: Request) {
     );
 
     if (!matched) {
+      const prCert = await findParticipantReportCertByCodePublic(serial).catch(() => null);
+      if (prCert) {
+        const isRevoked = prCert.entry.certificateStatus === "revoked";
+        const isValid = prCert.entry.certificateStatus === "valid";
+        const gradeMeta = getGradeLetterAndPredicate(prCert.finalScore);
+        const payload = {
+          valid: isValid,
+          revoked: isRevoked,
+          status: isRevoked ? "revoked" : isValid ? "valid" : "inactive",
+          serial: prCert.entry.certificateNumber || serial,
+          message: isRevoked
+            ? `Sertifikat "${prCert.entry.certificateNumber}" telah DICABUT (${prCert.entry.certificateRevokedReason || "Kebijakan Training Center"}).`
+            : `Sertifikat resmi terverifikasi atas nama ${prCert.entry.fullName}.`,
+          certificate: {
+            serialNumber: prCert.entry.certificateNumber || serial,
+            certificateNumber: prCert.entry.certificateNumber || serial,
+            holderName: prCert.entry.fullName,
+            fullName: prCert.entry.fullName,
+            moduleCode: prCert.program.programCode || "-",
+            moduleTitle: prCert.program.subtitle || prCert.program.title,
+            companyName: prCert.program.scoringConfig.organizationName || "MEGAVISION",
+            placementName: prCert.entry.soName || "-",
+            hours: 0,
+            finalGrade: prCert.finalScore,
+            letter: gradeMeta.letter,
+            predicate: prCert.category,
+            isPassed: prCert.status === "Done",
+            certificateStatus: prCert.entry.certificateStatus,
+            certificateIssuedAt: prCert.entry.certificateIssuedAt,
+            certificateRevokedReason: prCert.entry.certificateRevokedReason,
+          },
+          verificationSource: "supabase",
+        };
+        const { etag } = serverCache.set(cacheKey, payload, 5000);
+        return NextResponse.json(payload, { status: 200, headers: { ETag: etag } });
+      }
+
       const payload = {
         valid: false,
         revoked: false,

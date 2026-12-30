@@ -117,9 +117,17 @@ export const LMS_DOMAIN_SCHEMAS: readonly DomainSchemaDefinition[] = [
   },
   {
     schema: "certification",
-    label: "Sertifikasi Pemateri",
-    purpose: "Penerbitan sertifikat digital pemateri, verifikasi QR, gambar PNG permanen & alokasi nomor seri atomik.",
-    tables: ["trainer_certifications", "trainer_certificate_images"],
+    label: "Sertifikasi & Rapor Peserta/Pemateri",
+    purpose: "Penerbitan sertifikat digital pemateri & peserta, rapor monitoring nilai multi-sesi, verifikasi QR, gambar PNG permanen & alokasi nomor seri atomik.",
+    tables: [
+      "trainer_certificate_groups",
+      "trainer_certifications",
+      "trainer_certificate_images",
+      "participant_report_programs",
+      "participant_report_sessions",
+      "participant_report_entries",
+      "participant_report_bulk_batches",
+    ],
     rpcs: ["fn_allocate_next_serial"],
   },
   {

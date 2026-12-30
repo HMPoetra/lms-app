@@ -71,6 +71,7 @@ import {
   markLiveQuizParticipantFinished,
   purgeDeletedSubmissionsFromLiveQuizMeta,
 } from "./server-live-quiz-service";
+import { syncAffectedSourcesToParticipantReports } from "./server-participant-report-sync";
 import type { AssessmentSubmissionRecord } from "./lms-types";
 
 export const SESSION_COOKIE_NAME = "lms_session";
@@ -544,6 +545,15 @@ export async function executeLmsServerAction(params: {
         nextSnap: finalSnap,
         actor: currentActor,
       });
+      try {
+        await syncAffectedSourcesToParticipantReports({
+          prevSnap: snap,
+          nextSnap: finalSnap,
+          actor: currentActor,
+        });
+      } catch (syncErr) {
+        console.error("[PARTICIPANT_REPORT_SYNC_ERROR]", syncErr);
+      }
 
       if (
         action === "SUBMIT_QUIZ_ATTEMPT" &&

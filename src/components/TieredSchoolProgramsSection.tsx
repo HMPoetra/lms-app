@@ -80,6 +80,7 @@ export const TieredSchoolProgramsSection: React.FC<
 > = ({ canManage, onFeedback }) => {
   const {
     currentUser,
+    users,
     trainers,
     modules,
     quizPackages,
@@ -209,6 +210,19 @@ export const TieredSchoolProgramsSection: React.FC<
     return filteredPrograms[0];
   }, [filteredPrograms, selectedProgramId]);
 
+  const picUsers = useMemo(() => {
+    const rank = (role: string) =>
+      role === "kepala_admin" ? 0 : role === "admin" ? 1 : role === "trainer" ? 2 : 9;
+    return users
+      .filter(
+        (u) =>
+          (u.isActive !== false &&
+            (u.role === "kepala_admin" || u.role === "admin" || u.role === "trainer")) ||
+          (progOwnerId && u.id === progOwnerId)
+      )
+      .sort((a, b) => rank(a.role) - rank(b.role) || a.fullName.localeCompare(b.fullName, "id"));
+  }, [users, progOwnerId]);
+
   const openCreateProgramModal = () => {
     const nextIdx = tieredPrograms.length + 1;
     setEditingProgramId(null);
@@ -217,11 +231,7 @@ export const TieredSchoolProgramsSection: React.FC<
     setProgDescription("");
     setProgCategory("Field Operations & Teknis");
     setProgTargetLevel("Berjenjang L1 â†’ L3");
-    setProgOwnerId(
-      currentUser.role === "trainer"
-        ? currentUser.id
-        : trainers[0]?.id || currentUser.id
-    );
+    setProgOwnerId(currentUser.id || trainers[0]?.id || "");
     setProgStatus("Active");
     setProgAllowPeriodic(true);
     setProgramModalOpen(true);
@@ -704,7 +714,7 @@ export const TieredSchoolProgramsSection: React.FC<
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
-                      <span>Owner: <strong className="text-slate-800">{getUserName(prog.ownerTrainerId)}</strong></span>
+                      <span>PIC: <strong className="text-slate-800">{getUserName(prog.ownerTrainerId)}</strong></span>
                       {prog.targetLevel && (
                         <span className="text-slate-400">• Target: {prog.targetLevel}</span>
                       )}
@@ -1467,16 +1477,16 @@ export const TieredSchoolProgramsSection: React.FC<
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Lead Trainer
+                    PIC
                   </label>
                   <select
                     value={progOwnerId}
                     onChange={(e) => setProgOwnerId(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white"
                   >
-                    {trainers.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.fullName}
+                    {picUsers.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.fullName}
                       </option>
                     ))}
                   </select>

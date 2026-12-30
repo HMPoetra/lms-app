@@ -22,8 +22,8 @@ import {
   CERT_DEFAULT_SIGNER_TITLE,
   CERT_DEFAULT_SUBTITLE,
   CERT_SERIAL_BASE_SEQ,
-  CERT_SERIAL_SERIES_SUFFIX,
   compareTrainerCertSerialDesc,
+  formatTrainerCertSerial,
   mergeTrainerCertCategories,
   normalizeTrainerCertCategory,
   normalizeTrainerCertSignerName,
@@ -321,6 +321,7 @@ export async function listTrainerCertificatesForActor(params: {
   actor: UserAccount;
   search?: string;
   category?: string;
+  groupId?: string;
   mode?: "full" | "bulk";
 }): Promise<{
   certificates: TrainerCertificationRecord[];
@@ -344,7 +345,8 @@ export async function listTrainerCertificatesForActor(params: {
     .sort(compareTrainerCertSerialDesc);
   const maxExistingSeq = computeMaxSerTcdSeq(unfilteredCerts);
   const nextSeq = Math.max(CERT_SERIAL_BASE_SEQ, maxExistingSeq, persistedCounter) + 1;
-  const nextAutoSerial = `${String(nextSeq).padStart(3, "0")}/${CERT_SERIAL_SERIES_SUFFIX}`;
+  const todayIso = formatDateTimeNow().slice(0, 10);
+  const nextAutoSerial = formatTrainerCertSerial(nextSeq, todayIso);
   const categories = mergeTrainerCertCategories(unfilteredCerts.map((c) => c.category));
 
   let allCerts = unfilteredCerts;
@@ -357,6 +359,11 @@ export async function listTrainerCertificatesForActor(params: {
     allCerts = allCerts.filter(
       (c) => normalizeTrainerCertCategory(c.category).toLowerCase() === catFilter
     );
+  }
+
+  const groupIdFilter = String(params.groupId || "").trim();
+  if (groupIdFilter && groupIdFilter !== "all") {
+    allCerts = allCerts.filter((c) => c.groupId === groupIdFilter);
   }
 
   const q = String(params.search || "").trim().toLowerCase();
@@ -393,6 +400,7 @@ function normalizeCustomCertDate(raw: unknown, fallback: string): string {
 
 export async function issueTrainerCertificate(params: {
   actor: UserAccount;
+  groupId?: string;
   speakerMode?: "lms" | "custom";
   trainerId?: string;
   trainerName?: string;
@@ -562,10 +570,10 @@ export async function issueTrainerCertificate(params: {
       await allocateAtomicSerial("lms_trainer_cert_serial_ser_tcd_v1", maxSerTcdSeq + 1),
       maxSerTcdSeq + 1
     );
-    let candidateNo = `${String(nextSeq).padStart(3, "0")}/${CERT_SERIAL_SERIES_SUFFIX}`;
+    let candidateNo = formatTrainerCertSerial(nextSeq, issuedAt);
     while (existingNumberSet.has(candidateNo.toUpperCase())) {
       nextSeq += 1;
-      candidateNo = `${String(nextSeq).padStart(3, "0")}/${CERT_SERIAL_SERIES_SUFFIX}`;
+      candidateNo = formatTrainerCertSerial(nextSeq, issuedAt);
     }
     certificateNumber = candidateNo;
   }
@@ -575,6 +583,7 @@ export async function issueTrainerCertificate(params: {
 
   const record: TrainerCertificationRecord = {
     id: `tcert-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+    groupId: sanitizePlainText(params.groupId, 80) || undefined,
     certificateNumber,
     verificationCode,
     trainerId: persistentTrainerId,
@@ -660,6 +669,7 @@ export async function issueTrainerCertificate(params: {
 export async function updateTrainerCertificate(params: {
   actor: UserAccount;
   certId: string;
+  groupId?: string | null;
   trainerName?: string;
   positionTitle?: string;
   moduleId?: number | null;
@@ -775,6 +785,12 @@ export async function updateTrainerCertificate(params: {
       params.category !== undefined
         ? normalizeTrainerCertCategory(sanitizePlainText(params.category, 100))
         : normalizeTrainerCertCategory(existing.category),
+    groupId:
+      params.groupId === null
+        ? undefined
+        : params.groupId !== undefined
+          ? sanitizePlainText(params.groupId, 80) || undefined
+          : existing.groupId,
     programTitle: nextProgramTitle,
     programUrl: nextProgramUrl,
     materialTitle: nextMaterialTitle,
@@ -1177,6 +1193,7 @@ export async function issueTrainerCertificatesBulk(params: {
   actor: UserAccount;
   items: ReadonlyArray<BulkTrainerCertificateRowInput>;
   sharedDefaults?: {
+    groupId?: string;
     category?: string;
     showQrCode?: boolean;
     certificateSubtitle?: string;
@@ -1310,10 +1327,10 @@ export async function issueTrainerCertificatesBulk(params: {
   for (let i = 0; i < normalizedRows.length; i += 1) {
     const row = normalizedRows[i];
     let seq = Math.max(cursorSeq, maxSerTcdSeq + 1);
-    let candidateNo = `${String(seq).padStart(3, "0")}/${CERT_SERIAL_SERIES_SUFFIX}`;
+    let candidateNo = formatTrainerCertSerial(seq, row.issuedAt);
     while (existingNumberSet.has(candidateNo.toUpperCase())) {
       seq += 1;
-      candidateNo = `${String(seq).padStart(3, "0")}/${CERT_SERIAL_SERIES_SUFFIX}`;
+      candidateNo = formatTrainerCertSerial(seq, row.issuedAt);
     }
     maxSerTcdSeq = seq;
     cursorSeq = seq + 1;
@@ -1322,6 +1339,7 @@ export async function issueTrainerCertificatesBulk(params: {
     const verificationCode = `TC-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;
     const record: TrainerCertificationRecord = {
       id: `tcert-${Date.now()}-${i}-${crypto.randomBytes(3).toString("hex")}`,
+      groupId: sanitizePlainText(shared.groupId, 80) || undefined,
       certificateNumber: candidateNo,
       verificationCode,
       trainerId: params.actor.id,

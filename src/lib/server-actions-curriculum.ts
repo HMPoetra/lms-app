@@ -2788,8 +2788,9 @@ export function handleCurriculumAndMasterAction(params: {
         category: patch.category !== undefined ? sanitizePlainText(patch.category, 80) : existing.category,
         level: patch.level !== undefined ? sanitizePlainText(patch.level, 60) : existing.level,
         ownerTrainerId:
-          patch.ownerTrainerId !== undefined && actor.role === "kepala_admin"
-            ? String(patch.ownerTrainerId)
+          patch.ownerTrainerId !== undefined &&
+          (actor.role === "kepala_admin" || actor.role === "admin")
+            ? sanitizePlainText(patch.ownerTrainerId, 80) || existing.ownerTrainerId
             : existing.ownerTrainerId,
         standardHours: valid.data.standardHours,
         passingGrade: valid.data.passingGrade,
@@ -3487,6 +3488,11 @@ export function handleCurriculumAndMasterAction(params: {
         description: nextDesc,
         category: nextCategory,
         targetLevel: nextTargetLevel,
+        ownerTrainerId:
+          patch.ownerTrainerId !== undefined &&
+          (actor.role === "kepala_admin" || actor.role === "admin")
+            ? sanitizePlainText(patch.ownerTrainerId, 80) || existing.ownerTrainerId
+            : existing.ownerTrainerId,
         approvalStatus: nextApproval,
         status: nextStatus,
         allowPeriodicSessionAdd:

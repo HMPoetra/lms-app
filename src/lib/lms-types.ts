@@ -769,8 +769,29 @@ export interface TrainerCertificationActivitySummary {
   totalHoursDelivered: number;
 }
 
+export interface TrainerCertificateGroupRecord {
+  id: string;
+  title: string;
+  category: string;
+  description?: string;
+  defaultProgramTitle?: string;
+  defaultSubtitle?: string;
+  defaultOrganizationName?: string;
+  defaultOrganizerText?: string;
+  defaultRoleStatement?: string;
+  defaultSignerName?: string;
+  defaultSignerTitle?: string;
+  defaultShowQr?: boolean;
+  createdBy: string;
+  createdByName?: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface TrainerCertificationRecord {
   id: string;
+  groupId?: string;
   certificateNumber: string;
   verificationCode: string;
   trainerId: string;

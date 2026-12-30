@@ -21,6 +21,7 @@ import { withCsrfHeaders } from "@/lib/client-csrf";
 import { useLMS } from "@/context/LMSContext";
 import { useFeedback } from "@/context/FeedbackContext";
 import type { TrainerCertificationRecord } from "@/lib/lms-types";
+import type { TrainerCertGroupSummaryDTO } from "@/lib/server-trainer-cert-groups-store";
 import type {
   TrainerCertificationCatalogDTO,
   TrainerCertificationEligibilityDTO,
@@ -33,8 +34,10 @@ import {
   CERT_DEFAULT_SIGNER_NAME,
   CERT_DEFAULT_SIGNER_TITLE,
   CERT_DEFAULT_SUBTITLE,
+  CERT_SERIAL_BASE_SEQ,
   computeNextTrainerCertSerial,
   formatCertDateId,
+  formatTrainerCertSerial,
   mergeTrainerCertCategories,
   normalizeTrainerCertCategory,
   normalizeTrainerCertSignerName,
@@ -54,11 +57,12 @@ interface TrainerCertificateFormWorkspaceProps {
   mode: "create" | "edit";
   certId?: string;
   initialTrainerId?: string;
+  initialGroupId?: string;
 }
 
 export const TrainerCertificateFormWorkspace: React.FC<
   TrainerCertificateFormWorkspaceProps
-> = ({ mode, certId, initialTrainerId }) => {
+> = ({ mode, certId, initialTrainerId, initialGroupId }) => {
   const router = useRouter();
   const { currentUser, can, refreshStateFromServer } = useLMS();
   const { notify } = useFeedback();
@@ -71,6 +75,8 @@ export const TrainerCertificateFormWorkspace: React.FC<
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [certificates, setCertificates] = useState<TrainerCertificationRecord[]>([]);
+  const [certGroups, setCertGroups] = useState<TrainerCertGroupSummaryDTO[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState<string>(initialGroupId || "");
   const [serverNextAutoSerial, setServerNextAutoSerial] = useState<string>("");
   const [categoryOptions, setCategoryOptions] = useState<string[]>(() =>
     mergeTrainerCertCategories([])
@@ -134,11 +140,18 @@ export const TrainerCertificateFormWorkspace: React.FC<
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await fetch("/api/trainer-certificates", {
-        method: "GET",
-        credentials: "same-origin",
-        cache: "no-store",
-      });
+      const [res, grpRes] = await Promise.all([
+        fetch("/api/trainer-certificates", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+        }),
+        fetch("/api/trainer-certificates/groups", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+        }).catch(() => null),
+      ]);
       const json = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
@@ -148,6 +161,12 @@ export const TrainerCertificateFormWorkspace: React.FC<
         nextAutoSerial?: string;
         categories?: string[];
       };
+      const grpJson = grpRes
+        ? ((await grpRes.json().catch(() => ({}))) as {
+            ok?: boolean;
+            groups?: TrainerCertGroupSummaryDTO[];
+          })
+        : { ok: false, groups: [] as TrainerCertGroupSummaryDTO[] };
       if (!res.ok || !json.ok) {
         setLoadError(json.error || "Gagal memuat data sertifikasi pemateri.");
         return;
@@ -156,8 +175,10 @@ export const TrainerCertificateFormWorkspace: React.FC<
       const certList = json.certificates || [];
       const eligList = json.eligibility || [];
       const cat = json.catalog || { speakers: [], programs: [] };
+      const groupsList = grpJson.ok && grpJson.groups ? grpJson.groups : [];
 
       setCertificates(certList);
+      setCertGroups(groupsList);
       setServerNextAutoSerial(json.nextAutoSerial || "");
       setCategoryOptions(
         json.categories && json.categories.length > 0
@@ -178,6 +199,7 @@ export const TrainerCertificateFormWorkspace: React.FC<
           return;
         }
         setEditingCert(target);
+        setSelectedGroupId(target.groupId || "");
         setSpeakerMode(target.isCustomSpeaker ? "custom" : "lms");
         setSelectedTrainerId(target.trainerId);
         setFormTrainerName(target.trainerName);
@@ -212,7 +234,36 @@ export const TrainerCertificateFormWorkspace: React.FC<
             : ""
         );
         setFormShowQrCode(target.showQrCode !== false);
-      } else if (initialTrainerId) {
+      } else if (initialGroupId) {
+        const matchedGroup = groupsList.find((g) => g.id === initialGroupId);
+        if (matchedGroup) {
+          setSelectedGroupId(matchedGroup.id);
+          setFormCategory(normalizeTrainerCertCategory(matchedGroup.category));
+          if (matchedGroup.defaultProgramTitle) {
+            setFormProgramTitle(matchedGroup.defaultProgramTitle);
+          }
+          if (matchedGroup.defaultSubtitle && matchedGroup.defaultSubtitle !== CERT_DEFAULT_SUBTITLE) {
+            setFormCertSubtitle(matchedGroup.defaultSubtitle);
+          }
+          if (matchedGroup.defaultOrganizationName && matchedGroup.defaultOrganizationName !== CERT_DEFAULT_ORGANIZATION) {
+            setFormOrgName(matchedGroup.defaultOrganizationName);
+          }
+          if (matchedGroup.defaultOrganizerText && matchedGroup.defaultOrganizerText !== CERT_DEFAULT_ORGANIZER) {
+            setFormOrganizerText(matchedGroup.defaultOrganizerText);
+          }
+          if (matchedGroup.defaultRoleStatement && matchedGroup.defaultRoleStatement !== CERT_DEFAULT_ROLE_STATEMENT) {
+            setFormRoleStatement(matchedGroup.defaultRoleStatement);
+          }
+          if (matchedGroup.defaultSignerName && normalizeTrainerCertSignerName(matchedGroup.defaultSignerName) !== CERT_DEFAULT_SIGNER_NAME) {
+            setFormSignerName(normalizeTrainerCertSignerName(matchedGroup.defaultSignerName));
+          }
+          if (matchedGroup.defaultSignerTitle && matchedGroup.defaultSignerTitle !== CERT_DEFAULT_SIGNER_TITLE) {
+            setFormSignerTitle(matchedGroup.defaultSignerTitle);
+          }
+          setFormShowQrCode(matchedGroup.defaultShowQr !== false);
+        }
+      }
+      if (!isEditMode && initialTrainerId) {
         const matchedElig = eligList.find((x) => x.trainerId === initialTrainerId);
         if (matchedElig) {
           setSpeakerMode("lms");
@@ -244,18 +295,26 @@ export const TrainerCertificateFormWorkspace: React.FC<
     } finally {
       setLoading(false);
     }
-  }, [certId, initialTrainerId, isEditMode]);
+  }, [certId, initialGroupId, initialTrainerId, isEditMode]);
 
   useEffect(() => {
     void loadWorkspaceData();
   }, [loadWorkspaceData]);
 
-  const nextAutoCertNumber = useMemo(
-    () => serverNextAutoSerial || computeNextTrainerCertSerial(certificates),
-    [serverNextAutoSerial, certificates]
-  );
-
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+
+  const baseNextSeqNum = useMemo(() => {
+    const nextStr = serverNextAutoSerial || computeNextTrainerCertSerial(certificates, todayIso);
+    const parsed = Number(nextStr.split("/")[0] || CERT_SERIAL_BASE_SEQ + 1);
+    return Number.isInteger(parsed) && parsed > CERT_SERIAL_BASE_SEQ
+      ? parsed
+      : CERT_SERIAL_BASE_SEQ + 1;
+  }, [serverNextAutoSerial, certificates, todayIso]);
+
+  const nextAutoCertNumber = useMemo(
+    () => formatTrainerCertSerial(baseNextSeqNum, formIssuedAt || todayIso),
+    [baseNextSeqNum, formIssuedAt, todayIso]
+  );
 
   // Build real-time preview certificate matching final PNG/PDF output
   const livePreviewCert: TrainerCertificationRecord = useMemo(() => {
@@ -347,6 +406,7 @@ export const TrainerCertificateFormWorkspace: React.FC<
             ? {
                 operation: "update",
                 certId: certId,
+                groupId: selectedGroupId || undefined,
                 trainerName: formTrainerName.trim(),
                 positionTitle: formPositionTitle.trim(),
                 moduleId: formModuleId || null,
@@ -368,6 +428,7 @@ export const TrainerCertificateFormWorkspace: React.FC<
               }
             : {
                 operation: "issue",
+                groupId: selectedGroupId || undefined,
                 speakerMode,
                 trainerId: speakerMode === "lms" ? selectedTrainerId : undefined,
                 trainerName: formTrainerName.trim() || undefined,
@@ -627,11 +688,22 @@ export const TrainerCertificateFormWorkspace: React.FC<
       {/* Breadcrumb & Page Header */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1.5">
-          <nav className="flex items-center gap-1.5 text-xs text-slate-500">
-            <Link href="/certifications" className="hover:text-blue-700 font-medium">
-              Sertifikat Pemateri
+          <nav className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+            <Link href="/certifications?tab=pemateri" className="hover:text-blue-700 font-medium">
+              Sertifikat &amp; Rapor
             </Link>
             <span>/</span>
+            {selectedGroupId && certGroups.find((g) => g.id === selectedGroupId) && (
+              <>
+                <Link
+                  href={`/certifications/groups/${encodeURIComponent(selectedGroupId)}`}
+                  className="hover:text-blue-700 font-medium truncate max-w-[200px]"
+                >
+                  {certGroups.find((g) => g.id === selectedGroupId)?.title}
+                </Link>
+                <span>/</span>
+              </>
+            )}
             <span className="text-slate-900 font-semibold">
               {isEditMode ? "Edit Sertifikat" : "Buat Sertifikat"}
             </span>
@@ -665,12 +737,22 @@ export const TrainerCertificateFormWorkspace: React.FC<
             </Link>
           )}
           <Link
-            href="/certifications"
-            onClick={() => dispatchNavigationStart("/certifications")}
+            href={
+              selectedGroupId
+                ? `/certifications/groups/${encodeURIComponent(selectedGroupId)}`
+                : "/certifications?tab=pemateri"
+            }
+            onClick={() =>
+              dispatchNavigationStart(
+                selectedGroupId
+                  ? `/certifications/groups/${encodeURIComponent(selectedGroupId)}`
+                  : "/certifications?tab=pemateri"
+              )
+            }
             className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold shrink-0 transition"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Kembali ke Daftar Sertifikat
+            {selectedGroupId ? "Kembali ke Judul" : "Kembali ke Daftar Judul"}
           </Link>
         </div>
       </div>
@@ -751,12 +833,22 @@ export const TrainerCertificateFormWorkspace: React.FC<
                 </button>
               )}
               <Link
-                href="/certifications"
-                onClick={() => dispatchNavigationStart("/certifications")}
+                href={
+                  selectedGroupId
+                    ? `/certifications/groups/${encodeURIComponent(selectedGroupId)}`
+                    : "/certifications?tab=pemateri"
+                }
+                onClick={() =>
+                  dispatchNavigationStart(
+                    selectedGroupId
+                      ? `/certifications/groups/${encodeURIComponent(selectedGroupId)}`
+                      : "/certifications?tab=pemateri"
+                  )
+                }
                 className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Daftar Sertifikat</span>
+                <span>{selectedGroupId ? "Isi Judul" : "Daftar Judul"}</span>
               </Link>
             </div>
           </div>
@@ -776,6 +868,38 @@ export const TrainerCertificateFormWorkspace: React.FC<
           className="xl:col-span-6 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col"
         >
           <div className="p-5 sm:p-6 space-y-5 text-xs">
+            {/* 0. Judul Sertifikat (Kelompok) */}
+            {certGroups.length > 0 && (
+              <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-4 space-y-2">
+                <label className="block font-bold text-slate-800 text-sm">
+                  Judul Sertifikat (Kelompok Penyimpanan)
+                </label>
+                <select
+                  value={selectedGroupId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setSelectedGroupId(nextId);
+                    const g = certGroups.find((item) => item.id === nextId);
+                    if (g && !isEditMode) {
+                      setFormCategory(normalizeTrainerCertCategory(g.category));
+                      if (g.defaultProgramTitle && !formProgramTitle.trim()) {
+                        setFormProgramTitle(g.defaultProgramTitle);
+                      }
+                      setFormShowQrCode(g.defaultShowQr !== false);
+                    }
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-blue-200 bg-white text-xs font-semibold text-slate-800"
+                >
+                  <option value="">Otomatis berdasarkan Kategori Sertifikat</option>
+                  {certGroups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.title} ({g.category}) — {g.totalCount} sertifikat
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {/* 1. Identitas Pemateri */}
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1082,7 +1206,7 @@ export const TrainerCertificateFormWorkspace: React.FC<
                   4. Detail Nomor &amp; Penandatangan Sertifikat
                 </p>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Biarkan kosong apabila ingin menggunakan format standar perusahaan (nomor seri otomatis mulai seri 064 &amp; penandatangan DEMAZ HADI).
+                  Biarkan kosong apabila ingin menggunakan format standar perusahaan (otomatis <code>NOMOR/SER-TCD/BULAN ROMAWI/TAHUN</code> &amp; penandatangan DEMAZ HADI).
                 </p>
               </div>
 
@@ -1093,8 +1217,8 @@ export const TrainerCertificateFormWorkspace: React.FC<
                       Nomor Sertifikat
                     </label>
                     {!isEditMode && (
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        Auto: {nextAutoCertNumber.split("/")[0]}
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono">
+                        Auto: {nextAutoCertNumber}
                       </span>
                     )}
                   </div>
@@ -1226,8 +1350,18 @@ export const TrainerCertificateFormWorkspace: React.FC<
 
           <div className="px-5 sm:px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2.5">
             <Link
-              href="/certifications"
-              onClick={() => dispatchNavigationStart("/certifications")}
+              href={
+                selectedGroupId
+                  ? `/certifications/groups/${encodeURIComponent(selectedGroupId)}`
+                  : "/certifications?tab=pemateri"
+              }
+              onClick={() =>
+                dispatchNavigationStart(
+                  selectedGroupId
+                    ? `/certifications/groups/${encodeURIComponent(selectedGroupId)}`
+                    : "/certifications?tab=pemateri"
+                )
+              }
               className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition"
             >
               Batal

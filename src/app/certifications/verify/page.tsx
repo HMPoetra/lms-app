@@ -113,7 +113,7 @@ function VerifyContent() {
                 Verifikasi Sertifikat Pemateri / Trainer
               </h1>
               <p className="text-sm text-slate-600 mt-1">
-                Masukkan nomor sertifikat atau kode verifikasi QR (contoh: <code>TRN-CERT/LMS/...</code> atau <code>TC-...</code>).
+                Masukkan nomor sertifikat atau kode verifikasi QR (contoh: <code>064/SER-TCD/XII/2026</code> atau <code>TC-...</code>).
               </p>
             </div>
           </div>

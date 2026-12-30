@@ -26,6 +26,7 @@ const PROTECTED_WORKSPACE_PREFIXES = [
   "/quiz",
   "/assessments",
   "/certifications",
+  "/participant-reports",
   "/assistant",
   "/schedule",
   "/library",
@@ -264,6 +265,7 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith("/api/approval") ||
     pathname.startsWith("/api/notifications") ||
     pathname.startsWith("/api/trainer-certificates") ||
+    pathname.startsWith("/api/participant-reports") ||
     pathname.startsWith("/api/chatbot") ||
     pathname.startsWith("/api/assessments") ||
     pathname.startsWith("/api/profile")

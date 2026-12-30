@@ -12,6 +12,7 @@ import {
   Clock,
   Database,
   FileBadge2,
+  FileSpreadsheet,
   Gamepad2,
   Globe,
   GraduationCap,
@@ -278,6 +279,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     "/quiz": Gamepad2,
     "/assessments": ClipboardCheck,
     "/certifications": FileBadge2,
+    "/participant-reports": FileSpreadsheet,
     "/assistant": Bot,
     "/users": Users,
     "/users-data": GraduationCap,
@@ -322,7 +324,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     },
     {
       href: "/certifications",
-      label: tr("Sertifikat Pemateri", "Trainer Certifications"),
+      label: tr("Sertifikat & Rapor", "Certificates & Reports"),
     },
     {
       href: "/schedule",
@@ -737,6 +739,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     "/quiz": tr("Kuis", "Quiz"),
     "/assessments": tr("Evaluasi", "Assessments"),
     "/certifications": tr("Sertifikat", "Certs"),
+    "/participant-reports": tr("Rapor", "Reports"),
     "/assistant": tr("Vira", "Vira"),
     "/users": tr("Pengguna", "Users"),
     "/users-data": tr("Training", "Training"),
@@ -752,7 +755,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   };
 
   const isNavHrefActive = (href: string) =>
-    pathname === href || Boolean(pathname?.startsWith(`${href}/`));
+    href === "/certifications"
+      ? pathname === "/certifications" ||
+        Boolean(pathname?.startsWith("/certifications/")) ||
+        pathname === "/participant-reports" ||
+        Boolean(pathname?.startsWith("/participant-reports/"))
+      : pathname === href || Boolean(pathname?.startsWith(`${href}/`));
 
   const useMobileOverflow = activeRole !== "trainee" && authorizedNavItems.length > 4;
   const primaryMobileNavItems = useMobileOverflow
@@ -787,6 +795,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     }
     const matched = allNavItems.find((item) => isNavHrefActive(item.href));
     if (matched) return matched.label;
+    if (pathname?.startsWith("/participant-reports")) {
+      return tr("Sertifikat & Rapor", "Certificates & Reports");
+    }
     if (pathname?.startsWith("/quiz")) return tr("Kuis & Ujian", "Quiz & Exam");
     return "MEGAVISION";
   })();
@@ -845,7 +856,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 );
               })}
               <div className={`my-3 border-t border-slate-200 ${sidebarCollapsed ? "mx-1" : "mx-2"}`} />
-              {[{href:'/library',label:t('nav.library'),icon:Library,active:pathname?.startsWith('/library')},{href:'/assistant',label:tr('Vira','Vira'),icon:Bot,active:Boolean(pathname?.startsWith('/assistant'))},{href:'/profile',label:t('nav.profile'),icon:UserCog,active:pathname?.startsWith('/profile')}].map((item)=>{
+              {[{href:'/certifications?tab=participants',label:tr('Sertifikat & Rapor','Certificates & Reports'),icon:FileBadge2,active:Boolean(pathname?.startsWith('/certifications')||pathname?.startsWith('/participant-reports'))},{href:'/library',label:t('nav.library'),icon:Library,active:pathname?.startsWith('/library')},{href:'/assistant',label:tr('Vira','Vira'),icon:Bot,active:Boolean(pathname?.startsWith('/assistant'))},{href:'/profile',label:t('nav.profile'),icon:UserCog,active:pathname?.startsWith('/profile')}].map((item)=>{
                 const NavIcon=item.icon; const isActive=!!item.active;
                 const itemLocked = item.href === '/assistant' && isViraLocked;
                 if (itemLocked) {
@@ -1211,6 +1222,42 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
             {activeRole === "trainee" && (
               <>
+                <Link
+                  href="/certifications?tab=participants"
+                  onClick={() => {
+                    setMobileMoreOpen(false);
+                    dispatchNavigationStart("/certifications?tab=participants");
+                  }}
+                  className={`p-3.5 rounded-2xl border flex items-center gap-3 transition ${
+                    pathname?.startsWith("/certifications") ||
+                    pathname?.startsWith("/participant-reports")
+                      ? "bg-blue-50 border-blue-300 text-blue-700"
+                      : "bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100"
+                  }`}
+                >
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                      pathname?.startsWith("/certifications") ||
+                      pathname?.startsWith("/participant-reports")
+                        ? "bg-blue-600 text-white"
+                        : "bg-blue-50 text-blue-600 border border-blue-100"
+                    }`}
+                  >
+                    <FileBadge2 className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold leading-tight">
+                      {tr("Sertifikat & Rapor", "Certificates & Reports")}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5 truncate">
+                      {tr(
+                        "Lihat rapor nilai & sertifikat peserta",
+                        "View participant report cards & certificates"
+                      )}
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </Link>
                 <Link
                   href="/library"
                   onClick={() => {

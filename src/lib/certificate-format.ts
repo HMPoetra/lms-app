@@ -14,7 +14,131 @@ export const CERT_DEFAULT_ORGANIZER = "Training Center Department – PT Cemerla
 export const CERT_DEFAULT_SIGNER_NAME = "DEMAZ HADI";
 export const CERT_DEFAULT_SIGNER_TITLE = "Training Center Manager";
 export const CERT_SERIAL_BASE_SEQ = 63;
-export const CERT_SERIAL_SERIES_SUFFIX = "SER-TCD/11/2026";
+export const CERT_SERIAL_SERIES_CODE = "SER-TCD";
+
+export const ROMAN_MONTHS = [
+  "I",
+  "II",
+  "III",
+  "IV",
+  "V",
+  "VI",
+  "VII",
+  "VIII",
+  "IX",
+  "X",
+  "XI",
+  "XII",
+] as const;
+
+const MONTH_NAME_LOOKUP: Readonly<Record<string, number>> = {
+  januari: 1,
+  january: 1,
+  jan: 1,
+  februari: 2,
+  february: 2,
+  feb: 2,
+  maret: 3,
+  march: 3,
+  mar: 3,
+  april: 4,
+  apr: 4,
+  mei: 5,
+  may: 5,
+  juni: 6,
+  june: 6,
+  jun: 6,
+  juli: 7,
+  july: 7,
+  jul: 7,
+  agustus: 8,
+  august: 8,
+  agu: 8,
+  ags: 8,
+  aug: 8,
+  september: 9,
+  sep: 9,
+  sept: 9,
+  oktober: 10,
+  october: 10,
+  okt: 10,
+  oct: 10,
+  november: 11,
+  nov: 11,
+  desember: 12,
+  december: 12,
+  des: 12,
+  dec: 12,
+};
+
+export function monthNumberToRoman(month1to12: number): string {
+  const idx = Math.max(0, Math.min(11, Math.trunc(month1to12) - 1));
+  return ROMAN_MONTHS[idx];
+}
+
+export function resolveTrainerCertPeriod(
+  rawDate?: string | Date | null
+): { month: number; romanMonth: string; year: number } {
+  const now = new Date();
+  let month = now.getMonth() + 1;
+  let year = now.getFullYear();
+
+  if (rawDate instanceof Date && !Number.isNaN(rawDate.getTime())) {
+    month = rawDate.getMonth() + 1;
+    year = rawDate.getFullYear();
+  } else if (typeof rawDate === "string" && rawDate.trim()) {
+    const clean = rawDate.trim();
+    const isoMatch = clean.match(/^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?/);
+    const dmyNumericMatch = clean.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/);
+    const namedMonthMatch = clean.match(
+      /\b([A-Za-z]+)\b[\s,/-]*(\d{4})\b/
+    );
+
+    if (isoMatch) {
+      const y = Number(isoMatch[1]);
+      const m = Number(isoMatch[2]);
+      if (y >= 1990 && y <= 2100 && m >= 1 && m <= 12) {
+        year = y;
+        month = m;
+      }
+    } else if (dmyNumericMatch) {
+      const m = Number(dmyNumericMatch[2]);
+      const y = Number(dmyNumericMatch[3]);
+      if (y >= 1990 && y <= 2100 && m >= 1 && m <= 12) {
+        year = y;
+        month = m;
+      }
+    } else if (namedMonthMatch) {
+      const m = MONTH_NAME_LOOKUP[namedMonthMatch[1].toLowerCase()];
+      const y = Number(namedMonthMatch[2]);
+      if (m && y >= 1990 && y <= 2100) {
+        month = m;
+        year = y;
+      }
+    }
+  }
+
+  return {
+    month,
+    romanMonth: monthNumberToRoman(month),
+    year,
+  };
+}
+
+export function formatTrainerCertSeriesSuffix(
+  rawDate?: string | Date | null
+): string {
+  const { romanMonth, year } = resolveTrainerCertPeriod(rawDate);
+  return `${CERT_SERIAL_SERIES_CODE}/${romanMonth}/${year}`;
+}
+
+export function formatTrainerCertSerial(
+  seq: number,
+  rawDate?: string | Date | null
+): string {
+  const cleanSeq = Number.isFinite(seq) && seq > 0 ? Math.trunc(seq) : CERT_SERIAL_BASE_SEQ + 1;
+  return `${String(cleanSeq).padStart(3, "0")}/${formatTrainerCertSeriesSuffix(rawDate)}`;
+}
 
 export const TRAINER_CERT_CATEGORY_PRESETS = [
   "Umum",
@@ -82,10 +206,11 @@ export function normalizeTrainerCertSignerName(rawSigner?: string | null): strin
 
 /**
  * Menghitung nomor seri sertifikat pemateri berikutnya secara otomatis
- * dengan basis 063/SER-TCD/11/2026 sehingga dimulai dari 064/SER-TCD/11/2026.
+ * dengan format NOMOR/SER-TCD/BULAN_ROMAWI/TAHUN (melanjutkan urutan tertinggi yang ada).
  */
 export function computeNextTrainerCertSerial(
-  existingCerts: ReadonlyArray<Pick<TrainerCertificationRecord, "certificateNumber">>
+  existingCerts: ReadonlyArray<Pick<TrainerCertificationRecord, "certificateNumber">>,
+  rawDate?: string | Date | null
 ): string {
   let maxSeq = CERT_SERIAL_BASE_SEQ;
   for (const item of existingCerts) {
@@ -99,7 +224,7 @@ export function computeNextTrainerCertSerial(
       }
     }
   }
-  return `${String(maxSeq + 1).padStart(3, "0")}/${CERT_SERIAL_SERIES_SUFFIX}`;
+  return formatTrainerCertSerial(maxSeq + 1, rawDate);
 }
 
 function extractTrainerCertSerialSeq(certNumber?: string | null): number {

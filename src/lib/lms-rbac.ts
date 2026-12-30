@@ -37,6 +37,8 @@ export type LMSPermission =
   | "issue_trainer_certificate"
   | "revoke_trainer_certificate"
   | "delete_trainer_certificate"
+  | "view_participant_reports"
+  | "edit_participant_reports"
   | "access_library"
   | "manage_library"
   | "use_ai_chatbot"
@@ -79,6 +81,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, LMSPermission[]> = {
     "issue_trainer_certificate",
     "revoke_trainer_certificate",
     "delete_trainer_certificate",
+    "view_participant_reports",
     "access_library",
     "manage_library",
     "use_ai_chatbot",
@@ -104,6 +107,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, LMSPermission[]> = {
     "manage_pdp_privacy",
     "manage_certificates",
     "issue_trainer_certificate",
+    "view_participant_reports",
+    "edit_participant_reports",
     "access_library",
     "manage_library",
     "use_ai_chatbot",
@@ -122,6 +127,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, LMSPermission[]> = {
     "manage_enrollments",
     "simulate_transcript",
     "manage_reports",
+    "view_participant_reports",
+    "edit_participant_reports",
     "access_library",
     "manage_library",
     "use_ai_chatbot",
@@ -129,6 +136,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, LMSPermission[]> = {
   trainee: [
     "access_trainee_portal",
     "submit_assessment_as_trainee",
+    "view_participant_reports",
     "access_library",
     "use_ai_chatbot",
   ],
@@ -155,6 +163,7 @@ export const ROLE_ROUTE_PERMISSIONS: Record<UserRole, string[]> = {
     "/quiz",
     "/assessments",
     "/certifications",
+    "/participant-reports",
     "/assistant",
     "/users-data",
     "/settings",
@@ -173,6 +182,7 @@ export const ROLE_ROUTE_PERMISSIONS: Record<UserRole, string[]> = {
     "/quiz",
     "/assessments",
     "/certifications",
+    "/participant-reports",
     "/assistant",
     "/settings",
     "/profile",
@@ -182,13 +192,21 @@ export const ROLE_ROUTE_PERMISSIONS: Record<UserRole, string[]> = {
     "/quiz",
     "/assessments",
     "/certifications",
+    "/participant-reports",
     "/schedule",
     "/library",
     "/assistant",
     "/users-data",
     "/profile",
   ],
-  trainee: ["/trainee-portal", "/library", "/assistant", "/profile"],
+  trainee: [
+    "/trainee-portal",
+    "/certifications",
+    "/participant-reports",
+    "/library",
+    "/assistant",
+    "/profile",
+  ],
 };
 
 export const ROLE_DEFAULT_ROUTES: Record<UserRole, string> = {

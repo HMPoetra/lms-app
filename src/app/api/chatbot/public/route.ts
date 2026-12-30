@@ -110,7 +110,7 @@ function buildDeterministicPublicViraReply(question: string): {
       answer: [
         "**Cara Cek Keaslian Sertifikat Resmi MEGAVISION:**",
         "1. Gulir ke bagian **Cek Keaslian Sertifikat** di halaman utama ini, atau buka halaman **Verifikasi Sertifikat Pemateri**.",
-        "2. Masukkan nomor seri sertifikat peserta (contoh: `CERT/LMS/...`) atau nomor sertifikat pemateri (seri `064/SER-TCD/11/2026`, dst.) / kode QR (`TC-...`).",
+        "2. Masukkan nomor seri sertifikat peserta (contoh: `CERT/LMS/...`) atau nomor sertifikat pemateri (format `NOMOR/SER-TCD/BULAN ROMAWI/TAHUN`, contoh: `064/SER-TCD/XII/2026`) / kode QR (`TC-...`).",
         "3. Sistem menampilkan status **Valid** atau **Dibatalkan (Revoked)** secara real-time dari basis data Training Center.",
       ].join("\n"),
       ctaLinks: [

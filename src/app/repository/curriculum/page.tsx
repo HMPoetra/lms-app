@@ -52,6 +52,7 @@ export default function RepositoryCurriculumPage() {
     materials,
     tieredPrograms,
     trainingNames,
+    users,
     trainers,
     moduleWeights,
     moduleEnabledCategories,
@@ -257,11 +258,23 @@ export default function RepositoryCurriculumPage() {
     [snapshot, detailModule]
   );
 
+  const picUsers = useMemo(() => {
+    const rank = (role: string) =>
+      role === "kepala_admin" ? 0 : role === "admin" ? 1 : role === "trainer" ? 2 : 9;
+    return users
+      .filter(
+        (u) =>
+          (u.isActive !== false &&
+            (u.role === "kepala_admin" || u.role === "admin" || u.role === "trainer")) ||
+          (modTrainerId && u.id === modTrainerId)
+      )
+      .sort((a, b) => rank(a.role) - rank(b.role) || a.fullName.localeCompare(b.fullName, "id"));
+  }, [users, modTrainerId]);
+
   const openCreateMod = () => {
     const code = `MOD-OPS-${100 + modules.length + 1}`;
     const tId = trainingNames.find((t) => t.isActive)?.id || 1;
-    const trId =
-      currentUser.role === "trainer" ? currentUser.id : trainers[0]?.id || currentUser.id;
+    const trId = currentUser.id || trainers[0]?.id || "";
     const st: ApprovalStatus =
       currentUser.role === "kepala_admin" ? "Approved" : "Pending Verification";
     setEditingModId(null);
@@ -396,7 +409,7 @@ export default function RepositoryCurriculumPage() {
     },
     {
       key: "owner",
-      header: "Trainer & Relasi",
+      header: "PIC & Relasi",
       render: (m) => {
         const rel = getEntityRelationSummary(snapshot, "module", m.id);
         return (
@@ -475,7 +488,7 @@ export default function RepositoryCurriculumPage() {
         <div>
           <div className="font-semibold text-slate-900">{p.title}</div>
           <div className="text-[11px] text-slate-500">
-            {p.targetLevel || "-"} • Owner: {getUserName(p.ownerTrainerId)}
+            {p.targetLevel || "-"} • PIC: {getUserName(p.ownerTrainerId)}
           </div>
         </div>
       ),
@@ -876,7 +889,7 @@ export default function RepositoryCurriculumPage() {
                 { label: "Kode Modul", value: detailModule.moduleCode },
                 { label: "Program Training", value: getTrainingTitle(detailModule.trainingNameId) },
                 {
-                  label: "Owner / Instruktur",
+                  label: "PIC",
                   value: getUserName(detailModule.ownerTrainerId || detailModule.createdBy),
                 },
                 {
@@ -930,7 +943,7 @@ export default function RepositoryCurriculumPage() {
         open={modModalOpen}
         onClose={() => setModModalOpen(false)}
         title={editingModId ? `Edit Modul #${editingModId}` : "Buat Modul Pelatihan Baru"}
-        subtitle="Pilih Program Training dan instruktur penanggung jawab; perubahan langsung sinkron ke seluruh fitur LMS."
+        subtitle="Pilih Program Training dan PIC penanggung jawab; perubahan langsung sinkron ke seluruh fitur LMS."
         onSubmit={handleSaveMod}
         submitLabel={editingModId ? "Simpan Perubahan" : "Simpan Modul"}
         isDirty={
@@ -992,14 +1005,14 @@ export default function RepositoryCurriculumPage() {
                 }))}
             />
             <SearchableSelect
-              label="Owner / Trainer"
+              label="PIC"
               required
               value={modTrainerId}
               onChange={setModTrainerId}
-              options={trainers.map((t) => ({
-                value: t.id,
-                label: t.fullName,
-                hint: t.email,
+              options={picUsers.map((u) => ({
+                value: u.id,
+                label: u.fullName,
+                hint: u.email,
               }))}
             />
           </div>

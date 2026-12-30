@@ -11,9 +11,10 @@ import {
 import { saveUploadedMaterialFileInDb } from "@/lib/server-material-files-db";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB strict limit for images
-const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024; // 20 MB limit for PDF/Word/PPTX
+const MAX_DOCUMENT_BYTES = 15 * 1024 * 1024; // 15 MB limit for PDF/Word/PPTX/TXT/Audio
 
 const VIDEO_EXTS = new Set([
   ".mp4",
@@ -142,11 +143,11 @@ export async function POST(request: Request) {
   const contentLengthHeader = request.headers.get("content-length");
   if (contentLengthHeader) {
     const declaredBytes = Number(contentLengthHeader);
-    if (Number.isFinite(declaredBytes) && declaredBytes > MAX_DOCUMENT_BYTES + 1024 * 1024) {
+    if (Number.isFinite(declaredBytes) && declaredBytes > MAX_DOCUMENT_BYTES + 2 * 1024 * 1024) {
       return NextResponse.json(
         {
           ok: false,
-          error: "Ukuran total upload melebihi batas maksimum server (20 MB).",
+          error: "Ukuran total upload melebihi batas maksimum server (15 MB).",
         },
         { status: 413 }
       );
@@ -182,10 +183,22 @@ export async function POST(request: Request) {
   let formData: FormData;
   try {
     formData = await request.formData();
-  } catch {
+  } catch (err) {
+    console.error("[MATERIAL_UPLOAD_FORMDATA_ERROR]", err);
+    const contentType = (request.headers.get("content-type") || "").toLowerCase();
+    if (!contentType.includes("multipart/form-data")) {
+      return NextResponse.json(
+        { ok: false, error: "Request upload harus menggunakan multipart/form-data." },
+        { status: 400 }
+      );
+    }
     return NextResponse.json(
-      { ok: false, error: "Request upload harus menggunakan multipart/form-data." },
-      { status: 400 }
+      {
+        ok: false,
+        error:
+          "Gagal membaca isi file upload (kemungkinan terpotong di tengah jalan atau melebihi batas ukuran server 15 MB). Pastikan server sudah di-restart setelah pembaruan config.",
+      },
+      { status: 413 }
     );
   }
 
@@ -279,7 +292,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: `Ukuran file dokumen (${sizeMb} MB) melebihi batas maksimum 20 MB.`,
+        error: `Ukuran file dokumen (${sizeMb} MB) melebihi batas maksimum 15 MB.`,
       },
       { status: 413 }
     );

@@ -21,36 +21,18 @@ function safeRemove(targetPath) {
 }
 
 function prepareDevArtifacts() {
-  // Always remove leftover `.next-dev/trace` so Next opens a clean file handle
+  // Always wipe leftover `.next-dev` on fresh dev boot because dev webpack uses
+  // an in-memory cache (`config.cache = { type: "memory" }`). Keeping stale
+  // `.next-dev/server` artifacts across restarts causes missing vendor-chunk
+  // errors such as `Cannot find module './vendor-chunks/lucide-react.js'`.
+  if (fs.existsSync(devDir)) {
+    safeRemove(devDir);
+  }
   if (fs.existsSync(traceFile)) {
     safeRemove(traceFile);
   }
-
-  // Remove old persistent disk webpack cache if left behind (memory cache is now used in dev)
   if (fs.existsSync(legacyWebpackCacheDir)) {
     safeRemove(legacyWebpackCacheDir);
-  }
-
-  // Verify `.next-dev` is readable and manifests are not truncated/corrupted
-  if (fs.existsSync(devDir)) {
-    try {
-      const entries = fs.readdirSync(devDir);
-      if (entries.includes("server")) {
-        const manifestFiles = ["routes-manifest.json", "build-manifest.json"];
-        for (const mf of manifestFiles) {
-          const mfPath = path.join(devDir, mf);
-          if (!fs.existsSync(mfPath)) {
-            throw new Error(`Missing ${mf}`);
-          }
-          JSON.parse(fs.readFileSync(mfPath, "utf8"));
-        }
-      }
-    } catch {
-      console.warn(
-        "[DEV_PREP_WARN] Mendeteksi cache .next-dev rusak/terpotong; membersihkan seluruh .next-dev sebelum memulai..."
-      );
-      safeRemove(devDir);
-    }
   }
 }
 

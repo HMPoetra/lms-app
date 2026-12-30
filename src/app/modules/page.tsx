@@ -124,6 +124,7 @@ export default function ModulesPage() {
     getQuizPackagesForModule,
     tieredPrograms,
     trainingNames,
+    users,
     trainers,
     jobLevels,
     schedules,
@@ -296,6 +297,19 @@ export default function ModulesPage() {
     [modules, statusFilter]
   );
 
+  const picUsers = useMemo(() => {
+    const rank = (role: string) =>
+      role === "kepala_admin" ? 0 : role === "admin" ? 1 : role === "trainer" ? 2 : 9;
+    return users
+      .filter(
+        (u) =>
+          (u.isActive !== false &&
+            (u.role === "kepala_admin" || u.role === "admin" || u.role === "trainer")) ||
+          (ownerTrainerId && u.id === ownerTrainerId)
+      )
+      .sort((a, b) => rank(a.role) - rank(b.role) || a.fullName.localeCompare(b.fullName, "id"));
+  }, [users, ownerTrainerId]);
+
   const openAddModule = () => {
     const nextNum = 100 + modules.length + 1;
     setEditingModId(null);
@@ -308,9 +322,7 @@ export default function ModulesPage() {
     setLearningObjectives("");
     setCategory("Teknis Operasional");
     setLevel("Intermediate");
-    setOwnerTrainerId(
-      currentUser.role === "trainer" ? currentUser.id : trainers[0]?.id || currentUser.id
-    );
+    setOwnerTrainerId(currentUser.id || trainers[0]?.id || "");
     setPrerequisiteModuleIds([]);
     setStandardHours(16);
     setPassingGrade(75);
@@ -858,7 +870,7 @@ export default function ModulesPage() {
                     <div className="px-5 pb-4 pt-3 border-t border-slate-200 bg-white space-y-2.5">
                       <div className="flex items-center justify-between text-[11px] text-slate-500">
                         <span>
-                          Owner: {getUserName(mod.ownerTrainerId || mod.createdBy)}
+                          PIC: {getUserName(mod.ownerTrainerId || mod.createdBy)}
                         </span>
                         <span className="font-mono text-slate-400">{mod.createdAt}</span>
                       </div>
@@ -1090,16 +1102,16 @@ export default function ModulesPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                      Instructional Owner / Trainer
+                      PIC
                     </label>
                     <select
                       value={ownerTrainerId}
                       onChange={(e) => setOwnerTrainerId(e.target.value)}
                       className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                     >
-                      {trainers.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.fullName}
+                      {picUsers.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.fullName}
                         </option>
                       ))}
                     </select>

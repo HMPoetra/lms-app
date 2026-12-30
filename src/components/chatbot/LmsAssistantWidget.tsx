@@ -5,7 +5,9 @@ import Link from "next/link";
 import {
   ArrowUpRight,
   BookOpen,
+  GripVertical,
   Maximize2,
+  RotateCcw,
   Send,
   X,
 } from "lucide-react";
@@ -99,6 +101,29 @@ export function FormattedBotContent({ content }: { content: string }) {
   );
 }
 
+const VIRA_POS_STORAGE_KEY = "lms_vira_fab_pos_v1";
+
+interface FloatingPos {
+  left: number;
+  top: number;
+}
+
+function clampViraPos(
+  pos: FloatingPos,
+  btnWidth: number,
+  btnHeight: number
+): FloatingPos {
+  if (typeof window === "undefined") return pos;
+  const pad = 12;
+  const bottomSafe = window.innerWidth < 1024 ? 76 : 16;
+  const maxLeft = Math.max(pad, window.innerWidth - btnWidth - pad);
+  const maxTop = Math.max(pad, window.innerHeight - btnHeight - bottomSafe);
+  return {
+    left: Math.min(maxLeft, Math.max(pad, Math.round(pos.left))),
+    top: Math.min(maxTop, Math.max(pad, Math.round(pos.top))),
+  };
+}
+
 export function LmsAssistantWidget() {
   const pathname = usePathname();
   const { currentUser, isAuthenticated, can, quizAttemptSessions } = useLMS();
@@ -109,6 +134,144 @@ export function LmsAssistantWidget() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const endRef = useRef<HTMLDivElement | null>(null);
+
+  const fabRef = useRef<HTMLButtonElement | null>(null);
+  const [fabPos, setFabPos] = useState<FloatingPos | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const dragStateRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originLeft: number;
+    originTop: number;
+    width: number;
+    height: number;
+    moved: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(VIRA_POS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<FloatingPos>;
+        if (
+          typeof parsed.left === "number" &&
+          Number.isFinite(parsed.left) &&
+          typeof parsed.top === "number" &&
+          Number.isFinite(parsed.top)
+        ) {
+          setFabPos(clampViraPos({ left: parsed.left, top: parsed.top }, 118, 48));
+        }
+      }
+    } catch {
+      // ignore invalid stored position
+    }
+    const onResize = () => {
+      setFabPos((prev) => {
+        if (!prev) return prev;
+        const rect = fabRef.current?.getBoundingClientRect();
+        return clampViraPos(prev, rect?.width || 118, rect?.height || 48);
+      });
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const handleFabPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    dragStateRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originLeft: rect.left,
+      originTop: rect.top,
+      width: rect.width,
+      height: rect.height,
+      moved: false,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleFabPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const st = dragStateRef.current;
+    if (!st || st.pointerId !== e.pointerId) return;
+    const dx = e.clientX - st.startX;
+    const dy = e.clientY - st.startY;
+    if (!st.moved && Math.hypot(dx, dy) > 6) {
+      st.moved = true;
+      setDragging(true);
+    }
+    if (!st.moved) return;
+    const clamped = clampViraPos(
+      { left: st.originLeft + dx, top: st.originTop + dy },
+      st.width,
+      st.height
+    );
+    setFabPos(clamped);
+  };
+
+  const handleFabPointerEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const st = dragStateRef.current;
+    if (!st || st.pointerId !== e.pointerId) return;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    dragStateRef.current = null;
+    if (st.moved) {
+      setDragging(false);
+      const dx = e.clientX - st.startX;
+      const dy = e.clientY - st.startY;
+      const finalPos = clampViraPos(
+        { left: st.originLeft + dx, top: st.originTop + dy },
+        st.width,
+        st.height
+      );
+      setFabPos(finalPos);
+      try {
+        window.localStorage.setItem(VIRA_POS_STORAGE_KEY, JSON.stringify(finalPos));
+      } catch {
+        // ignore quota errors
+      }
+      return;
+    }
+    setOpen(true);
+  };
+
+  const handleResetFabPosition = () => {
+    setFabPos(null);
+    try {
+      window.localStorage.removeItem(VIRA_POS_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  };
+
+  const popupStyle: React.CSSProperties | undefined = (() => {
+    if (!fabPos || typeof window === "undefined") return undefined;
+    const pad = 12;
+    const panelW = Math.min(window.innerWidth - 32, window.innerWidth >= 768 ? 480 : window.innerWidth >= 640 ? 440 : window.innerWidth - 32);
+    const panelH = Math.min(600, Math.round(window.innerHeight * 0.82));
+    const maxLeft = Math.max(pad, window.innerWidth - panelW - pad);
+    const maxTop = Math.max(pad, window.innerHeight - panelH - pad);
+    // Align popup near the dragged launcher horizontally & vertically while keeping it fully visible
+    const preferredLeft =
+      fabPos.left > window.innerWidth / 2
+        ? fabPos.left - panelW + 110
+        : fabPos.left;
+    const preferredTop =
+      fabPos.top > window.innerHeight / 2
+        ? fabPos.top - panelH + 46
+        : fabPos.top;
+    return {
+      left: Math.min(maxLeft, Math.max(pad, Math.round(preferredLeft))),
+      top: Math.min(maxTop, Math.max(pad, Math.round(preferredTop))),
+      right: "auto",
+      bottom: "auto",
+    };
+  })();
 
   useEffect(() => {
     setLocalLocked(hasLocalViraAssessmentLock());
@@ -226,25 +389,48 @@ export function LmsAssistantWidget() {
     <div className="no-print">
       {!open && (
         <button
+          ref={fabRef}
           type="button"
-          onClick={() => setOpen(true)}
-          aria-label="Buka Vira - Virtual Assistant Megaversity"
-          className="fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-40 inline-flex items-center gap-2 pl-2.5 pr-4 py-1.5 rounded-full bg-[#006d5b] hover:bg-[#005749] text-white text-xs font-semibold shadow-lg border border-[#005749] transition"
+          onPointerDown={handleFabPointerDown}
+          onPointerMove={handleFabPointerMove}
+          onPointerUp={handleFabPointerEnd}
+          onPointerCancel={handleFabPointerEnd}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setOpen(true);
+            }
+          }}
+          style={
+            fabPos
+              ? { left: `${fabPos.left}px`, top: `${fabPos.top}px` }
+              : undefined
+          }
+          title="Klik untuk membuka Vira • Seret untuk memindahkan posisi"
+          aria-label="Buka Vira - Virtual Assistant Megaversity (dapat diseret untuk dipindahkan)"
+          className={`fixed z-40 inline-flex items-center gap-1.5 pl-2 pr-3.5 py-1.5 rounded-full bg-[#006d5b] hover:bg-[#005749] text-white text-xs font-semibold shadow-lg border border-[#005749] touch-none select-none ${
+            dragging ? "cursor-grabbing scale-105 shadow-xl" : "cursor-grab transition-shadow"
+          } ${fabPos ? "" : "bottom-20 lg:bottom-6 right-4 lg:right-6"}`}
         >
+          <GripVertical className="w-3.5 h-3.5 text-emerald-200/90 shrink-0" />
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/vira-avatar.png"
             alt="Vira"
-            className="h-8 w-auto object-contain shrink-0"
+            draggable={false}
+            className="h-8 w-auto object-contain shrink-0 pointer-events-none"
           />
-          <span>Vira</span>
+          <span className="pointer-events-none">Vira</span>
         </button>
       )}
 
       {open && (
         <div
           aria-label="Widget Vira - Virtual Assistant Megaversity"
-          className="fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-50 w-[calc(100vw-2rem)] sm:w-[440px] md:w-[480px] h-[600px] max-h-[82vh] bg-[#efeae2] rounded-2xl border border-[#d1d7db] shadow-2xl flex flex-col overflow-hidden"
+          style={popupStyle}
+          className={`fixed z-50 w-[calc(100vw-2rem)] sm:w-[440px] md:w-[480px] h-[600px] max-h-[82vh] bg-[#efeae2] rounded-2xl border border-[#d1d7db] shadow-2xl flex flex-col overflow-hidden ${
+            popupStyle ? "" : "bottom-20 lg:bottom-6 right-4 lg:right-6"
+          }`}
         >
           <div className="px-4 py-3 bg-[#006d5b] text-white flex items-center justify-between gap-2 border-b border-[#005749]">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -263,6 +449,17 @@ export function LmsAssistantWidget() {
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">
+              {fabPos && (
+                <button
+                  type="button"
+                  onClick={handleResetFabPosition}
+                  title="Kembalikan posisi ikon Vira ke kanan bawah"
+                  aria-label="Reset posisi ikon Vira"
+                  className="p-1.5 rounded-lg text-emerald-100 hover:text-white hover:bg-white/10 transition"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+              )}
               <Link
                 href="/assistant"
                 onClick={() => {

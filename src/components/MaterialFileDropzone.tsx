@@ -15,6 +15,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { OpenBookAnimation, UnifiedProgressBar } from "@/components/loading";
+import { withCsrfHeaders } from "@/lib/client-csrf";
 import { uploadWithRealProgress } from "@/lib/loading-manager";
 import type { ModuleMaterial } from "@/lib/lms-types";
 
@@ -38,7 +39,7 @@ export interface MaterialFileDropzoneProps {
 }
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_DOC_BYTES = 20 * 1024 * 1024;
+const MAX_DOC_BYTES = 15 * 1024 * 1024;
 const VIDEO_EXTS = new Set([".mp4", ".mov", ".avi", ".mkv", ".m4v", ".wmv", ".flv"]);
 const AUDIO_EXTS = new Set([".mp3", ".wav", ".m4a", ".ogg", ".opus", ".aac", ".weba"]);
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif"]);
@@ -155,7 +156,7 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
 
     if (!isImg && file.size > MAX_DOC_BYTES) {
       setErrorMsg(
-        `Ukuran berkas (${formatBytes(file.size)}) melebihi batas maksimum 20 MB.`
+        `Ukuran berkas (${formatBytes(file.size)}) melebihi batas maksimum 15 MB.`
       );
       return;
     }
@@ -179,9 +180,11 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
       }>({
         url: "/api/materials/upload",
         formData,
+        headers: withCsrfHeaders(),
         title: `Mengunggah ${file.name}`,
         scope: "upload:material",
         blocking: false,
+        timeoutMs: 300_000,
         onProgress: (pct, txt) => {
           setUploadPercent(pct);
           setUploadStatusText(txt);
@@ -358,7 +361,7 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
           ref={inputRef}
           type="file"
           className="hidden"
-          accept=".pdf,.doc,.docx,.pptx,.mp3,.wav,.m4a,.ogg,.opus,.aac,.weba,audio/*,image/jpeg,image/png,image/webp,image/gif"
+          accept=".pdf,.doc,.docx,.pptx,.txt,.md,.mp3,.wav,.m4a,.ogg,.opus,.aac,.weba,audio/*,image/jpeg,image/png,image/webp,image/gif"
           onChange={(e) => {
             const picked = e.target.files?.[0];
             if (picked) void handleFile(picked);
@@ -394,7 +397,7 @@ export const MaterialFileDropzone: React.FC<MaterialFileDropzoneProps> = ({
             />
           )}
           <div className="text-[10.5px] text-slate-500 leading-snug">
-            Mendukung <strong>PDF, Word, PPTX, Audio/VN (MP3/WAV/M4A/OGG/WEBA)</strong> (maks. 20 MB) &amp;{" "}
+            Mendukung <strong>PDF, Word, PPTX, TXT/MD, Audio/VN (MP3/WAV/M4A/OGG/WEBA)</strong> (maks. 15 MB) &amp;{" "}
             <strong>Gambar JPG/PNG/WEBP/GIF</strong> (<span className="text-rose-600 font-semibold">maks. 5 MB</span>) — kecuali Video.
           </div>
         </div>

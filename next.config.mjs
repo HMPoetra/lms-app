@@ -14,6 +14,7 @@ export default function nextConfig(phase) {
     compress: true,
     experimental: {
       optimizePackageImports: ["lucide-react", "recharts"],
+      middlewareClientMaxBodySize: "18mb",
     },
     async headers() {
       const scriptSrc = isDev

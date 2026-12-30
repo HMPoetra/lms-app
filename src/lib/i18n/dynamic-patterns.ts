@@ -667,7 +667,8 @@ export const DYNAMIC_PATTERNS: Array<[RegExp, (...args: string[]) => string]> = 
   [/^Luar biasa! Skor Anda (\S+)\/100 memenuhi KKM (\S+) untuk "(.+)"\.$/, (_m, s, k, t) => `Great job! Your score of ${s}/100 meets Min Pass ${k} for "${t}".`],
   [/^Skor Anda (\S+)\/100 \(KKM (\S+)\)\. (.+)$/, (_m, s, k, r) => `Your score is ${s}/100 (Min Pass ${k}). ${r === "Anda masih dapat mengulang untuk meningkatkan skor." ? "You may retake to improve your score." : "Attempt limit reached for this package."}`],
   [/^Skor (.+): (\S+)\/100 \((.+)\)\.$/, (_m, t, s, st) => `Score for ${t}: ${s}/100 (${mapTerm(st)}).`],
-  [/^Ukuran dokumen \((.+)\) melebihi batas maksimum 20 MB\.$/, (_m, s) => `Document size (${s}) exceeds the 20 MB maximum limit.`],
+  [/^Ukuran dokumen \((.+)\) melebihi batas maksimum 15 MB\.$/, (_m, s) => `Document size (${s}) exceeds the 15 MB maximum limit.`],
+  [/^Ukuran file dokumen \((.+)\) melebihi batas maksimum 15 MB\.$/, (_m, s) => `Document file size (${s}) exceeds the 15 MB maximum limit.`],
 
   // 9. Users, Master Data, Schedules, Attendance & Tiered Program Toasts
   [/^Hapus Permanen Akun ([^?]+)\?$/, (_m, n) => `Permanently Delete Account ${n}?`],

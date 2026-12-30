@@ -471,6 +471,7 @@ export async function writeLibraryApprovalMetaEntry(
  * ------------------------------------------------------------------------- */
 interface StoredCertSnapshotMeta extends TrainerCertificationActivitySummary {
   templateMeta?: {
+    groupId?: string;
     isCustomSpeaker?: boolean;
     category?: string;
     programUrl?: string;
@@ -521,6 +522,7 @@ function mapTrainerCertRow(r: Record<string, unknown>): TrainerCertificationReco
     programId:
       r.program_id !== null && r.program_id !== undefined ? Number(r.program_id) : undefined,
     moduleId: r.module_id !== null && r.module_id !== undefined ? Number(r.module_id) : undefined,
+    groupId: r.group_id ? String(r.group_id) : tMeta?.groupId || undefined,
     category: normalizeTrainerCertCategory(
       r.category ? String(r.category) : tMeta?.category
     ),
@@ -606,6 +608,7 @@ const TRAINER_CERT_NO_CATEGORY_SELECT_COLS = [
 ].join(",");
 
 const TRAINER_CERT_LIST_SELECT_COLS = `${TRAINER_CERT_NO_CATEGORY_SELECT_COLS},category`;
+const TRAINER_CERT_FULL_SELECT_COLS = `${TRAINER_CERT_LIST_SELECT_COLS},group_id`;
 
 const TRAINER_CERT_LEGACY_SELECT_COLS = [
   "id",
@@ -635,44 +638,53 @@ const TRAINER_CERT_LEGACY_SELECT_COLS = [
 export async function listTrainerCertificationsFromStore(): Promise<TrainerCertificationRecord[]> {
   try {
     const rows = await supabaseSelectAll<Record<string, unknown>>("trainer_certifications", {
-      select: TRAINER_CERT_LIST_SELECT_COLS,
+      select: TRAINER_CERT_FULL_SELECT_COLS,
       order: "issued_at.desc,created_at.desc",
     });
     return rows.map(mapTrainerCertRow);
-  } catch (err) {
-    if (isMissingSchemaError(err)) {
-      try {
-        // Pre-migration fallback: keep all modern columns including show_qr_code & image metadata
-        const noCatRows = await supabaseSelectAll<Record<string, unknown>>(
-          "trainer_certifications",
-          {
-            select: TRAINER_CERT_NO_CATEGORY_SELECT_COLS,
-            order: "issued_at.desc,created_at.desc",
-          }
-        );
-        return noCatRows.map(mapTrainerCertRow);
-      } catch (noCatErr) {
-        if (!isMissingSchemaError(noCatErr)) throw noCatErr;
+  } catch (fullErr) {
+    if (!isMissingSchemaError(fullErr)) throw fullErr;
+    try {
+      const rows = await supabaseSelectAll<Record<string, unknown>>("trainer_certifications", {
+        select: TRAINER_CERT_LIST_SELECT_COLS,
+        order: "issued_at.desc,created_at.desc",
+      });
+      return rows.map(mapTrainerCertRow);
+    } catch (err) {
+      if (isMissingSchemaError(err)) {
         try {
-          const legacyRows = await supabaseSelectAll<Record<string, unknown>>(
+          // Pre-migration fallback: keep all modern columns including show_qr_code & image metadata
+          const noCatRows = await supabaseSelectAll<Record<string, unknown>>(
             "trainer_certifications",
             {
-              select: TRAINER_CERT_LEGACY_SELECT_COLS,
+              select: TRAINER_CERT_NO_CATEGORY_SELECT_COLS,
               order: "issued_at.desc,created_at.desc",
             }
           );
-          return legacyRows.map(mapTrainerCertRow);
-        } catch (legacyErr) {
-          if (!isMissingSchemaError(legacyErr)) throw legacyErr;
-          const list = await readMetaJson<TrainerCertificationRecord[]>(
-            META_TRAINER_CERTS_KEY,
-            []
-          );
-          return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          return noCatRows.map(mapTrainerCertRow);
+        } catch (noCatErr) {
+          if (!isMissingSchemaError(noCatErr)) throw noCatErr;
+          try {
+            const legacyRows = await supabaseSelectAll<Record<string, unknown>>(
+              "trainer_certifications",
+              {
+                select: TRAINER_CERT_LEGACY_SELECT_COLS,
+                order: "issued_at.desc,created_at.desc",
+              }
+            );
+            return legacyRows.map(mapTrainerCertRow);
+          } catch (legacyErr) {
+            if (!isMissingSchemaError(legacyErr)) throw legacyErr;
+            const list = await readMetaJson<TrainerCertificationRecord[]>(
+              META_TRAINER_CERTS_KEY,
+              []
+            );
+            return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          }
         }
       }
+      throw err;
     }
-    throw err;
   }
 }
 
@@ -687,6 +699,7 @@ export async function upsertTrainerCertificationInStore(
     recordedHistories: cert.activitySummary?.recordedHistories ?? 0,
     totalHoursDelivered: cert.activitySummary?.totalHoursDelivered ?? cert.durationHours,
     templateMeta: {
+      groupId: cert.groupId || undefined,
       isCustomSpeaker: cert.isCustomSpeaker || undefined,
       category: normalizedCategory,
       programUrl: cert.programUrl || undefined,
@@ -748,67 +761,83 @@ export async function upsertTrainerCertificationInStore(
   try {
     await supabaseUpsert(
       "trainer_certifications",
-      [{ ...baseModernRow, category: normalizedCategory }],
+      [
+        {
+          ...baseModernRow,
+          category: normalizedCategory,
+          group_id: cert.groupId ?? null,
+        },
+      ],
       "id"
     );
     return certWithCategory;
-  } catch (err) {
-    if (isMissingSchemaError(err)) {
-      // Fallback gracefully without `category` column while keeping all modern columns intact
-      try {
-        await supabaseUpsert("trainer_certifications", [baseModernRow], "id");
-        return certWithCategory;
-      } catch (errNoCat) {
-        if (isMissingSchemaError(errNoCat)) {
-          try {
-            await supabaseUpsert(
-              "trainer_certifications",
-              [
-                {
-                  id: cert.id,
-                  certificate_number: cert.certificateNumber,
-                  verification_code: cert.verificationCode,
-                  trainer_id: cert.trainerId,
-                  trainer_name: cert.trainerName,
-                  position_title: cert.positionTitle,
-                  program_id: cert.programId ?? null,
-                  module_id: cert.moduleId ?? null,
-                  program_title: cert.programTitle,
-                  material_title: cert.materialTitle,
-                  training_date: cert.trainingDate,
-                  duration_hours: cert.durationHours,
-                  issuer_id: cert.issuerId,
-                  issuer_name: cert.issuerName,
-                  issued_at: cert.issuedAt,
-                  status: cert.status,
-                  revoked_at: cert.revokedAt ?? null,
-                  revoked_by: cert.revokedBy ?? null,
-                  revoked_by_name: cert.revokedByName ?? null,
-                  revoked_reason: cert.revokedReason ?? null,
-                  activity_snapshot_json: JSON.stringify(snapshotPayload),
-                  created_at: cert.createdAt,
-                },
-              ],
-              "id"
-            );
-            return certWithCategory;
-          } catch (errLegacy) {
-            if (!isMissingSchemaError(errLegacy)) throw errLegacy;
-          }
-        } else {
-          throw errNoCat;
-        }
-      }
-      const list = await readMetaJson<TrainerCertificationRecord[]>(META_TRAINER_CERTS_KEY, []);
-      const idx = list.findIndex((c) => c.id === cert.id);
-      const next =
-        idx >= 0
-          ? list.map((c) => (c.id === cert.id ? certWithCategory : c))
-          : [certWithCategory, ...list];
-      await writeMetaJson(META_TRAINER_CERTS_KEY, next);
+  } catch (fullErr) {
+    if (!isMissingSchemaError(fullErr)) throw fullErr;
+    try {
+      await supabaseUpsert(
+        "trainer_certifications",
+        [{ ...baseModernRow, category: normalizedCategory }],
+        "id"
+      );
       return certWithCategory;
+    } catch (err) {
+      if (isMissingSchemaError(err)) {
+        // Fallback gracefully without `category` / `group_id` columns while keeping all modern columns intact
+        try {
+          await supabaseUpsert("trainer_certifications", [baseModernRow], "id");
+          return certWithCategory;
+        } catch (errNoCat) {
+          if (isMissingSchemaError(errNoCat)) {
+            try {
+              await supabaseUpsert(
+                "trainer_certifications",
+                [
+                  {
+                    id: cert.id,
+                    certificate_number: cert.certificateNumber,
+                    verification_code: cert.verificationCode,
+                    trainer_id: cert.trainerId,
+                    trainer_name: cert.trainerName,
+                    position_title: cert.positionTitle,
+                    program_id: cert.programId ?? null,
+                    module_id: cert.moduleId ?? null,
+                    program_title: cert.programTitle,
+                    material_title: cert.materialTitle,
+                    training_date: cert.trainingDate,
+                    duration_hours: cert.durationHours,
+                    issuer_id: cert.issuerId,
+                    issuer_name: cert.issuerName,
+                    issued_at: cert.issuedAt,
+                    status: cert.status,
+                    revoked_at: cert.revokedAt ?? null,
+                    revoked_by: cert.revokedBy ?? null,
+                    revoked_by_name: cert.revokedByName ?? null,
+                    revoked_reason: cert.revokedReason ?? null,
+                    activity_snapshot_json: JSON.stringify(snapshotPayload),
+                    created_at: cert.createdAt,
+                  },
+                ],
+                "id"
+              );
+              return certWithCategory;
+            } catch (errLegacy) {
+              if (!isMissingSchemaError(errLegacy)) throw errLegacy;
+            }
+          } else {
+            throw errNoCat;
+          }
+        }
+        const list = await readMetaJson<TrainerCertificationRecord[]>(META_TRAINER_CERTS_KEY, []);
+        const idx = list.findIndex((c) => c.id === cert.id);
+        const next =
+          idx >= 0
+            ? list.map((c) => (c.id === cert.id ? certWithCategory : c))
+            : [certWithCategory, ...list];
+        await writeMetaJson(META_TRAINER_CERTS_KEY, next);
+        return certWithCategory;
+      }
+      throw err;
     }
-    throw err;
   }
 }
 

@@ -7,6 +7,7 @@ import {
 import { readUploadedMaterialFileFromDb } from "@/lib/server-material-files-db";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 const MIME_BY_EXT: Record<string, string> = {
   ".pdf": "application/pdf",

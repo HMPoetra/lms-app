@@ -26,6 +26,7 @@ import { useLMS } from "@/context/LMSContext";
 import { useFeedback } from "@/context/FeedbackContext";
 import { withCsrfHeaders } from "@/lib/client-csrf";
 import type { TrainerCertificationRecord } from "@/lib/lms-types";
+import type { TrainerCertGroupSummaryDTO } from "@/lib/server-trainer-cert-groups-store";
 import {
   BULK_TRAINER_CERT_TEMPLATE_HEADERS,
   CERT_DEFAULT_CATEGORY,
@@ -36,10 +37,10 @@ import {
   CERT_DEFAULT_SIGNER_TITLE,
   CERT_DEFAULT_SUBTITLE,
   CERT_SERIAL_BASE_SEQ,
-  CERT_SERIAL_SERIES_SUFFIX,
   buildBulkTrainerCertTemplateRows,
   computeNextTrainerCertSerial,
   formatCertDateId,
+  formatTrainerCertSerial,
   getTrainerCertCategoryBadgeClass,
   mergeTrainerCertCategories,
   normalizeTrainerCertCategory,
@@ -111,6 +112,8 @@ export default function BulkTrainerCertificatesPage() {
   const [submitting, setSubmitting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [certificates, setCertificates] = useState<TrainerCertificationRecord[]>([]);
+  const [certGroups, setCertGroups] = useState<TrainerCertGroupSummaryDTO[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState<string>("");
   const [serverNextAutoSerial, setServerNextAutoSerial] = useState<string>("");
   const [categoryOptions, setCategoryOptions] = useState<string[]>(() =>
     mergeTrainerCertCategories([])
@@ -149,11 +152,22 @@ export default function BulkTrainerCertificatesPage() {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await fetch("/api/trainer-certificates?mode=bulk", {
-        method: "GET",
-        credentials: "same-origin",
-        cache: "no-store",
-      });
+      const urlGroupId =
+        typeof window !== "undefined"
+          ? (new URLSearchParams(window.location.search).get("groupId") || "").trim()
+          : "";
+      const [res, grpRes] = await Promise.all([
+        fetch("/api/trainer-certificates?mode=bulk", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+        }),
+        fetch("/api/trainer-certificates/groups", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+        }).catch(() => null),
+      ]);
       const json = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
@@ -161,11 +175,35 @@ export default function BulkTrainerCertificatesPage() {
         nextAutoSerial?: string;
         categories?: string[];
       };
+      const grpJson = grpRes
+        ? ((await grpRes.json().catch(() => ({}))) as {
+            ok?: boolean;
+            groups?: TrainerCertGroupSummaryDTO[];
+          })
+        : { ok: false, groups: [] as TrainerCertGroupSummaryDTO[] };
       if (!res.ok || !json.ok) {
         setLoadError(json.error || "Gagal memuat data penomoran sertifikat.");
         return;
       }
+      const loadedGroups = grpJson.ok && grpJson.groups ? grpJson.groups : [];
       setCertificates(json.certificates || []);
+      setCertGroups(loadedGroups);
+      if (urlGroupId) {
+        const match = loadedGroups.find((g) => g.id === urlGroupId);
+        if (match) {
+          setSelectedGroupId(match.id);
+          setSharedCategory(normalizeTrainerCertCategory(match.category));
+          setDefaultQrOn(match.defaultShowQr !== false);
+          setRows((prev) =>
+            prev.map((r) => ({
+              ...r,
+              category: normalizeTrainerCertCategory(match.category),
+              programTitle: r.programTitle || match.defaultProgramTitle || "",
+              showQrCode: match.defaultShowQr !== false,
+            }))
+          );
+        }
+      }
       setServerNextAutoSerial(json.nextAutoSerial || "");
       setCategoryOptions(
         json.categories && json.categories.length > 0
@@ -192,9 +230,12 @@ export default function BulkTrainerCertificatesPage() {
   }, [serverNextAutoSerial, certificates]);
 
   const serialForIndex = useCallback(
-    (idx: number) =>
-      `${String(baseNextSeqNum + idx).padStart(3, "0")}/${CERT_SERIAL_SERIES_SUFFIX}`,
-    [baseNextSeqNum]
+    (idx: number, rowIssuedAt?: string) =>
+      formatTrainerCertSerial(
+        baseNextSeqNum + idx,
+        rowIssuedAt || rows[idx]?.issuedAt || todayIso
+      ),
+    [baseNextSeqNum, rows, todayIso]
   );
 
   const updateRow = (idx: number, patch: Partial<BulkCertRow>) => {
@@ -467,6 +508,7 @@ export default function BulkTrainerCertificatesPage() {
             headers: withCsrfHeaders({ "Content-Type": "application/json" }),
             body: JSON.stringify({
               operation: "issue_bulk",
+              groupId: selectedGroupId || undefined,
               items: cleanRows.map((r) => ({
                 trainerName: r.trainerName.trim(),
                 category: r.category.trim() || sharedCategory.trim() || CERT_DEFAULT_CATEGORY,
@@ -882,11 +924,22 @@ export default function BulkTrainerCertificatesPage() {
       {/* Header */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-2">
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <Link href="/certifications" className="hover:text-blue-600 font-medium">
-              Sertifikat Pemateri
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+            <Link href="/certifications?tab=pemateri" className="hover:text-blue-600 font-medium">
+              Sertifikat &amp; Rapor
             </Link>
             <span>/</span>
+            {selectedGroupId && certGroups.find((g) => g.id === selectedGroupId) && (
+              <>
+                <Link
+                  href={`/certifications/groups/${encodeURIComponent(selectedGroupId)}`}
+                  className="hover:text-blue-600 font-medium truncate max-w-[200px]"
+                >
+                  {certGroups.find((g) => g.id === selectedGroupId)?.title}
+                </Link>
+                <span>/</span>
+              </>
+            )}
             <span className="text-slate-900 font-semibold">Mode Bulk</span>
           </div>
           <div className="flex items-start gap-3">
@@ -915,12 +968,22 @@ export default function BulkTrainerCertificatesPage() {
             Mode Tunggal
           </Link>
           <Link
-            href="/certifications"
-            onClick={() => dispatchNavigationStart("/certifications")}
+            href={
+              selectedGroupId
+                ? `/certifications/groups/${encodeURIComponent(selectedGroupId)}`
+                : "/certifications?tab=pemateri"
+            }
+            onClick={() =>
+              dispatchNavigationStart(
+                selectedGroupId
+                  ? `/certifications/groups/${encodeURIComponent(selectedGroupId)}`
+                  : "/certifications?tab=pemateri"
+              )
+            }
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Kembali ke Daftar
+            {selectedGroupId ? "Kembali ke Judul" : "Kembali ke Daftar Judul"}
           </Link>
         </div>
       </div>
@@ -1108,6 +1171,47 @@ export default function BulkTrainerCertificatesPage() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* Target Judul Sertifikat Selector */}
+      {!issuedBatch && certGroups.length > 0 && (
+        <div className="bg-blue-50/70 rounded-2xl border border-blue-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div>
+            <span className="font-bold text-slate-900 block">
+              Judul Sertifikat Tujuan
+            </span>
+            <span className="text-slate-600 text-[11px]">
+              Seluruh sertifikat dalam batch bulk ini akan tersimpan ke dalam Judul Sertifikat yang dipilih.
+            </span>
+          </div>
+          <select
+            value={selectedGroupId}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setSelectedGroupId(nextId);
+              const g = certGroups.find((item) => item.id === nextId);
+              if (g) {
+                setSharedCategory(normalizeTrainerCertCategory(g.category));
+                setDefaultQrOn(g.defaultShowQr !== false);
+                setRows((prev) =>
+                  prev.map((r) => ({
+                    ...r,
+                    category: normalizeTrainerCertCategory(g.category),
+                    showQrCode: g.defaultShowQr !== false,
+                  }))
+                );
+              }
+            }}
+            className="px-3 py-2 rounded-xl border border-blue-200 bg-white font-semibold text-slate-800 min-w-[260px]"
+          >
+            <option value="">Otomatis berdasarkan Kategori Baris</option>
+            {certGroups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.title} ({g.category}) — {g.totalCount} sertifikat
+              </option>
+            ))}
+          </select>
         </div>
       )}
 

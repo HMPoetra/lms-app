@@ -80,15 +80,19 @@ function computeSnapshot(): LoadingManagerSnapshot {
   const runningTasks = tasks.filter(
     (t) => t.status === "loading" || t.status === "retrying" || t.status === "completing"
   );
-  const errorTask =
+  const blockingErrorTask =
     [...tasks]
       .reverse()
       .find((t) => t.status === "error" && (t.blocking || t.kind === "global" || t.kind === "page")) ||
+    null;
+
+  const errorTask =
+    blockingErrorTask ||
     [...tasks].reverse().find((t) => t.status === "error") ||
     null;
 
   const blockingTask =
-    errorTask ||
+    blockingErrorTask ||
     [...runningTasks].reverse().find((t) => t.blocking) ||
     null;
 

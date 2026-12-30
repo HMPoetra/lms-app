@@ -83,11 +83,13 @@ export default function PublicInformationDashboard() {
     const serialClean = sanitizePlainText(rawQuery, 80).toUpperCase();
     if (!serialClean) return;
 
-    setCertChecking(true);
-    try {
+    const checkTraineeRegistry = async (): Promise<{
+      matched: boolean;
+      errorMessage?: string;
+    }> => {
       const res = await fetch(
         `/api/certificates/verify?serial=${encodeURIComponent(serialClean)}`,
-        { cache: "no-store" }
+        { cache: "no-store", headers: { "x-lms-silent": "1" } }
       );
       const data = await res.json().catch(() => ({}));
       if (data?.certificate) {
@@ -107,13 +109,18 @@ export default function PublicInformationDashboard() {
           revokedReason: c.certificateRevokedReason,
           revokedAt: c.certificateRevokedAt,
         });
-        return;
+        return { matched: true };
       }
+      return {
+        matched: false,
+        errorMessage: data?.error || data?.message,
+      };
+    };
 
-      // Fallback check to Trainer Certification registry (064/SER-TCD/11/2026 & TC-...)
+    const checkTrainerRegistry = async (): Promise<boolean> => {
       const trainerRes = await fetch(
         `/api/trainer-certificates/verify?code=${encodeURIComponent(serialClean)}`,
-        { cache: "no-store" }
+        { cache: "no-store", headers: { "x-lms-silent": "1" } }
       );
       const trainerData = await trainerRes.json().catch(() => ({}));
       if (trainerData?.found && trainerData?.certificate) {
@@ -133,14 +140,32 @@ export default function PublicInformationDashboard() {
           revokedReason: tc.revokedReason,
           revokedAt: tc.revokedAt,
         });
-        return;
+        return true;
+      }
+      return false;
+    };
+
+    setCertChecking(true);
+    try {
+      const looksLikeTrainerCert = /SER-TCD|TRN-CERT|^TC-/i.test(serialClean);
+      let fallbackErrorMsg: string | undefined;
+
+      if (looksLikeTrainerCert) {
+        if (await checkTrainerRegistry()) return;
+        const traineeCheck = await checkTraineeRegistry();
+        if (traineeCheck.matched) return;
+        fallbackErrorMsg = traineeCheck.errorMessage;
+      } else {
+        const traineeCheck = await checkTraineeRegistry();
+        if (traineeCheck.matched) return;
+        fallbackErrorMsg = traineeCheck.errorMessage;
+        if (await checkTrainerRegistry()) return;
       }
 
       setCertResult({
         found: false,
         errorMessage:
-          data?.error ||
-          data?.message ||
+          fallbackErrorMsg ||
           "Nomor sertifikat tidak ditemukan. Periksa kembali penulisan Anda.",
       });
     } catch {
@@ -171,8 +196,8 @@ export default function PublicInformationDashboard() {
         type: "warning",
         title: tr("Nomor Belum Diisi", "Number Required"),
         message: tr(
-          "Ketik nomor sertifikat, misalnya CERT/LMS/2026/0001 atau 064/SER-TCD/11/2026.",
-          "Enter a certificate number, e.g. CERT/LMS/2026/0001 or 064/SER-TCD/11/2026."
+          "Ketik nomor sertifikat, misalnya CERT/LMS/2026/0001 atau 064/SER-TCD/XII/2026.",
+          "Enter a certificate number, e.g. CERT/LMS/2026/0001 or 064/SER-TCD/XII/2026."
         ),
         category: "Verifikasi",
       });
@@ -241,8 +266,8 @@ export default function PublicInformationDashboard() {
         "How do I verify a certificate?"
       ),
       a: tr(
-        "Ketik nomor seri pada sertifikat peserta (contoh: CERT/LMS/2026/0001) atau sertifikat pemateri (contoh: 064/SER-TCD/11/2026) pada kolom Cek Sertifikat di halaman ini.",
-        "Enter the serial number printed on a trainee certificate (e.g. CERT/LMS/2026/0001) or speaker certificate (e.g. 064/SER-TCD/11/2026) in the Check Certificate box above."
+        "Ketik nomor seri pada sertifikat peserta (contoh: CERT/LMS/2026/0001) atau sertifikat pemateri (contoh: 064/SER-TCD/XII/2026) pada kolom Cek Sertifikat di halaman ini.",
+        "Enter the serial number printed on a trainee certificate (e.g. CERT/LMS/2026/0001) or speaker certificate (e.g. 064/SER-TCD/XII/2026) in the Check Certificate box above."
       ),
     },
     {
@@ -474,7 +499,7 @@ export default function PublicInformationDashboard() {
                         CERT/LMS/2026/0001
                       </span>
                       <span className="px-2.5 py-1 rounded-md bg-slate-800 border border-slate-700 text-emerald-300">
-                        064/SER-TCD/11/2026
+                        064/SER-TCD/XII/2026
                       </span>
                     </div>
                   </div>
@@ -505,7 +530,7 @@ export default function PublicInformationDashboard() {
                         type="text"
                         value={certInput}
                         onChange={(e) => setCertInput(e.target.value)}
-                        placeholder="CERT/LMS/2026/0001 atau 064/SER-TCD/11/2026"
+                        placeholder="CERT/LMS/2026/0001 atau 064/SER-TCD/XII/2026"
                         className="w-full pl-11 pr-4 py-3 rounded-xl bg-slate-50 focus:bg-white border border-slate-300 text-sm sm:text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:ring-2 focus:ring-blue-700/15 outline-none transition"
                       />
                     </div>
