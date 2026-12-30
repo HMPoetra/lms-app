@@ -50,7 +50,7 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({
     { label: "Manajemen Pengguna" },
   ],
   title = "Manajemen Pengguna & Data Peserta",
-  subtitle = "Pusat pengelolaan identitas akun, NIK terenkripsi, hak akses role, status kelengkapan profil, serta status aktif pengguna.",
+  subtitle = "Pusat pengelolaan identitas akun, NIK karyawan, hak akses role, status kelengkapan profil, serta status aktif pengguna.",
 }) => {
   const {
     currentUser,

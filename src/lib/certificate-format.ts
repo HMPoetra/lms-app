@@ -8,12 +8,65 @@ export const CERT_PDF_HEIGHT = 540;
 
 export const CERT_DEFAULT_ORGANIZATION = "PT. Cemerlang Multimedia";
 export const CERT_DEFAULT_SUBTITLE = "Certificate of Completion";
+export const CERT_DEFAULT_CATEGORY = "Umum";
 export const CERT_DEFAULT_ROLE_STATEMENT = "AS THE KEYNOTE SPEAKER IN";
 export const CERT_DEFAULT_ORGANIZER = "Training Center Department – PT Cemerlang Multimedia";
 export const CERT_DEFAULT_SIGNER_NAME = "DEMAZ HADI";
 export const CERT_DEFAULT_SIGNER_TITLE = "Training Center Manager";
 export const CERT_SERIAL_BASE_SEQ = 63;
 export const CERT_SERIAL_SERIES_SUFFIX = "SER-TCD/11/2026";
+
+export const TRAINER_CERT_CATEGORY_PRESETS = [
+  "Umum",
+  "Keynote Speaker",
+  "Training Reguler",
+  "Workshop / Praktik",
+  "Megavision Future Leader",
+  "Onboarding / New Employee",
+  "Sharing Session / Refreshment",
+] as const;
+
+export function normalizeTrainerCertCategory(raw?: string | null): string {
+  const cleaned = String(raw || "").replace(/\s+/g, " ").trim().slice(0, 100);
+  return cleaned || CERT_DEFAULT_CATEGORY;
+}
+
+export function mergeTrainerCertCategories(
+  existing: ReadonlyArray<string | undefined | null>
+): string[] {
+  const seen = new Map<string, string>();
+  for (const preset of TRAINER_CERT_CATEGORY_PRESETS) {
+    seen.set(preset.toLowerCase(), preset);
+  }
+  for (const item of existing) {
+    const val = normalizeTrainerCertCategory(item);
+    if (!seen.has(val.toLowerCase())) {
+      seen.set(val.toLowerCase(), val);
+    }
+  }
+  return Array.from(seen.values());
+}
+
+export function getTrainerCertCategoryBadgeClass(raw?: string | null): string {
+  const key = normalizeTrainerCertCategory(raw).toLowerCase();
+  if (key.includes("keynote")) return "bg-indigo-50 text-indigo-700 border-indigo-200";
+  if (key.includes("future leader") || key.includes("leader")) {
+    return "bg-violet-50 text-violet-700 border-violet-200";
+  }
+  if (key.includes("workshop") || key.includes("praktik")) {
+    return "bg-amber-50 text-amber-800 border-amber-200";
+  }
+  if (key.includes("onboarding") || key.includes("new employee")) {
+    return "bg-teal-50 text-teal-700 border-teal-200";
+  }
+  if (key.includes("sharing") || key.includes("refresh")) {
+    return "bg-sky-50 text-sky-700 border-sky-200";
+  }
+  if (key.includes("training")) {
+    return "bg-blue-50 text-blue-700 border-blue-200";
+  }
+  return "bg-slate-100 text-slate-700 border-slate-200";
+}
 
 /**
  * Menormalkan nama penandatangan sertifikat pemateri agar selalu valid
@@ -47,6 +100,47 @@ export function computeNextTrainerCertSerial(
     }
   }
   return `${String(maxSeq + 1).padStart(3, "0")}/${CERT_SERIAL_SERIES_SUFFIX}`;
+}
+
+function extractTrainerCertSerialSeq(certNumber?: string | null): number {
+  const m = String(certNumber || "")
+    .trim()
+    .match(/^(\d+)\b/);
+  if (!m) return -1;
+  const parsed = Number(m[1]);
+  return Number.isFinite(parsed) ? parsed : -1;
+}
+
+/**
+ * Mengurutkan sertifikat berdasarkan No. Seri (angka depan) & Kode QR dari tertinggi ke terendah.
+ */
+export function compareTrainerCertSerialDesc(
+  a: Pick<TrainerCertificationRecord, "certificateNumber" | "verificationCode" | "issuedAt" | "createdAt">,
+  b: Pick<TrainerCertificationRecord, "certificateNumber" | "verificationCode" | "issuedAt" | "createdAt">
+): number {
+  const seqDiff =
+    extractTrainerCertSerialSeq(b.certificateNumber) -
+    extractTrainerCertSerialSeq(a.certificateNumber);
+  if (seqDiff !== 0) return seqDiff;
+
+  const numCmp = String(b.certificateNumber || "").localeCompare(
+    String(a.certificateNumber || ""),
+    undefined,
+    { numeric: true, sensitivity: "base" }
+  );
+  if (numCmp !== 0) return numCmp;
+
+  const qrCmp = String(b.verificationCode || "").localeCompare(
+    String(a.verificationCode || ""),
+    undefined,
+    { numeric: true, sensitivity: "base" }
+  );
+  if (qrCmp !== 0) return qrCmp;
+
+  return (
+    String(b.issuedAt || "").localeCompare(String(a.issuedAt || "")) ||
+    String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+  );
 }
 
 /**
@@ -192,6 +286,7 @@ export interface ResolvedTrainerCertDisplay {
   signerTitle: string;
   durationHours: number;
   programUrl?: string;
+  showQrCode: boolean;
 }
 
 export function resolveTrainerCertDisplay(
@@ -245,5 +340,237 @@ export function resolveTrainerCertDisplay(
     signerTitle,
     durationHours: Math.max(0, Number(cert.durationHours || 0)),
     programUrl: cert.programUrl,
+    showQrCode: cert.showQrCode !== false,
   };
+}
+
+/**
+ * Header kolom resmi Template Bulk Sertifikat Pemateri (1-to-1 dengan Tabel Bulk pada `/certifications/bulk`).
+ */
+export const BULK_TRAINER_CERT_TEMPLATE_HEADERS = [
+  "Urutan",
+  "Nama Pemateri",
+  "Kategori",
+  "Nama Program",
+  "Judul",
+  "Tanggal Pematerian",
+  "Tanggal Terbit",
+  "QR Code",
+] as const;
+
+export function buildBulkTrainerCertTemplateRows(
+  defaultQrOn = true,
+  defaultCategory = CERT_DEFAULT_CATEGORY
+): string[][] {
+  const qrLabel = defaultQrOn ? "ON" : "OFF";
+  const cat = normalizeTrainerCertCategory(defaultCategory);
+  return [
+    ["1", "", cat, "", "", "", "", qrLabel],
+    ["2", "", cat, "", "", "", "", qrLabel],
+  ];
+}
+
+export function normalizeBulkCertSpreadsheetDate(raw: string): string {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+
+  const ymd = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})(?:[T\s].*)?$/);
+  if (ymd) {
+    const [, yyyy, mm, dd] = ymd;
+    return `${yyyy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`;
+  }
+
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (dmy) {
+    const [, dd, mm, yyyy] = dmy;
+    return `${yyyy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`;
+  }
+
+  // Excel serial date number (epoch 1899-12-30, e.g. 46385 -> 2026-12-29)
+  if (/^\d{4,6}(?:\.\d+)?$/.test(s)) {
+    const serial = Number(s);
+    if (serial > 20000 && serial < 90000) {
+      const utcMs = Date.UTC(1899, 11, 30) + Math.floor(serial) * 86_400_000;
+      const d = new Date(utcMs);
+      if (!Number.isNaN(d.getTime())) {
+        return d.toISOString().slice(0, 10);
+      }
+    }
+  }
+
+  // Indonesian text month (e.g. "29 Desember 2026")
+  const idMatch = s.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/);
+  if (idMatch) {
+    const [, dd, monthWord, yyyy] = idMatch;
+    const monthIdx = MONTHS_ID.findIndex(
+      (m) => m.toLowerCase() === monthWord.trim().toLowerCase()
+    );
+    if (monthIdx >= 0) {
+      return `${yyyy}-${String(monthIdx + 1).padStart(2, "0")}-${dd.padStart(2, "0")}`;
+    }
+  }
+
+  const parsed = new Date(s);
+  if (!Number.isNaN(parsed.getTime())) {
+    const yr = parsed.getUTCFullYear();
+    if (yr >= 1970 && yr <= 2100) {
+      return parsed.toISOString().slice(0, 10);
+    }
+  }
+  return "";
+}
+
+export function parseBulkCertQrCell(
+  raw: string | undefined,
+  fallback: boolean
+): boolean {
+  const clean = String(raw || "").trim().toLowerCase();
+  if (!clean) return fallback;
+  if (["0", "false", "no", "off", "nonaktif", "tidak"].includes(clean)) return false;
+  if (["1", "true", "yes", "on", "aktif", "ya"].includes(clean)) return true;
+  return fallback;
+}
+
+export interface ParsedBulkTrainerCertRow {
+  orderIndex: number | null;
+  trainerName: string;
+  category: string;
+  programTitle: string;
+  materialTitle: string;
+  trainingDate: string;
+  issuedAt: string;
+  showQrCode: boolean;
+}
+
+export function parseBulkTrainerCertSheetRows(
+  rawRowsInput: string[][],
+  options: { defaultQrOn: boolean; defaultIssuedAt: string; defaultCategory?: string }
+): ParsedBulkTrainerCertRow[] {
+  const nonEmptyRows = rawRowsInput.filter((r) =>
+    r.some((cell) => String(cell || "").trim() !== "")
+  );
+  if (nonEmptyRows.length === 0) return [];
+
+  const firstHeader = nonEmptyRows[0].map((c) => String(c || "").trim().toLowerCase());
+  const hasHeader =
+    firstHeader.some((h) => h.includes("pemateri") || h.includes("urutan")) &&
+    firstHeader.some(
+      (h) => h.includes("program") || h.includes("judul") || h.includes("materi")
+    );
+
+  let orderIdx = -1;
+  let trainerIdx = 0;
+  let categoryIdx = -1;
+  let programIdx = 1;
+  let titleIdx = 2;
+  let trainingDateIdx = 3;
+  let issuedAtIdx = 4;
+  let qrIdx = 5;
+
+  if (hasHeader) {
+    orderIdx = firstHeader.findIndex(
+      (h) =>
+        h.includes("urutan") ||
+        h === "no" ||
+        h === "no." ||
+        (h.includes("nomor") && !h.includes("seri"))
+    );
+    firstHeader.forEach((h, i) => {
+      if (i === orderIdx) return;
+      if (h.includes("pematerian") || h.includes("pelaksanaan")) {
+        trainingDateIdx = i;
+      } else if (h.includes("terbit")) {
+        issuedAtIdx = i;
+      } else if (h.includes("kategori") || h.includes("category")) {
+        categoryIdx = i;
+      } else if (h.includes("pemateri") || h === "nama") {
+        trainerIdx = i;
+      } else if (h.includes("program")) {
+        programIdx = i;
+      } else if (h.includes("judul") || h.includes("materi")) {
+        titleIdx = i;
+      } else if (h.includes("qr")) {
+        qrIdx = i;
+      }
+    });
+  } else {
+    // Auto-detect headerless 8-column (`Urutan`, `Nama Pemateri`, `Kategori`, ...),
+    // legacy 7-column (`Urutan`, `Nama Pemateri`, ...), or legacy 6-column layout.
+    const firstCol = String(nonEmptyRows[0][0] || "").trim();
+    if (/^\d{1,4}$/.test(firstCol) && nonEmptyRows[0].length >= 8) {
+      orderIdx = 0;
+      trainerIdx = 1;
+      categoryIdx = 2;
+      programIdx = 3;
+      titleIdx = 4;
+      trainingDateIdx = 5;
+      issuedAtIdx = 6;
+      qrIdx = 7;
+    } else if (/^\d{1,4}$/.test(firstCol) && nonEmptyRows[0].length >= 5) {
+      orderIdx = 0;
+      trainerIdx = 1;
+      programIdx = 2;
+      titleIdx = 3;
+      trainingDateIdx = 4;
+      issuedAtIdx = 5;
+      qrIdx = 6;
+    }
+  }
+
+  const dataRows = hasHeader ? nonEmptyRows.slice(1) : nonEmptyRows;
+  const fallbackCategory = normalizeTrainerCertCategory(options.defaultCategory);
+  const parsed: Array<ParsedBulkTrainerCertRow & { originalIdx: number }> = [];
+
+  dataRows.forEach((r, idx) => {
+    const trainerName = String(r[trainerIdx] || "").trim();
+    const category =
+      categoryIdx >= 0 && String(r[categoryIdx] || "").trim()
+        ? normalizeTrainerCertCategory(String(r[categoryIdx]))
+        : fallbackCategory;
+    const programTitle = String(r[programIdx] || "").trim();
+    const materialTitle = String(r[titleIdx] || "").trim();
+    const trainingDate = normalizeBulkCertSpreadsheetDate(
+      String(r[trainingDateIdx] || "")
+    );
+    const issuedAt =
+      normalizeBulkCertSpreadsheetDate(String(r[issuedAtIdx] || "")) ||
+      options.defaultIssuedAt;
+    const showQrCode = parseBulkCertQrCell(
+      qrIdx >= 0 ? r[qrIdx] : undefined,
+      options.defaultQrOn
+    );
+
+    if (!trainerName && !programTitle && !materialTitle && !trainingDate) {
+      return;
+    }
+
+    const rawOrder = orderIdx >= 0 ? String(r[orderIdx] || "").trim() : "";
+    const parsedOrderNum = /^\d+$/.test(rawOrder) ? Number(rawOrder) : null;
+
+    parsed.push({
+      orderIndex:
+        parsedOrderNum !== null && Number.isFinite(parsedOrderNum)
+          ? parsedOrderNum
+          : null,
+      trainerName,
+      category,
+      programTitle,
+      materialTitle,
+      trainingDate,
+      issuedAt,
+      showQrCode,
+      originalIdx: idx,
+    });
+  });
+
+  if (parsed.some((row) => row.orderIndex !== null)) {
+    parsed.sort((a, b) => {
+      const aOrd = a.orderIndex ?? Number.MAX_SAFE_INTEGER;
+      const bOrd = b.orderIndex ?? Number.MAX_SAFE_INTEGER;
+      if (aOrd !== bOrd) return aOrd - bOrd;
+      return a.originalIdx - b.originalIdx;
+    });
+  }
+
+  return parsed.map(({ originalIdx: _ignore, ...rest }) => rest);
 }

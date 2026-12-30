@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { resolveAuthenticatedSessionFromRequest } from "@/lib/server-lms-service";
+import {
+  refreshAuthenticatedSessionIfNeeded,
+  resolveAuthenticatedSessionFromRequest,
+  SESSION_COOKIE_NAME,
+} from "@/lib/server-lms-service";
 import {
   CSRF_COOKIE_NAME,
   generateCsrfToken,
@@ -35,14 +39,19 @@ export async function GET(request: Request) {
         {
           ok: false,
           sessionExpired: true,
-          error: "Sesi autentikasi tidak ditemukan atau sudah berakhir (maksimal 24 jam).",
+          error: "Sesi login Anda tidak ditemukan atau berakhir karena tidak ada aktivitas selama 24 jam.",
         },
         { status: 401, headers: { "Cache-Control": "no-store" } }
       );
     }
 
+    const refreshed = await refreshAuthenticatedSessionIfNeeded({
+      resolved,
+      minIdleSecondsBeforeRotate: 300,
+    });
     const nowSec = Math.floor(Date.now() / 1000);
-    const remainingSeconds = Math.max(0, resolved.expiresAtUnix - nowSec);
+    const expiresAtUnix = refreshed?.expiresAtUnix ?? resolved.expiresAtUnix;
+    const remainingSeconds = Math.max(0, expiresAtUnix - nowSec);
     const existingCsrf = readCookieValueFromHeaders(
       request.headers,
       CSRF_COOKIE_NAME
@@ -52,7 +61,7 @@ export async function GET(request: Request) {
       {
         ok: true,
         user: resolved.user,
-        expiresAtUnix: resolved.expiresAtUnix,
+        expiresAtUnix,
         remainingSeconds,
         requiresProfileCompletion:
           resolved.user.accountStatus === "Pending Profile Completion",
@@ -60,13 +69,24 @@ export async function GET(request: Request) {
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
 
-    if (!existingCsrf && remainingSeconds > 0) {
-      response.cookies.set(CSRF_COOKIE_NAME, generateCsrfToken(), {
+    const isHttps = isHttpsRequest(request);
+    if (refreshed) {
+      response.cookies.set(SESSION_COOKIE_NAME, refreshed.token, {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: remainingSeconds,
+        secure: isHttps,
+      });
+    }
+
+    if ((!existingCsrf || refreshed) && remainingSeconds > 0) {
+      response.cookies.set(CSRF_COOKIE_NAME, existingCsrf || generateCsrfToken(), {
         httpOnly: false,
         sameSite: "lax",
         path: "/",
         maxAge: remainingSeconds,
-        secure: isHttpsRequest(request),
+        secure: isHttps,
       });
     }
 

@@ -35,10 +35,6 @@ import {
   VideoWatchProgressEntry,
 } from "@/lib/video-progress-cache";
 import type { ExtractedSlide } from "@/lib/office-preview";
-import {
-  detectInternalMeetingCode,
-  EmbeddedMeetingCard,
-} from "@/components/meetings/EmbeddedMeetingCard";
 import { ModalPortal } from "@/components/ui/ModalPortal";
 
 interface OfficePreviewApiResponse {
@@ -1218,12 +1214,6 @@ export const InAppMaterialViewer: React.FC<InAppMaterialViewerProps> = ({
     resolved.kind === "video_native" ||
     resolved.kind === "video_youtube" ||
     isExternalVideoEmbed;
-
-  const isVirtualMeetingResource =
-    contentType === "Kelas Online" || contentType === "Virtual Meeting" || Boolean(detectInternalMeetingCode(url));
-  if (isVirtualMeetingResource) {
-    return <EmbeddedMeetingCard url={url} title={title} />;
-  }
 
   return (
     <div className="space-y-3 w-full min-w-0 max-w-full overflow-hidden">

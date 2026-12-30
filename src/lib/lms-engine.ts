@@ -706,24 +706,8 @@ export function evaluateMaterialLockState(params: {
         }
       }
     } else if (material.quizLockType === "virtual_session") {
-      const attendedOnline =
-        enrollmentId !== undefined && module
-          ? hasEnrollmentVerifiedVirtualAttendance(
-            schedules,
-            enrollmentId,
-            module.id
-          )
-          : false;
-      if (attendedOnline) {
-        completedRequirements.push(
-          `Kehadiran "Hadir" pada sesi virtual terverifikasi`
-        );
-      } else {
-        missingRequirements.push(
-          `Menunggu presensi "Hadir" di batch Online (${material.zoomMeetingTitle || "Sesi Virtual"
-          }) atau dibuka manual Trainer`
-        );
-      }
+      // Legacy virtual_session locks are bypassed now that Kelas Online is removed
+      completedRequirements.push("Akses kuis dibuka");
     }
   }
 

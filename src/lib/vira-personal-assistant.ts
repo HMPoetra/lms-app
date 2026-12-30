@@ -4,7 +4,6 @@ import type {
   UserAccount,
   UserRole,
 } from "./lms-types";
-import type { VirtualRoomDTO } from "./meeting-types";
 import { resolveModuleApprovalStatus, resolveQuizPackageApprovalStatus } from "./lms-approval";
 import { matchUserAgainstInvitationRule } from "./lms-audience";
 import { normalizePhraseText } from "./kb-query-normalizer";
@@ -19,7 +18,6 @@ import {
   type ChatSourceCitation,
   type PersonalTaskRecord,
 } from "./server-enhancement-store";
-import { listVisibleRoomsForUser } from "./server-meetings-service";
 
 export interface PersonalAssistantReply {
   answer: string;
@@ -33,7 +31,6 @@ export interface PersonalAssistantContextData {
   snap: LMSStoreSnapshot;
   personalTasks?: PersonalTaskRecord[];
   notifications?: PersistentNotification[];
-  visibleRooms?: VirtualRoomDTO[];
 }
 
 function getJakartaDateParts(date = new Date()): {
@@ -457,9 +454,8 @@ function buildTraineeWorkloadSummary(params: {
   snap: LMSStoreSnapshot;
   personalTasks: PersonalTaskRecord[];
   notifications: PersistentNotification[];
-  visibleRooms: VirtualRoomDTO[];
 }) {
-  const { actor, snap, personalTasks, notifications, visibleRooms } = params;
+  const { actor, snap, personalTasks, notifications } = params;
   const myEnrs = snap.enrollments.filter(
     (e) => e.traineeId === actor.id && e.status !== "Cancelled"
   );
@@ -572,7 +568,6 @@ function buildTraineeWorkloadSummary(params: {
       s.scheduleStatus !== "Completed" &&
       ((s.participantEnrollmentIds || []).some((id) => myEnrIds.has(id)) || myModIds.has(s.moduleId))
   );
-  const activeRooms = visibleRooms.filter((r) => r.roomStatus !== "ended");
   const pendingPersonal = personalTasks.filter((t) => t.status === "pending");
   const unreadNotifs = notifications.filter((n) => !n.isRead);
 
@@ -616,16 +611,11 @@ function buildTraineeWorkloadSummary(params: {
     lines.push("");
   }
 
-  if (activeSchedules.length > 0 || activeRooms.length > 0) {
-    lines.push("**3. Jadwal Pelatihan & Kelas Online Mendatang:**");
+  if (activeSchedules.length > 0) {
+    lines.push("**3. Jadwal Pelatihan Mendatang:**");
     activeSchedules.slice(0, 4).forEach((s) => {
       lines.push(
         `- Batch **${s.batchCode}** (${modMap.get(s.moduleId)?.moduleTitle || "Modul"}) — ${s.startDate}, ${s.startTime}–${s.endTime}`
-      );
-    });
-    activeRooms.slice(0, 4).forEach((r) => {
-      lines.push(
-        `- ${r.roomEngine === "local" ? "Kelas Online Local" : "Kelas Online"} **${r.roomName}** (Kode: \`${r.roomCode}\`, Status: ${r.roomStatus})`
       );
     });
     lines.push("");
@@ -649,9 +639,6 @@ function buildTraineeWorkloadSummary(params: {
     answer: lines.join("\n").trim(),
     ctas: [
       { label: "Buka Materi & Kuis Saya", href: "/trainee-portal/learn" },
-      ...(activeRooms.length > 0
-        ? [{ label: "Buka Kelas Online Local", href: "/kelas-online-local" }]
-        : []),
       { label: "Buka Portal Trainee", href: "/trainee-portal" },
     ],
     sources: [
@@ -670,9 +657,8 @@ function buildStaffWorkloadSummary(params: {
   snap: LMSStoreSnapshot;
   personalTasks: PersonalTaskRecord[];
   notifications: PersistentNotification[];
-  visibleRooms: VirtualRoomDTO[];
 }) {
-  const { actor, snap, personalTasks, notifications, visibleRooms } = params;
+  const { actor, snap, personalTasks, notifications } = params;
   const modMap = new Map(snap.modules.map((m) => [m.id, m]));
   const isTrainer = actor.role === "trainer";
   const isHeadAdmin = actor.role === "kepala_admin";
@@ -727,11 +713,6 @@ function buildStaffWorkloadSummary(params: {
     return isTrainer ? s.trainerId === actor.id : true;
   });
 
-  const activeRooms = visibleRooms.filter((r) => {
-    if (r.roomStatus === "ended") return false;
-    return isTrainer ? r.hostUserId === actor.id || r.createdBy === actor.id : true;
-  });
-
   const pendingPersonal = personalTasks.filter((t) => t.status === "pending");
   const unreadNotifs = notifications.filter((n) => !n.isRead);
 
@@ -743,7 +724,7 @@ function buildStaffWorkloadSummary(params: {
     pendingPersonal.length;
 
   const lines: string[] = [
-    totalPendingCount > 0 || upcomingSchedules.length > 0 || activeRooms.length > 0
+    totalPendingCount > 0 || upcomingSchedules.length > 0
       ? `Halo **${actor.fullName}** (${getRoleIndonesianTitle(actor.role)}), berikut daftar tugas & tindak lanjut Anda saat ini:`
       : `Semua antrean LMS & tugas pribadi Anda sebagai **${getRoleIndonesianTitle(actor.role)}** saat ini sudah bersih ✅.`,
     "",
@@ -786,16 +767,11 @@ function buildStaffWorkloadSummary(params: {
   }
   lines.push("");
 
-  if (upcomingSchedules.length > 0 || activeRooms.length > 0) {
-    lines.push("**3. Jadwal Mengajar & Kelas Online Aktif/Terjadwal:**");
+  if (upcomingSchedules.length > 0) {
+    lines.push("**3. Jadwal Mengajar Mendatang:**");
     upcomingSchedules.slice(0, 4).forEach((s) =>
       lines.push(
         `- Batch **${s.batchCode}** (${modMap.get(s.moduleId)?.moduleTitle || "Modul"}) — ${s.startDate}, ${s.startTime}–${s.endTime}`
-      )
-    );
-    activeRooms.slice(0, 4).forEach((r) =>
-      lines.push(
-        `- ${r.roomEngine === "local" ? "Kelas Online Local" : "Kelas Online"} **${r.roomName}** (Kode: \`${r.roomCode}\`, Status: ${r.roomStatus})`
       )
     );
     lines.push("");
@@ -821,9 +797,6 @@ function buildStaffWorkloadSummary(params: {
     ctas.push({ label: "Buka Manajemen Assessment", href: "/assessments" });
   }
   ctas.push({ label: "Buka Manajemen Modul", href: "/modules" });
-  if (activeRooms.length > 0) {
-    ctas.push({ label: "Buka Kelas Online Local", href: "/kelas-online-local" });
-  }
 
   return {
     answer: lines.join("\n").trim(),
@@ -867,16 +840,13 @@ export async function tryHandleViraPersonalAssistant(
     return null;
   }
 
-  const [personalTasks, notifications, visibleRooms] = await Promise.all([
+  const [personalTasks, notifications] = await Promise.all([
     ctx.personalTasks
       ? Promise.resolve(ctx.personalTasks)
       : listUserPersonalTasksFromStore(ctx.actor.id, 100).catch(() => []),
     ctx.notifications
       ? Promise.resolve(ctx.notifications)
       : listUserNotificationsFromStore(ctx.actor.id, 30).catch(() => []),
-    ctx.visibleRooms
-      ? Promise.resolve(ctx.visibleRooms)
-      : listVisibleRoomsForUser(ctx.actor).catch(() => []),
   ]);
 
   // 3. Explicit List of Personal Tasks / Reminders / Notes
@@ -964,40 +934,7 @@ export async function tryHandleViraPersonalAssistant(
     };
   }
 
-  // 6. Active Kelas Online / Virtual Meetings for User
-  if (
-    /\b(?:kelas\s+online|meeting|rapat|room)\b/i.test(qCombined) &&
-    /\b(?:saya|aku|hari\s+ini|aktif|terbaru|daftar|apakah\s+ada)\b/i.test(qCombined)
-  ) {
-    const active = visibleRooms.filter((r) => r.roomStatus !== "ended");
-    if (active.length === 0) {
-      return {
-        answer: "Saat ini belum ada sesi **Kelas Online** atau **Kelas Online Local** yang aktif atau dijadwalkan untuk akun Anda.",
-        ctas: [
-          { label: "Buka Kelas Online Local", href: "/kelas-online-local" },
-          { label: "Buka Kelas Online", href: "/meetings" },
-        ],
-        sources: [],
-      };
-    }
-    return {
-      answer: [
-        `Terdapat **${active.length}** ruang Kelas Online yang tersedia/terjadwal untuk Anda:`,
-        "",
-        ...active.slice(0, 6).map(
-          (r, i) =>
-            `${i + 1}. **${r.roomName}** (${r.roomEngine === "local" ? "Kelas Online Local" : "Kelas Online"}) — Kode: \`${r.roomCode}\` | Status: **${r.roomStatus}**${r.scheduledFor ? ` | Jadwal: ${r.scheduledFor}` : ""}`
-        ),
-      ].join("\n"),
-      ctas: [
-        { label: "Buka Kelas Online Local", href: "/kelas-online-local" },
-        { label: "Buka Kelas Online", href: "/meetings" },
-      ],
-      sources: [],
-    };
-  }
-
-  // 7. Trainee Schedule / Grades / Certificates specific queries
+  // 6. Trainee Schedule / Grades / Certificates specific queries
   if (ctx.actor.role === "trainee") {
     const myEnrs = ctx.snap.enrollments.filter(
       (e) => e.traineeId === ctx.actor.id && e.status !== "Cancelled"
@@ -1042,7 +979,6 @@ export async function tryHandleViraPersonalAssistant(
         answer: `Berikut jadwal pelatihan aktif yang terdaftar untuk akun Anda (**${ctx.actor.fullName}**):\n\n${lines.join("\n")}`,
         ctas: [
           { label: "Buka Materi & Kuis Saya", href: "/trainee-portal/learn" },
-          { label: "Kelas Online Local", href: "/kelas-online-local" },
         ],
         sources: [
           {
@@ -1119,7 +1055,6 @@ export async function tryHandleViraPersonalAssistant(
         snap: ctx.snap,
         personalTasks,
         notifications,
-        visibleRooms,
       });
     }
     if (ctx.actor.role === "trainer" && /sertifikat/i.test(qCombined)) {
@@ -1145,7 +1080,6 @@ export async function tryHandleViraPersonalAssistant(
       snap: ctx.snap,
       personalTasks,
       notifications,
-      visibleRooms,
     });
   }
 

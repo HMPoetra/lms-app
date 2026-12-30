@@ -1,10 +1,9 @@
 import type { QuizCategory } from "./lms-types";
-import type { VirtualRoomStatus } from "./meeting-types";
 
 export interface HistoryMeetingSnapshot {
   roomCode: string;
   roomName: string;
-  roomStatus: VirtualRoomStatus;
+  roomStatus: "scheduled" | "active" | "ended";
   hostName: string;
   startedAt: string | null;
   endedAt: string | null;

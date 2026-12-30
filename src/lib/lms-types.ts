@@ -213,11 +213,7 @@ export interface UserAccount {
   lastLoginAt?: string;
   nikMasked?: string;
   nikVerified?: boolean;
-  emailVerifiedAt?: string;
   profileCompletedAt?: string;
-  googleConnected?: boolean;
-  googleEmail?: string;
-  googleConnectedAt?: string;
   hasLocalPassword?: boolean;
   pdpConsentAt?: string;
   pdpConsentVersion?: string;
@@ -783,6 +779,7 @@ export interface TrainerCertificationRecord {
   isCustomSpeaker?: boolean;
   programId?: number;
   moduleId?: number;
+  category?: string;
   programTitle: string;
   programUrl?: string;
   materialTitle: string;
@@ -800,6 +797,7 @@ export interface TrainerCertificationRecord {
   certificateImageMime?: string;
   certificateImageUrl?: string;
   certificateImageUpdatedAt?: string;
+  showQrCode?: boolean;
   status: "valid" | "revoked";
   revokedAt?: string;
   revokedBy?: string;

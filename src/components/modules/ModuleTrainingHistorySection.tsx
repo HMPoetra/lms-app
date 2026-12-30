@@ -18,7 +18,6 @@ import {
   Search,
   Trash2,
   Users,
-  Video,
   X,
 } from "lucide-react";
 import { InAppResourceModal } from "@/components/InAppMaterialViewer";
@@ -43,11 +42,6 @@ export interface ModuleTrainingHistorySectionProps {
   onCreateClick: () => void;
   onEditClick: (record: ModuleTrainingHistoryRecord) => void;
   onDeleted: (deletedId: number) => void;
-}
-
-function formatDateTimeShort(raw: string | null | undefined): string {
-  if (!raw) return "-";
-  return raw.replace("T", " ").slice(0, 16);
 }
 
 function resourceTypeBadge(category: HistoryResourceSnapshot["category"]): {
@@ -114,7 +108,6 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
         h.instructorName,
         h.batchCode || "",
         h.summaryNotes,
-        ...h.meetings.flatMap((m) => [m.roomCode, m.roomName, m.hostName]),
         ...h.quizzes.map((qz) => qz.title),
         ...h.resources.map((r) => r.title),
       ]
@@ -125,17 +118,14 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
   }, [histories, fixedModuleId, moduleFilter, search]);
 
   const stats = useMemo(() => {
-    let meetingTotal = 0;
     let quizTotal = 0;
     let resourceTotal = 0;
     for (const h of visibleHistories) {
-      meetingTotal += h.meetings.length;
       quizTotal += h.quizzes.length;
       resourceTotal += h.resources.length;
     }
     return {
       sessions: visibleHistories.length,
-      meetings: meetingTotal,
       quizzes: quizTotal,
       resources: resourceTotal,
     };
@@ -226,8 +216,8 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
           </div>
           <p className="text-xs text-slate-500">
             {tr(
-              "Arsip sesi Kelas Online yang telah selesai bersama Quiz, Tutorial, Video, dan PDF yang digunakan dalam pelaksanaan pelatihan.",
-              "Archive of completed Online Classes along with Quizzes, Tutorials, Videos, and PDFs used during training."
+              "Arsip pelaksanaan Quiz, Tutorial, Video, dan PDF yang digunakan dalam pelatihan.",
+              "Archive of Quizzes, Tutorials, Videos, and PDFs used during training."
             )}
           </p>
         </div>
@@ -262,14 +252,10 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
 
       {/* Stats + Filters */}
       <div className="p-4 sm:p-5 border-b border-slate-100 space-y-3 bg-white">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-3 gap-2.5">
           <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
             <div className="text-[10px] font-bold uppercase text-slate-500">Total History</div>
             <div className="text-lg font-extrabold text-slate-900 mt-0.5">{stats.sessions}</div>
-          </div>
-          <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200">
-            <div className="text-[10px] font-bold uppercase text-emerald-700">Kelas Online</div>
-            <div className="text-lg font-extrabold text-emerald-900 mt-0.5">{stats.meetings}</div>
           </div>
           <div className="p-3 rounded-xl bg-purple-50/60 border border-purple-200">
             <div className="text-[10px] font-bold uppercase text-purple-700">Quiz Dipakai</div>
@@ -289,8 +275,8 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
             <input
               type="text"
               placeholder={tr(
-                "Cari judul sesi, kode room Kelas Online, nama quiz, atau video/PDF...",
-                "Search session, room code, quiz, or video/PDF..."
+                "Cari judul sesi, nama quiz, atau video/PDF...",
+                "Search session, quiz, or video/PDF..."
               )}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -330,8 +316,8 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
             </p>
             <p className="text-xs text-slate-500 max-w-lg mx-auto leading-relaxed">
               {tr(
-                "Setelah Kelas Online selesai digunakan dan Quiz, Tutorial, Video, atau PDF sudah dijalankan, klik tombol di bawah untuk mengarsipkannya ke modul ini.",
-                "Once an Online Class has ended and Quizzes, Tutorials, Videos, or PDFs have been used, click below to archive them into this module."
+                "Setelah Quiz, Tutorial, Video, atau PDF selesai dijalankan, klik tombol di bawah untuk mengarsipkannya ke modul ini.",
+                "Once Quizzes, Tutorials, Videos, or PDFs have been used, click below to archive them into this module."
               )}
             </p>
             {canManage && modules.length > 0 && (
@@ -421,53 +407,7 @@ export const ModuleTrainingHistorySection: React.FC<ModuleTrainingHistorySection
                   </p>
                 )}
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                  {/* Virtual Meetings Column */}
-                  <div className="space-y-2">
-                    <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
-                      <Video className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Kelas Online ({record.meetings.length})</span>
-                    </div>
-                    {record.meetings.length === 0 ? (
-                      <div className="text-[11px] text-slate-400 italic">
-                        Tidak ada meeting tertaut
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        {record.meetings.map((m) => (
-                          <div
-                            key={m.roomCode}
-                            className="p-2.5 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-1 text-[11px]"
-                          >
-                            <div className="flex items-center justify-between gap-1.5">
-                              <span className="font-mono font-bold text-emerald-800 bg-white px-1.5 py-0.5 rounded border border-emerald-200 text-[10px]">
-                                {m.roomCode}
-                              </span>
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-800 text-white">
-                                {m.roomStatus === "ended" ? "Selesai" : m.roomStatus}
-                              </span>
-                            </div>
-                            <div className="font-bold text-slate-900">{m.roomName}</div>
-                            <div className="text-[10px] text-slate-600">
-                              Host: {m.hostName} • {m.joinedParticipantCount} Peserta •{" "}
-                              {m.messageCount} Chat
-                            </div>
-                            {m.endedAt && (
-                              <div className="text-[10px] text-slate-500">
-                                {formatDateTimeShort(m.startedAt)} → {formatDateTimeShort(m.endedAt)}
-                              </div>
-                            )}
-                            {m.participantNames.length > 0 && (
-                              <div className="text-[10px] text-emerald-900 bg-white/80 rounded-lg px-2 py-1 border border-emerald-100 line-clamp-2">
-                                Hadir: {m.participantNames.join(", ")}
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   {/* Quizzes Column */}
                   <div className="space-y-2">
                     <div className="text-[11px] font-extrabold uppercase tracking-wider text-purple-800 flex items-center gap-1.5">

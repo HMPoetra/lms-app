@@ -240,14 +240,14 @@ export function handleAssessmentAction(params: {
 
       const rubricRaw = Array.isArray(p.rubricCriteria)
         ? (p.rubricCriteria as RubricCriterion[])
-            .map((rc, i) => ({
-              id: sanitizePlainText(rc.id || `rc-${i + 1}`, 48),
-              title: sanitizePlainText(rc.title, 120),
-              maxPoints: Math.max(1, Number(rc.maxPoints || 25)),
-              weight: Math.max(0, Math.min(100, Number(rc.weight ?? 0))),
-              description: rc.description ? sanitizePlainText(rc.description, 300) : undefined,
-            }))
-            .filter((rc) => rc.title)
+          .map((rc, i) => ({
+            id: sanitizePlainText(rc.id || `rc-${i + 1}`, 48),
+            title: sanitizePlainText(rc.title, 120),
+            maxPoints: Math.max(1, Number(rc.maxPoints || 25)),
+            weight: Math.max(0, Math.min(100, Number(rc.weight ?? 0))),
+            description: rc.description ? sanitizePlainText(rc.description, 300) : undefined,
+          }))
+          .filter((rc) => rc.title)
         : existing.rubricCriteria;
 
       const updated: ModuleQuizPackage = {
@@ -333,25 +333,25 @@ export function handleAssessmentAction(params: {
             : existing.gamesConfig?.expectedApproach,
           pairs: Array.isArray(cfg.pairs)
             ? cfg.pairs
-                .map((pair, idx) => ({
-                  id: sanitizePlainText(pair.id || `pair-${idx + 1}`, 48),
-                  left: sanitizePlainText(pair.left, 240),
-                  right: sanitizePlainText(pair.right, 240),
-                  explanation: pair.explanation ? sanitizePlainText(pair.explanation, 300) : undefined,
-                }))
-                .filter((x) => x.left && x.right)
+              .map((pair, idx) => ({
+                id: sanitizePlainText(pair.id || `pair-${idx + 1}`, 48),
+                left: sanitizePlainText(pair.left, 240),
+                right: sanitizePlainText(pair.right, 240),
+                explanation: pair.explanation ? sanitizePlainText(pair.explanation, 300) : undefined,
+              }))
+              .filter((x) => x.left && x.right)
             : cfg.pairs,
           categories: Array.isArray(cfg.categories)
             ? cfg.categories.map((c) => sanitizePlainText(c, 120)).filter(Boolean)
             : cfg.categories,
           bucketItems: Array.isArray(cfg.bucketItems)
             ? cfg.bucketItems
-                .map((it, idx) => ({
-                  id: sanitizePlainText(it.id || `bi-${idx + 1}`, 48),
-                  label: sanitizePlainText(it.label, 240),
-                  category: sanitizePlainText(it.category, 120),
-                }))
-                .filter((x) => x.label && x.category)
+              .map((it, idx) => ({
+                id: sanitizePlainText(it.id || `bi-${idx + 1}`, 48),
+                label: sanitizePlainText(it.label, 240),
+                category: sanitizePlainText(it.category, 120),
+              }))
+              .filter((x) => x.label && x.category)
             : cfg.bucketItems,
           rubricCriteria: Array.isArray(cfg.rubricCriteria) ? cfg.rubricCriteria : existing.rubricCriteria,
         },

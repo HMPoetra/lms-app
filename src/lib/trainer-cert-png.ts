@@ -144,22 +144,27 @@ export async function renderTrainerCertificateToPngDataUrl(
   drawDiamond(ruleCenter - 315, ruleY, 18, 4.5);
   drawDiamond(ruleCenter + 315, ruleY, 18, 4.5);
 
-  // 7. Headline + Role + Program
+  // 7. Topic Headline, Training Date (separate line so date never wraps awkwardly), & Role/Program
   ctx.fillStyle = "#020617";
   ctx.font = "700 22px 'Plus Jakarta Sans', Inter, Arial, sans-serif";
-  const headlineLines = wrapCanvasLines(ctx, d.materialAndDateLine, 1140).slice(0, 2);
-  let textY = 468;
-  for (const line of headlineLines) {
+  const materialLines = wrapCanvasLines(ctx, d.materialUpper, 1140).slice(0, 2);
+  let textY = 462;
+  for (const line of materialLines) {
     ctx.fillText(line, CERT_CANVAS_WIDTH / 2, textY);
-    textY += 30;
+    textY += 29;
   }
+
+  ctx.fillStyle = "#0F172A";
+  ctx.font = "700 19.5px 'Plus Jakarta Sans', Inter, Arial, sans-serif";
+  ctx.fillText(`(${d.trainingDateUpper})`, CERT_CANVAS_WIDTH / 2, textY);
+  textY += 30;
 
   ctx.fillStyle = "#0F172A";
   ctx.font = "500 20px Inter, Arial, sans-serif";
   const roleLines = wrapCanvasLines(ctx, d.roleAndProgramLine, 1160).slice(0, 2);
   for (const line of roleLines) {
     ctx.fillText(line, CERT_CANVAS_WIDTH / 2, textY);
-    textY += 28;
+    textY += 26;
   }
 
   // 8. Organizer + Issued Date + Signer Signature Block
@@ -185,47 +190,49 @@ export async function renderTrainerCertificateToPngDataUrl(
   ctx.fillText(d.signerTitle, CERT_CANVAS_WIDTH / 2, 836);
 
   // 9. Bottom-Right QR Verification Card (clear of mirrored right chevron x >= 1405)
-  const qr = generateQrMatrix(verifyUrl);
-  const qrDrawSize = 110;
-  const qrOriginX = 1258;
-  const qrOriginY = 708;
-  const boxPadX = 10;
-  const boxX = qrOriginX - boxPadX;
-  const boxY = qrOriginY - 8;
-  const boxW = qrDrawSize + boxPadX * 2;
-  const boxH = qrDrawSize + 44;
+  if (d.showQrCode) {
+    const qr = generateQrMatrix(verifyUrl);
+    const qrDrawSize = 110;
+    const qrOriginX = 1258;
+    const qrOriginY = 708;
+    const boxPadX = 10;
+    const boxX = qrOriginX - boxPadX;
+    const boxY = qrOriginY - 8;
+    const boxW = qrDrawSize + boxPadX * 2;
+    const boxH = qrDrawSize + 44;
 
-  ctx.fillStyle = "rgba(255,255,255,0.96)";
-  ctx.strokeStyle = "#E2E8F0";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.roundRect(boxX, boxY, boxW, boxH, 10);
-  ctx.fill();
-  ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.96)";
+    ctx.strokeStyle = "#E2E8F0";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, boxH, 10);
+    ctx.fill();
+    ctx.stroke();
 
-  const totalCells = qr.size + 4;
-  const cellSize = qrDrawSize / totalCells;
-  ctx.fillStyle = "#0F172A";
-  for (let r = 0; r < qr.size; r += 1) {
-    for (let c = 0; c < qr.size; c += 1) {
-      if (qr.modules[r][c]) {
-        ctx.fillRect(
-          qrOriginX + (c + 2) * cellSize,
-          qrOriginY + (r + 2) * cellSize,
-          Math.ceil(cellSize),
-          Math.ceil(cellSize)
-        );
+    const totalCells = qr.size + 4;
+    const cellSize = qrDrawSize / totalCells;
+    ctx.fillStyle = "#0F172A";
+    for (let r = 0; r < qr.size; r += 1) {
+      for (let c = 0; c < qr.size; c += 1) {
+        if (qr.modules[r][c]) {
+          ctx.fillRect(
+            qrOriginX + (c + 2) * cellSize,
+            qrOriginY + (r + 2) * cellSize,
+            Math.ceil(cellSize),
+            Math.ceil(cellSize)
+          );
+        }
       }
     }
-  }
 
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#0F172A";
-  ctx.font = "700 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillText(cert.verificationCode, qrOriginX + qrDrawSize / 2, qrOriginY + qrDrawSize + 13);
-  ctx.fillStyle = "#64748B";
-  ctx.font = "500 9.5px Inter, Arial, sans-serif";
-  ctx.fillText("Scan QR Verifikasi", qrOriginX + qrDrawSize / 2, qrOriginY + qrDrawSize + 27);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#0F172A";
+    ctx.font = "700 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillText(cert.verificationCode, qrOriginX + qrDrawSize / 2, qrOriginY + qrDrawSize + 13);
+    ctx.fillStyle = "#64748B";
+    ctx.font = "500 9.5px Inter, Arial, sans-serif";
+    ctx.fillText("Scan QR Verifikasi", qrOriginX + qrDrawSize / 2, qrOriginY + qrDrawSize + 27);
+  }
 
   // 10. Revoked Watermark if applicable
   if (cert.status === "revoked") {
@@ -255,11 +262,254 @@ export async function renderTrainerCertificateToPngDataUrl(
   };
 }
 
+export function buildTrainerCertFilename(
+  cert: Pick<TrainerCertificationRecord, "certificateNumber" | "trainerName">,
+  ext: "png" | "pdf" = "png"
+): string {
+  const safeNum = String(cert.certificateNumber || "sertifikat")
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const safeName = String(cert.trainerName || "pemateri")
+    .trim()
+    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  return `Sertifikat-${safeNum}${safeName ? `-${safeName}` : ""}.${ext}`;
+}
+
 export function triggerPngDownload(dataUrl: string, filename: string) {
   const link = document.createElement("a");
   link.href = dataUrl;
   link.download = filename;
+  link.rel = "noopener";
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 2500);
+}
+
+export function dataUrlToUint8Array(dataUrl: string): Uint8Array {
+  const commaIdx = dataUrl.indexOf(",");
+  const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  const binStr = atob(base64);
+  const bytes = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i += 1) {
+    bytes[i] = binStr.charCodeAt(i);
+  }
+  return bytes;
+}
+
+const ZIP_CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let c = i;
+    for (let j = 0; j < 8; j += 1) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function zipCrc32(bytes: Uint8Array): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i += 1) {
+    c = ZIP_CRC32_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function zipU16(n: number): number[] {
+  return [n & 0xff, (n >>> 8) & 0xff];
+}
+
+function zipU32(n: number): number[] {
+  return [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
+}
+
+/**
+ * Pure zero-dependency binary ZIP (STORE method) for bundling multiple PNG certificates
+ * into one browser download so Chrome never blocks automatic downloads 2..N.
+ */
+export function buildBinaryZipStore(
+  entries: Array<{ name: string; bytes: Uint8Array }>
+): Uint8Array {
+  const encoder = new TextEncoder();
+  const localParts: Uint8Array[] = [];
+  const centralParts: Uint8Array[] = [];
+  let offset = 0;
+  const usedNames = new Set<string>();
+
+  for (const entry of entries) {
+    let safeName = entry.name.replace(/[\\/:*?"<>|]+/g, "-");
+    if (usedNames.has(safeName.toLowerCase())) {
+      const dot = safeName.lastIndexOf(".");
+      const stem = dot > 0 ? safeName.slice(0, dot) : safeName;
+      const ext = dot > 0 ? safeName.slice(dot) : "";
+      let k = 2;
+      while (usedNames.has(`${stem}-${k}${ext}`.toLowerCase())) k += 1;
+      safeName = `${stem}-${k}${ext}`;
+    }
+    usedNames.add(safeName.toLowerCase());
+
+    const nameBytes = encoder.encode(safeName);
+    const dataBytes = entry.bytes;
+    const crc = zipCrc32(dataBytes);
+    const size = dataBytes.length;
+
+    const localHeader = new Uint8Array([
+      0x50, 0x4b, 0x03, 0x04,
+      ...zipU16(20),
+      ...zipU16(0x0800),
+      ...zipU16(0),
+      ...zipU16(0),
+      ...zipU16(0x5421),
+      ...zipU32(crc),
+      ...zipU32(size),
+      ...zipU32(size),
+      ...zipU16(nameBytes.length),
+      ...zipU16(0),
+      ...nameBytes,
+    ]);
+    localParts.push(localHeader, dataBytes);
+
+    const centralHeader = new Uint8Array([
+      0x50, 0x4b, 0x01, 0x02,
+      ...zipU16(20),
+      ...zipU16(20),
+      ...zipU16(0x0800),
+      ...zipU16(0),
+      ...zipU16(0),
+      ...zipU16(0x5421),
+      ...zipU32(crc),
+      ...zipU32(size),
+      ...zipU32(size),
+      ...zipU16(nameBytes.length),
+      ...zipU16(0),
+      ...zipU16(0),
+      ...zipU16(0),
+      ...zipU16(0),
+      ...zipU32(0),
+      ...zipU32(offset),
+      ...nameBytes,
+    ]);
+    centralParts.push(centralHeader);
+    offset += localHeader.length + dataBytes.length;
+  }
+
+  let centralSize = 0;
+  for (const part of centralParts) centralSize += part.length;
+
+  const endRecord = new Uint8Array([
+    0x50, 0x4b, 0x05, 0x06,
+    ...zipU16(0),
+    ...zipU16(0),
+    ...zipU16(entries.length),
+    ...zipU16(entries.length),
+    ...zipU32(centralSize),
+    ...zipU32(offset),
+    ...zipU16(0),
+  ]);
+
+  const out = new Uint8Array(offset + centralSize + endRecord.length);
+  let pos = 0;
+  for (const p of localParts) {
+    out.set(p, pos);
+    pos += p.length;
+  }
+  for (const p of centralParts) {
+    out.set(p, pos);
+    pos += p.length;
+  }
+  out.set(endRecord, pos);
+  return out;
+}
+
+export function downloadBinaryEntriesAsZip(
+  items: Array<{ bytes: Uint8Array; filename: string }>,
+  zipFilename: string
+): boolean {
+  if (!items.length) return false;
+  const entries = items.map((item) => ({
+    name: item.filename,
+    bytes: item.bytes,
+  }));
+  const zipBytes = buildBinaryZipStore(entries);
+  const blob = new Blob([zipBytes.buffer as ArrayBuffer], { type: "application/zip" });
+  triggerBlobDownload(blob, zipFilename);
+  return true;
+}
+
+export function triggerPdfDownload(bytes: Uint8Array, filename: string): void {
+  const blob = new Blob([bytes.slice().buffer], { type: "application/pdf" });
+  triggerBlobDownload(blob, filename);
+}
+
+export function downloadTrainerCertificatesAsZip(
+  items: Array<{ dataUrl: string; filename: string }>,
+  zipFilename: string
+): boolean {
+  if (!items.length) return false;
+  return downloadBinaryEntriesAsZip(
+    items.map((item) => ({
+      bytes: dataUrlToUint8Array(item.dataUrl),
+      filename: item.filename,
+    })),
+    zipFilename
+  );
+}
+
+export async function fetchTrainerCertificatePdfBytes(
+  certId: string
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `/api/trainer-certificates/${encodeURIComponent(certId)}/pdf`,
+      {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+      }
+    );
+    if (!res.ok) {
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      return { ok: false, error: json.error || `Gagal mengunduh PDF (HTTP ${res.status}).` };
+    }
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (
+      bytes.length < 5 ||
+      bytes[0] !== 0x25 ||
+      bytes[1] !== 0x50 ||
+      bytes[2] !== 0x44 ||
+      bytes[3] !== 0x46 ||
+      bytes[4] !== 0x2d
+    ) {
+      return { ok: false, error: "File PDF yang diterima dari server tidak valid." };
+    }
+    return { ok: true, bytes };
+  } catch {
+    return { ok: false, error: "Gagal terhubung ke server saat mengunduh PDF." };
+  }
+}
+
+export async function downloadTrainerCertificatePdf(
+  certId: string,
+  filename: string
+): Promise<{ ok: boolean; error?: string }> {
+  const out = await fetchTrainerCertificatePdfBytes(certId);
+  if (!out.ok) return out;
+  triggerPdfDownload(out.bytes, filename);
+  return { ok: true };
 }

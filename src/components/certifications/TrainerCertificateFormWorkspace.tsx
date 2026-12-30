@@ -6,8 +6,14 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   CheckCircle2,
+  Download,
   Eye,
   FileBadge2,
+  Image as ImageIcon,
+  Layers,
+  Plus,
+  Printer,
+  QrCode,
   Save,
   ShieldAlert,
 } from "lucide-react";
@@ -20,6 +26,7 @@ import type {
   TrainerCertificationEligibilityDTO,
 } from "@/lib/server-trainer-cert-service";
 import {
+  CERT_DEFAULT_CATEGORY,
   CERT_DEFAULT_ORGANIZATION,
   CERT_DEFAULT_ORGANIZER,
   CERT_DEFAULT_ROLE_STATEMENT,
@@ -28,11 +35,20 @@ import {
   CERT_DEFAULT_SUBTITLE,
   computeNextTrainerCertSerial,
   formatCertDateId,
+  mergeTrainerCertCategories,
+  normalizeTrainerCertCategory,
   normalizeTrainerCertSignerName,
 } from "@/lib/certificate-format";
 import { TrainerCertificateCardPreview } from "@/components/certifications/TrainerCertificateCardPreview";
 import { PageLoadingView } from "@/components/PageLoadingView";
-import { renderTrainerCertificateToPngDataUrl } from "@/lib/trainer-cert-png";
+import { ActionLoading, dispatchNavigationStart } from "@/components/loading";
+import { runManagedTask } from "@/lib/loading-manager";
+import {
+  buildTrainerCertFilename,
+  downloadTrainerCertificatePdf,
+  renderTrainerCertificateToPngDataUrl,
+  triggerPngDownload,
+} from "@/lib/trainer-cert-png";
 
 interface TrainerCertificateFormWorkspaceProps {
   mode: "create" | "edit";
@@ -55,12 +71,24 @@ export const TrainerCertificateFormWorkspace: React.FC<
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [certificates, setCertificates] = useState<TrainerCertificationRecord[]>([]);
+  const [serverNextAutoSerial, setServerNextAutoSerial] = useState<string>("");
+  const [categoryOptions, setCategoryOptions] = useState<string[]>(() =>
+    mergeTrainerCertCategories([])
+  );
   const [eligibility, setEligibility] = useState<TrainerCertificationEligibilityDTO[]>([]);
   const [catalog, setCatalog] = useState<TrainerCertificationCatalogDTO>({
     speakers: [],
     programs: [],
   });
   const [editingCert, setEditingCert] = useState<TrainerCertificationRecord | null>(null);
+  const [issuedResult, setIssuedResult] = useState<{
+    cert: TrainerCertificationRecord;
+    pngDataUrl: string;
+    pngFilename: string;
+    autoDownloaded: boolean;
+  } | null>(null);
+  const [downloadingPng, setDownloadingPng] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   // Form states (empty by default on create with faded guidance placeholders)
   const [speakerMode, setSpeakerMode] = useState<"lms" | "custom">(
@@ -73,6 +101,8 @@ export const TrainerCertificateFormWorkspace: React.FC<
   const [selectedProgramKey, setSelectedProgramKey] = useState("");
   const [formModuleId, setFormModuleId] = useState<number | "">("");
   const [formProgramId, setFormProgramId] = useState<number | "">("");
+  const [formCategory, setFormCategory] = useState<string>(CERT_DEFAULT_CATEGORY);
+  const [isCustomCategory, setIsCustomCategory] = useState(false);
   const [formProgramTitle, setFormProgramTitle] = useState("");
   const [formProgramUrl, setFormProgramUrl] = useState("");
   const [formMaterialTitle, setFormMaterialTitle] = useState("");
@@ -85,6 +115,7 @@ export const TrainerCertificateFormWorkspace: React.FC<
   const [formRoleStatement, setFormRoleStatement] = useState("");
   const [formSignerName, setFormSignerName] = useState("");
   const [formSignerTitle, setFormSignerTitle] = useState("");
+  const [formShowQrCode, setFormShowQrCode] = useState(true);
 
   const applyProgramCatalogSelection = useCallback(
     (key: string, programsList = catalog.programs) => {
@@ -114,6 +145,8 @@ export const TrainerCertificateFormWorkspace: React.FC<
         certificates?: TrainerCertificationRecord[];
         eligibility?: TrainerCertificationEligibilityDTO[];
         catalog?: TrainerCertificationCatalogDTO;
+        nextAutoSerial?: string;
+        categories?: string[];
       };
       if (!res.ok || !json.ok) {
         setLoadError(json.error || "Gagal memuat data sertifikasi pemateri.");
@@ -125,6 +158,12 @@ export const TrainerCertificateFormWorkspace: React.FC<
       const cat = json.catalog || { speakers: [], programs: [] };
 
       setCertificates(certList);
+      setServerNextAutoSerial(json.nextAutoSerial || "");
+      setCategoryOptions(
+        json.categories && json.categories.length > 0
+          ? mergeTrainerCertCategories(json.categories)
+          : mergeTrainerCertCategories(certList.map((c) => c.category))
+      );
       setEligibility(eligList);
       setCatalog(cat);
 
@@ -152,6 +191,9 @@ export const TrainerCertificateFormWorkspace: React.FC<
         setSelectedProgramKey(matchedKey);
         setFormModuleId(target.moduleId || "");
         setFormProgramId(target.programId || "");
+        const targetCat = normalizeTrainerCertCategory(target.category);
+        setFormCategory(targetCat);
+        setIsCustomCategory(false);
         setFormProgramTitle(target.programTitle);
         setFormProgramUrl(target.programUrl || "");
         setFormMaterialTitle(target.materialTitle);
@@ -169,6 +211,7 @@ export const TrainerCertificateFormWorkspace: React.FC<
             ? target.signerTitle
             : ""
         );
+        setFormShowQrCode(target.showQrCode !== false);
       } else if (initialTrainerId) {
         const matchedElig = eligList.find((x) => x.trainerId === initialTrainerId);
         if (matchedElig) {
@@ -208,8 +251,8 @@ export const TrainerCertificateFormWorkspace: React.FC<
   }, [loadWorkspaceData]);
 
   const nextAutoCertNumber = useMemo(
-    () => computeNextTrainerCertSerial(certificates),
-    [certificates]
+    () => serverNextAutoSerial || computeNextTrainerCertSerial(certificates),
+    [serverNextAutoSerial, certificates]
   );
 
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
@@ -232,6 +275,7 @@ export const TrainerCertificateFormWorkspace: React.FC<
       isCustomSpeaker: speakerMode === "custom",
       programId: formProgramId ? Number(formProgramId) : undefined,
       moduleId: formModuleId ? Number(formModuleId) : undefined,
+      category: normalizeTrainerCertCategory(formCategory),
       programTitle: formProgramTitle.trim() || "(NAMA PROGRAM / MODUL)",
       programUrl: formProgramUrl.trim() || undefined,
       materialTitle: formMaterialTitle.trim() || "JUDUL MATERI",
@@ -246,6 +290,7 @@ export const TrainerCertificateFormWorkspace: React.FC<
       roleStatement: formRoleStatement.trim() || CERT_DEFAULT_ROLE_STATEMENT,
       signerName: normalizeTrainerCertSignerName(formSignerName.trim()),
       signerTitle: formSignerTitle.trim() || CERT_DEFAULT_SIGNER_TITLE,
+      showQrCode: formShowQrCode,
       status: editingCert?.status || "valid",
       createdAt: editingCert?.createdAt || todayIso,
     };
@@ -265,6 +310,7 @@ export const TrainerCertificateFormWorkspace: React.FC<
     formProgramTitle,
     formProgramUrl,
     formRoleStatement,
+    formShowQrCode,
     formSignerName,
     formSignerTitle,
     formTrainerName,
@@ -278,102 +324,256 @@ export const TrainerCertificateFormWorkspace: React.FC<
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canIssue) return;
+    if (!canIssue || mutating) return;
 
     setMutating(true);
     try {
-      const payload = isEditMode
-        ? {
-            operation: "update",
-            certId: certId,
-            trainerName: formTrainerName.trim(),
-            positionTitle: formPositionTitle.trim(),
-            moduleId: formModuleId || null,
-            programId: formProgramId || null,
-            programTitle: formProgramTitle.trim(),
-            programUrl: formProgramUrl.trim(),
-            materialTitle: formMaterialTitle.trim(),
-            trainingDate: formTrainingDate || undefined,
-            issuedAt: formIssuedAt || undefined,
-            certificateNumber: formCertNumber.trim() || undefined,
-            certificateSubtitle: formCertSubtitle.trim() || undefined,
-            organizationName: formOrgName.trim() || undefined,
-            organizerText: formOrganizerText.trim() || undefined,
-            roleStatement: formRoleStatement.trim() || undefined,
-            signerName: formSignerName.trim() || undefined,
-            signerTitle: formSignerTitle.trim() || undefined,
-          }
-        : {
-            operation: "issue",
-            speakerMode,
-            trainerId: speakerMode === "lms" ? selectedTrainerId : undefined,
-            trainerName: formTrainerName.trim() || undefined,
-            positionTitle: formPositionTitle.trim() || undefined,
-            moduleId: formModuleId || undefined,
-            programId: formProgramId || undefined,
-            programTitle: formProgramTitle.trim() || undefined,
-            programUrl: formProgramUrl.trim() || undefined,
-            materialTitle: formMaterialTitle.trim() || undefined,
-            trainingDate: formTrainingDate || undefined,
-            issuedAt: formIssuedAt || undefined,
-            certificateNumber: formCertNumber.trim() || undefined,
-            certificateSubtitle: formCertSubtitle.trim() || undefined,
-            organizationName: formOrgName.trim() || undefined,
-            organizerText: formOrganizerText.trim() || undefined,
-            roleStatement: formRoleStatement.trim() || undefined,
-            signerName: formSignerName.trim() || undefined,
-            signerTitle: formSignerTitle.trim() || undefined,
+      await runManagedTask(
+        {
+          kind: "action",
+          scope: "trainer-cert-issue",
+          title: isEditMode ? "Menyimpan Perubahan Sertifikat" : "Menerbitkan Sertifikat Pemateri",
+          statusText: "Mengirim data sertifikat ke server...",
+          mode: "determinate",
+          progress: 12,
+          blocking: true,
+          timeoutMs: 45_000,
+          completeText: isEditMode
+            ? "Perubahan tersimpan"
+            : "Sertifikat terbit & otomatis terunduh",
+        },
+        async (ctl) => {
+          const payload = isEditMode
+            ? {
+                operation: "update",
+                certId: certId,
+                trainerName: formTrainerName.trim(),
+                positionTitle: formPositionTitle.trim(),
+                moduleId: formModuleId || null,
+                programId: formProgramId || null,
+                category: normalizeTrainerCertCategory(formCategory),
+                programTitle: formProgramTitle.trim(),
+                programUrl: formProgramUrl.trim(),
+                materialTitle: formMaterialTitle.trim(),
+                trainingDate: formTrainingDate || undefined,
+                issuedAt: formIssuedAt || undefined,
+                certificateNumber: formCertNumber.trim() || undefined,
+                certificateSubtitle: formCertSubtitle.trim() || undefined,
+                organizationName: formOrgName.trim() || undefined,
+                organizerText: formOrganizerText.trim() || undefined,
+                roleStatement: formRoleStatement.trim() || undefined,
+                signerName: formSignerName.trim() || undefined,
+                signerTitle: formSignerTitle.trim() || undefined,
+                showQrCode: formShowQrCode,
+              }
+            : {
+                operation: "issue",
+                speakerMode,
+                trainerId: speakerMode === "lms" ? selectedTrainerId : undefined,
+                trainerName: formTrainerName.trim() || undefined,
+                positionTitle: formPositionTitle.trim() || undefined,
+                moduleId: formModuleId || undefined,
+                programId: formProgramId || undefined,
+                category: normalizeTrainerCertCategory(formCategory),
+                programTitle: formProgramTitle.trim() || undefined,
+                programUrl: formProgramUrl.trim() || undefined,
+                materialTitle: formMaterialTitle.trim() || undefined,
+                trainingDate: formTrainingDate || undefined,
+                issuedAt: formIssuedAt || undefined,
+                certificateNumber: formCertNumber.trim() || undefined,
+                certificateSubtitle: formCertSubtitle.trim() || undefined,
+                organizationName: formOrgName.trim() || undefined,
+                organizerText: formOrganizerText.trim() || undefined,
+                roleStatement: formRoleStatement.trim() || undefined,
+                signerName: formSignerName.trim() || undefined,
+                signerTitle: formSignerTitle.trim() || undefined,
+                showQrCode: formShowQrCode,
+              };
+
+          const res = await fetch("/api/trainer-certificates", {
+            method: "POST",
+            credentials: "same-origin",
+            signal: ctl.signal,
+            headers: withCsrfHeaders({ "Content-Type": "application/json" }),
+            body: JSON.stringify(payload),
+          });
+          const json = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            error?: string;
+            certificate?: TrainerCertificationRecord;
           };
+          if (!res.ok || !json.ok || !json.certificate) {
+            throw new Error(
+              json.error || "Periksa kelengkapan kolom wajib atau coba kembali."
+            );
+          }
 
-      const res = await fetch("/api/trainer-certificates", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify(payload),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        error?: string;
-        certificate?: TrainerCertificationRecord;
-      };
-      if (!res.ok || !json.ok || !json.certificate) {
-        notify({
-          type: "error",
-          title: isEditMode ? "Pembaruan Gagal" : "Penerbitan Gagal",
-          message: json.error || "Periksa kelengkapan kolom wajib atau coba kembali.",
-        });
-        return;
-      }
+          ctl.advance(50, `Merender gambar sertifikat ${json.certificate.certificateNumber}...`);
+          let renderedDataUrl = "";
+          const pngFilename = buildTrainerCertFilename(json.certificate, "png");
+          let autoDownloaded = false;
 
-      // Best-effort persist rendered 16:9 PNG snapshot in DB
-      try {
-        const rendered = await renderTrainerCertificateToPngDataUrl(json.certificate);
-        await fetch("/api/trainer-certificates", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: withCsrfHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify({
-            operation: "save_image",
-            certId: json.certificate.id,
-            imageDataUrl: rendered.dataUrl,
-            width: rendered.width,
-            height: rendered.height,
-          }),
-        });
-      } catch {
-        // Non-blocking fallback
-      }
+          try {
+            const rendered = await renderTrainerCertificateToPngDataUrl(json.certificate);
+            renderedDataUrl = rendered.dataUrl;
 
+            ctl.advance(72, "Menyimpan arsip gambar sertifikat ke database...");
+            await fetch("/api/trainer-certificates", {
+              method: "POST",
+              credentials: "same-origin",
+              headers: withCsrfHeaders({ "Content-Type": "application/json" }),
+              body: JSON.stringify({
+                operation: "save_image",
+                certId: json.certificate.id,
+                imageDataUrl: rendered.dataUrl,
+                width: rendered.width,
+                height: rendered.height,
+              }),
+            }).catch(() => undefined);
+
+            if (!isEditMode && renderedDataUrl) {
+              ctl.advance(88, `Mengunduh otomatis ${pngFilename}...`);
+              triggerPngDownload(renderedDataUrl, pngFilename);
+              autoDownloaded = true;
+            }
+          } catch {
+            // Non-blocking fallback
+          }
+
+          ctl.advance(95, "Menyinkronkan data LMS...");
+          await refreshStateFromServer({ silent: true });
+
+          setIssuedResult({
+            cert: json.certificate,
+            pngDataUrl: renderedDataUrl,
+            pngFilename,
+            autoDownloaded,
+          });
+          setCertificates((prev) => [
+            json.certificate!,
+            ...prev.filter((c) => c.id !== json.certificate!.id),
+          ]);
+
+          notify({
+            type: "success",
+            title: isEditMode ? "Sertifikat Diperbarui" : "Sertifikat Pemateri Terbit",
+            message: autoDownloaded
+              ? `Nomor ${json.certificate.certificateNumber} untuk ${json.certificate.trainerName} tersimpan dan otomatis diunduh.`
+              : `Nomor ${json.certificate.certificateNumber} untuk ${json.certificate.trainerName} tersimpan.`,
+          });
+        }
+      );
+    } catch (err) {
       notify({
-        type: "success",
-        title: isEditMode ? "Sertifikat Diperbarui" : "Sertifikat Pemateri Terbit",
-        message: `Nomor ${json.certificate.certificateNumber} untuk ${json.certificate.trainerName} tersimpan.`,
+        type: "error",
+        title: isEditMode ? "Pembaruan Gagal" : "Penerbitan Gagal",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Periksa kelengkapan kolom wajib atau coba kembali.",
       });
-      await refreshStateFromServer({ silent: true });
-      router.push("/certifications");
     } finally {
       setMutating(false);
     }
+  };
+
+  const handleDownloadIssuedPng = async () => {
+    if (!issuedResult || downloadingPng) return;
+    setDownloadingPng(true);
+    try {
+      await runManagedTask(
+        {
+          kind: "action",
+          scope: "trainer-cert-download-png",
+          title: "Mengunduh Gambar Sertifikat (PNG)",
+          statusText: "Menyiapkan file PNG 16:9...",
+          mode: "determinate",
+          progress: 35,
+          blocking: false,
+          completeText: "PNG berhasil diunduh",
+        },
+        async (ctl) => {
+          let dataUrl = issuedResult.pngDataUrl;
+          if (!dataUrl) {
+            const rendered = await renderTrainerCertificateToPngDataUrl(issuedResult.cert);
+            dataUrl = rendered.dataUrl;
+            setIssuedResult((prev) => (prev ? { ...prev, pngDataUrl: dataUrl } : prev));
+          }
+          ctl.advance(85, `Mengunduh ${issuedResult.pngFilename}...`);
+          triggerPngDownload(dataUrl, issuedResult.pngFilename);
+        }
+      );
+      notify({
+        type: "success",
+        title: "Sertifikat PNG Diunduh",
+        message: `${issuedResult.pngFilename} telah diunduh ke perangkat Anda.`,
+      });
+    } catch {
+      notify({
+        type: "error",
+        title: "Gagal Mengunduh PNG",
+        message: "Terjadi kesalahan saat menyiapkan file gambar sertifikat.",
+      });
+    } finally {
+      setDownloadingPng(false);
+    }
+  };
+
+  const handleDownloadIssuedPdf = async () => {
+    if (!issuedResult || downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      const pdfFilename = buildTrainerCertFilename(issuedResult.cert, "pdf");
+      await runManagedTask(
+        {
+          kind: "action",
+          scope: "trainer-cert-download-pdf",
+          title: "Mengunduh PDF Sertifikat",
+          statusText: `Menyiapkan ${pdfFilename}...`,
+          mode: "indeterminate",
+          blocking: false,
+          completeText: "PDF berhasil diunduh",
+        },
+        async () => {
+          const out = await downloadTrainerCertificatePdf(issuedResult.cert.id, pdfFilename);
+          if (!out.ok) {
+            throw new Error(out.error || "Gagal mengunduh PDF sertifikat.");
+          }
+        }
+      );
+      notify({
+        type: "success",
+        title: "Sertifikat PDF Diunduh",
+        message: `${pdfFilename} telah diunduh ke perangkat Anda.`,
+      });
+    } catch (err) {
+      notify({
+        type: "error",
+        title: "Gagal Mengunduh PDF",
+        message:
+          err instanceof Error ? err.message : "Tidak dapat mengunduh PDF sertifikat.",
+      });
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const handleResetForNew = () => {
+    setIssuedResult(null);
+    setFormTrainerName("");
+    setFormPositionTitle("");
+    setFormCategory(CERT_DEFAULT_CATEGORY);
+    setIsCustomCategory(false);
+    setFormProgramTitle("");
+    setFormProgramUrl("");
+    setFormMaterialTitle("");
+    setFormTrainingDate("");
+    setFormIssuedAt("");
+    setFormCertNumber("");
+    setSelectedProgramKey("");
+    setFormModuleId("");
+    setFormProgramId("");
+    void loadWorkspaceData();
   };
 
   if (loading) {
@@ -453,16 +653,122 @@ export const TrainerCertificateFormWorkspace: React.FC<
           </div>
         </div>
 
-        <Link
-          href="/certifications"
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold shrink-0 transition"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Kembali ke Daftar Sertifikat
-        </Link>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!isEditMode && (
+            <Link
+              href="/certifications/bulk"
+              onClick={() => dispatchNavigationStart("/certifications/bulk")}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              Mode Bulk
+            </Link>
+          )}
+          <Link
+            href="/certifications"
+            onClick={() => dispatchNavigationStart("/certifications")}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold shrink-0 transition"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Kembali ke Daftar Sertifikat
+          </Link>
+        </div>
       </div>
 
+      {/* Post-Issue / Post-Update Success Panel with Download Buttons */}
+      {issuedResult && (
+        <div className="bg-white rounded-2xl border border-emerald-200 shadow-sm overflow-hidden">
+          <div className="p-5 sm:p-6 bg-emerald-50/70 border-b border-emerald-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-emerald-950">
+                  {isEditMode
+                    ? "Sertifikat Berhasil Diperbarui"
+                    : issuedResult.autoDownloaded
+                      ? "Sertifikat Berhasil Diterbitkan & Otomatis Diunduh"
+                      : "Sertifikat Berhasil Diterbitkan"}
+                </h2>
+                <p className="text-xs text-emerald-800 mt-0.5">
+                  Nomor <strong className="font-mono">{issuedResult.cert.certificateNumber}</strong>{" "}
+                  untuk <strong>{issuedResult.cert.trainerName}</strong> —{" "}
+                  {issuedResult.autoDownloaded
+                    ? `File ${issuedResult.pngFilename} telah diunduh otomatis ke perangkat Anda.`
+                    : "Gunakan tombol di bawah untuk mengunduh file sertifikat (PNG / PDF)."}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleDownloadIssuedPng()}
+                disabled={downloadingPng}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition disabled:opacity-60"
+              >
+                {downloadingPng ? (
+                  <ActionLoading inline label="Menyiapkan PNG..." />
+                ) : (
+                  <>
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    <span>Download PNG</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDownloadIssuedPdf()}
+                disabled={downloadingPdf}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition disabled:opacity-60"
+              >
+                {downloadingPdf ? (
+                  <ActionLoading inline label="Menyiapkan PDF..." />
+                ) : (
+                  <>
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download PDF</span>
+                  </>
+                )}
+              </button>
+              <Link
+                href={`/print/trainer-certificate?id=${encodeURIComponent(issuedResult.cert.id)}`}
+                target="_blank"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Cetak</span>
+              </Link>
+              {!isEditMode && (
+                <button
+                  type="button"
+                  onClick={handleResetForNew}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 text-xs font-semibold transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Terbitkan Lagi</span>
+                </button>
+              )}
+              <Link
+                href="/certifications"
+                onClick={() => dispatchNavigationStart("/certifications")}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Daftar Sertifikat</span>
+              </Link>
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-6 bg-slate-100/80 max-w-4xl mx-auto">
+            <TrainerCertificateCardPreview cert={issuedResult.cert} compact />
+          </div>
+        </div>
+      )}
+
       {/* Main Split Grid: Form (Left) + Real-time Preview (Right) */}
+      {(!issuedResult || isEditMode) && (
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* LEFT COLUMN: Dedicated Certificate Form */}
         <form
@@ -668,6 +974,60 @@ export const TrainerCertificateFormWorkspace: React.FC<
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
+                  Kategori Sertifikat
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    value={
+                      isCustomCategory
+                        ? "__custom__"
+                        : categoryOptions.find(
+                              (opt) => opt.toLowerCase() === formCategory.trim().toLowerCase()
+                            ) || "__custom__"
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === "__custom__") {
+                        setIsCustomCategory(true);
+                        if (
+                          categoryOptions.some(
+                            (opt) => opt.toLowerCase() === formCategory.trim().toLowerCase()
+                          )
+                        ) {
+                          setFormCategory("");
+                        }
+                      } else {
+                        setIsCustomCategory(false);
+                        setFormCategory(val);
+                      }
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs"
+                  >
+                    {categoryOptions.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                    <option value="__custom__">+ Kategori Kustom...</option>
+                  </select>
+                  {(isCustomCategory ||
+                    !categoryOptions.some(
+                      (opt) => opt.toLowerCase() === formCategory.trim().toLowerCase()
+                    )) && (
+                    <input
+                      type="text"
+                      value={formCategory}
+                      onChange={(e) => setFormCategory(e.target.value)}
+                      placeholder="Ketik nama kategori baru"
+                      maxLength={100}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs placeholder:text-slate-400"
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
                   Tautan / Link Program (Opsional — boleh dikosongkan)
                 </label>
                 <input
@@ -822,12 +1182,52 @@ export const TrainerCertificateFormWorkspace: React.FC<
                   />
                 </div>
               </div>
+
+              {/* QR Code ON/OFF Toggle */}
+              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <QrCode className="w-4 h-4 text-blue-600 mt-0.5 shrink-0" />
+                  <div>
+                    <p className="font-semibold text-slate-800">
+                      Tampilkan QR Verifikasi pada Sertifikat
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Aktifkan (ON) atau sembunyikan (OFF) kotak QR Code verifikasi pada pratinjau, PNG, cetak, dan PDF sertifikat.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={formShowQrCode}
+                  onClick={() => setFormShowQrCode((prev) => !prev)}
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-[11px] font-bold transition ${
+                    formShowQrCode
+                      ? "bg-emerald-50 border-emerald-300 text-emerald-700"
+                      : "bg-slate-100 border-slate-300 text-slate-600"
+                  }`}
+                >
+                  <span
+                    className={`w-7 h-4 rounded-full relative transition-colors ${
+                      formShowQrCode ? "bg-emerald-600" : "bg-slate-400"
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all ${
+                        formShowQrCode ? "left-3.5" : "left-0.5"
+                      }`}
+                    />
+                  </span>
+                  <span>{formShowQrCode ? "QR ON" : "QR OFF"}</span>
+                </button>
+              </div>
             </div>
           </div>
 
           <div className="px-5 sm:px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2.5">
             <Link
               href="/certifications"
+              onClick={() => dispatchNavigationStart("/certifications")}
               className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition"
             >
               Batal
@@ -837,12 +1237,21 @@ export const TrainerCertificateFormWorkspace: React.FC<
               disabled={mutating}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition disabled:opacity-50"
             >
-              <Save className="w-3.5 h-3.5" />
-              {mutating
-                ? "Menyimpan..."
-                : isEditMode
-                  ? "Simpan Perubahan Sertifikat"
-                  : "Terbitkan Sertifikat"}
+              {mutating ? (
+                <ActionLoading
+                  inline
+                  label={isEditMode ? "Menyimpan..." : "Menerbitkan & Mengunduh..."}
+                />
+              ) : (
+                <>
+                  <Save className="w-3.5 h-3.5" />
+                  <span>
+                    {isEditMode
+                      ? "Simpan Perubahan Sertifikat"
+                      : "Terbitkan & Download Sertifikat"}
+                  </span>
+                </>
+              )}
             </button>
           </div>
         </form>
@@ -888,6 +1297,7 @@ export const TrainerCertificateFormWorkspace: React.FC<
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 };

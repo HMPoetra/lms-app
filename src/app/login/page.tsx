@@ -73,7 +73,6 @@ export default function LoginPage() {
   >(null);
   const [currentYear, setCurrentYear] = useState<number>(2026);
   const [redirectNext, setRedirectNext] = useState<string | null>(null);
-  const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState<boolean>(false);
   const [turnstileSiteKey, setTurnstileSiteKey] = useState<string>("");
   const [turnstileToken, setTurnstileToken] = useState<string>("");
 
@@ -87,8 +86,6 @@ export default function LoginPage() {
       if (reason === "session_expired" || reason === "password_changed") {
         setSessionExpiredNotice(reason);
       }
-      const gErr = sp.get("google_error");
-      if (gErr) setErrorMsg(gErr);
 
       // Secure Remember-Identifier ONLY (strictly purge any legacy password keys)
       try {
@@ -109,10 +106,9 @@ export default function LoginPage() {
 
     fetch("/api/auth/config", { cache: "no-store" })
       .then((r) => r.json())
-      .then((cfg: { ok?: boolean; googleOAuthEnabled?: boolean; turnstileSiteKey?: string }) => {
-        if (cfg?.ok) {
-          setGoogleOAuthEnabled(Boolean(cfg.googleOAuthEnabled));
-          if (cfg.turnstileSiteKey) setTurnstileSiteKey(cfg.turnstileSiteKey);
+      .then((cfg: { ok?: boolean; turnstileSiteKey?: string }) => {
+        if (cfg?.ok && cfg.turnstileSiteKey) {
+          setTurnstileSiteKey(cfg.turnstileSiteKey);
         }
       })
       .catch(() => undefined);
@@ -277,17 +273,12 @@ export default function LoginPage() {
             </div>
           </div>
 
-          {!errorMsg && redirectNext && (redirectNext.startsWith("/quiz/play/") || redirectNext.startsWith("/meetings/")) && (
+          {!errorMsg && redirectNext && redirectNext.startsWith("/quiz/play/") && (
             <div className="p-3.5 rounded-xl border border-blue-200 bg-blue-50 text-blue-900 text-xs sm:text-sm font-medium">
-              {redirectNext.startsWith("/quiz/play/")
-                ? tr(
-                    "Silakan masuk dengan akun LMS Anda untuk melanjutkan mengerjakan Quiz / Games / TTS dari kode tersebut.",
-                    "Please sign in with your LMS account to continue to the Quiz / Games / Crossword."
-                  )
-                : tr(
-                    "Silakan masuk dengan akun LMS Anda untuk bergabung ke ruang Kelas Online.",
-                    "Please sign in with your LMS account to join the Online Class room."
-                  )}
+              {tr(
+                "Silakan masuk dengan akun LMS Anda untuk melanjutkan mengerjakan Quiz / Games / TTS dari kode tersebut.",
+                "Please sign in with your LMS account to continue to the Quiz / Games / Crossword."
+              )}
             </div>
           )}
 
@@ -304,8 +295,8 @@ export default function LoginPage() {
                       "Your password was changed. Active sessions have been invalidated for security — please sign in with your new password."
                     )
                   : tr(
-                      "Sesi login 24 jam Anda telah berakhir. Identitas login Anda tetap diingat; silakan masukkan kata sandi kembali.",
-                      "Your 24-hour login session has expired. Please re-authenticate to continue."
+                      "Sesi Anda telah berakhir karena tidak ada aktivitas selama 24 jam. Silakan masukkan kata sandi kembali.",
+                      "Your session ended after 24 hours of inactivity. Please sign in again."
                     )}
               </span>
             </div>
@@ -410,35 +401,6 @@ export default function LoginPage() {
                 </>
               )}
             </button>
-
-            <div className="relative py-1">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-slate-200" />
-              </div>
-              <div className="relative flex justify-center text-xs">
-                <span className="bg-white px-2.5 text-slate-400">
-                  {tr("atau", "or")}
-                </span>
-              </div>
-            </div>
-
-            <a
-              href={`/api/auth/google/start?mode=login${redirectNext ? `&next=${encodeURIComponent(redirectNext)}` : ""}`}
-              className="w-full flex items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-semibold py-3 px-4 text-sm transition"
-            >
-              <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-slate-100 text-xs font-bold text-slate-700 border border-slate-200">
-                G
-              </span>
-              <span>Continue with Google</span>
-            </a>
-            {!googleOAuthEnabled && (
-              <p className="text-[11px] text-center text-slate-400">
-                {tr(
-                  "Akun Google hanya berlaku untuk akun LMS yang sudah dihubungkan di Profil Saya.",
-                  "Google Sign-In works after connecting Google in Profile Settings."
-                )}
-              </p>
-            )}
           </form>
 
           <div className="pt-4 border-t border-slate-100 text-center space-y-2">

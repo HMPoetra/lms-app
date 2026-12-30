@@ -26,7 +26,7 @@ import {
 import { ROLE_PERMISSIONS } from "@/lib/lms-rbac";
 import { useFeedback } from "@/context/FeedbackContext";
 import { formatSafeAuditJson } from "@/lib/lms-repository";
-import { getAvatarGradient, getInitials } from "@/lib/meeting-types";
+import { getAvatarGradient, getInitials } from "@/lib/avatar-helpers";
 import { ActionLoading, dispatchNavigationStart } from "@/components/loading";
 import {
   isUserProfileComplete,
@@ -485,11 +485,6 @@ export default function UserDetailPage() {
                 <Mail className="w-3.5 h-3.5" /> Email Login
               </dt>
               <dd className="font-mono font-semibold text-slate-900 mt-1">{targetUser.email}</dd>
-              <div className="text-[11px] text-slate-500 mt-1">
-                {targetUser.emailVerifiedAt
-                  ? `Terverifikasi (${targetUser.emailVerifiedAt})`
-                  : "Menunggu verifikasi email"}
-              </div>
             </div>
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
               <dt className="text-slate-500 flex items-center gap-1.5">
@@ -514,15 +509,10 @@ export default function UserDetailPage() {
               </div>
             </div>
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-              <dt className="text-slate-500">Integrasi Google OAuth &amp; Sandi</dt>
+              <dt className="text-slate-500">Status Kata Sandi Lokal</dt>
               <dd className="font-semibold text-slate-900 mt-1">
-                {targetUser.googleConnected
-                  ? `Tertaut: ${targetUser.googleEmail}`
-                  : "Belum terhubung ke Google"}
+                {targetUser.hasLocalPassword !== false ? "Aktif" : "Tidak aktif"}
               </dd>
-              <div className="text-[11px] text-slate-500 mt-1">
-                Sandi Lokal: {targetUser.hasLocalPassword !== false ? "Aktif (Argon2id Hash)" : "Tidak aktif"}
-              </div>
             </div>
           </dl>
 

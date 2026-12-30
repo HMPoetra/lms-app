@@ -19,7 +19,7 @@ import { GlobalFeedbackHost, LMSFeedbackBridge } from "@/components/GlobalFeedba
 import { MotionProvider } from "@/components/motion/MotionPrimitives";
 import { AppShell } from "@/components/AppShell";
 import { NavigationProgressOverlay } from "@/components/LoadingIndicators";
-import { GlobalLoading } from "@/components/loading";
+import { GlobalApiLoadingBridge, GlobalLoading } from "@/components/loading";
 import { PageSecurityShield } from "@/components/PageSecurityShield";
 import { UmamiAnalytics } from "@/components/integrations/UmamiAnalytics";
 
@@ -50,6 +50,7 @@ export default function RootLayout({
                 <PageSecurityShield />
                 <UmamiAnalytics />
                 <NavigationProgressOverlay />
+                <GlobalApiLoadingBridge />
                 <GlobalLoading />
                 <GlobalFeedbackHost />
                 <AppShell>{children}</AppShell>

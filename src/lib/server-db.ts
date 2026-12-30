@@ -351,17 +351,7 @@ function mapRawUserWithHash(
     lastLoginAt: r.last_login_at ? String(r.last_login_at) : overlay?.lastLoginAt,
     nikMasked: r.nik_masked ? String(r.nik_masked) : overlay?.nikMasked,
     nikVerified: Boolean(r.nik_hmac || overlay?.nikHmac),
-    emailVerifiedAt: r.email_verified_at
-      ? String(r.email_verified_at)
-      : overlay?.emailVerifiedAt,
     profileCompletedAt,
-    googleConnected: Boolean(r.google_sub || overlay?.googleSub),
-    googleEmail: r.google_email
-      ? String(r.google_email)
-      : overlay?.googleEmail,
-    googleConnectedAt: r.google_connected_at
-      ? String(r.google_connected_at)
-      : overlay?.googleConnectedAt,
     hasLocalPassword:
       r.has_local_password !== undefined && r.has_local_password !== null
         ? Number(r.has_local_password) === 1
@@ -923,12 +913,12 @@ async function loadFullSnapshotFromSupabaseUncached(): Promise<LMSStoreSnapshot>
     supabaseSelectAll<Record<string, unknown>>("training_names", { order: "id.asc" }),
     supabaseSelectAll<Record<string, unknown>>("users", {
       select:
-        "id,username,full_name,email,phone_number,role,gender,company_id,placement_id,job_position_id,job_level_id,division,profile_photo_url,is_active,account_status,profile_status,last_login_at,nik_masked,nik_hmac,email_verified_at,profile_completed_at,google_sub,google_email,google_connected_at,has_local_password,pdp_consent_at,pdp_consent_version,data_retention_until,anonymized_at,created_at",
+        "id,username,full_name,email,phone_number,role,gender,company_id,placement_id,job_position_id,job_level_id,division,profile_photo_url,is_active,account_status,profile_status,last_login_at,nik_masked,nik_hmac,profile_completed_at,has_local_password,pdp_consent_at,pdp_consent_version,data_retention_until,anonymized_at,created_at",
       order: "id.asc",
     }).catch(() =>
       supabaseSelectAll<Record<string, unknown>>("users", {
         select:
-          "id,username,full_name,email,phone_number,role,gender,company_id,placement_id,job_position_id,job_level_id,division,profile_photo_url,is_active,account_status,nik_masked,nik_hmac,email_verified_at,profile_completed_at,google_sub,google_email,google_connected_at,has_local_password,pdp_consent_at,pdp_consent_version,data_retention_until,anonymized_at,created_at",
+          "id,username,full_name,email,phone_number,role,gender,company_id,placement_id,job_position_id,job_level_id,division,profile_photo_url,is_active,account_status,nik_masked,nik_hmac,profile_completed_at,has_local_password,pdp_consent_at,pdp_consent_version,data_retention_until,anonymized_at,created_at",
         order: "id.asc",
       }).catch(() =>
         supabaseSelectAll<Record<string, unknown>>("users", {
@@ -1116,15 +1106,7 @@ async function loadFullSnapshotFromSupabaseUncached(): Promise<LMSStoreSnapshot>
       lastLoginAt: r.last_login_at ? String(r.last_login_at) : ov?.lastLoginAt,
       nikMasked: r.nik_masked ? String(r.nik_masked) : ov?.nikMasked,
       nikVerified: Boolean(r.nik_hmac || ov?.nikHmac),
-      emailVerifiedAt: r.email_verified_at
-        ? String(r.email_verified_at)
-        : ov?.emailVerifiedAt,
       profileCompletedAt,
-      googleConnected: Boolean(r.google_sub || ov?.googleSub),
-      googleEmail: r.google_email ? String(r.google_email) : ov?.googleEmail,
-      googleConnectedAt: r.google_connected_at
-        ? String(r.google_connected_at)
-        : ov?.googleConnectedAt,
       hasLocalPassword:
         r.has_local_password !== undefined && r.has_local_password !== null
           ? Number(r.has_local_password) === 1
@@ -2895,28 +2877,6 @@ export async function writeSnapshotIntoDb(
         await supabaseInsert("personal_notes", entries, { returnRepresentation: false });
       }
     }
-  }
-
-  // Reassign virtual_rooms owner/host before deleting users so ON DELETE RESTRICT never fails
-  if (rawUserDiff.deletedIds.length > 0) {
-    const fallbackOwnerId =
-      snapshot.users.find((u) => u.role === "kepala_admin" && u.isActive)?.id ||
-      snapshot.users.find((u) => u.role === "admin" && u.isActive)?.id ||
-      snapshot.users.find((u) => u.isActive)?.id ||
-      null;
-    const deletedInFilter = `in.(${formatPostgrestInList(rawUserDiff.deletedIds)})`;
-    await Promise.all([
-      supabaseUpdate(
-        "virtual_rooms",
-        [["created_by", deletedInFilter]],
-        { created_by: fallbackOwnerId }
-      ).catch(() => undefined),
-      supabaseUpdate(
-        "virtual_rooms",
-        [["host_user_id", deletedInFilter]],
-        { host_user_id: fallbackOwnerId }
-      ).catch(() => undefined),
-    ]);
   }
 
   // 5. Delete removed parent rows AFTER all child upserts/reassignments complete cleanly

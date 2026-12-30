@@ -8,7 +8,10 @@ import type {
 } from "./lms-types";
 import { formatDateTimeNow } from "./lms-engine";
 import { normalizeApprovalStatus } from "./lms-approval";
-import { normalizeTrainerCertSignerName } from "./certificate-format";
+import {
+  normalizeTrainerCertCategory,
+  normalizeTrainerCertSignerName,
+} from "./certificate-format";
 import {
   supabaseDelete,
   supabaseInsert,
@@ -162,6 +165,37 @@ async function writeMetaJson(key: string, value: unknown): Promise<void> {
 /* ---------------------------------------------------------------------------
  * 1. Atomic Serial Allocator
  * ------------------------------------------------------------------------- */
+export async function getAtomicSerialValue(metaKey: string): Promise<number> {
+  try {
+    const existing = await supabaseSelectSingle<{ meta_value: string }>("system_meta", {
+      select: "meta_value",
+      filters: [["meta_key", `eq.${metaKey}`]],
+    });
+    const parsed = Number(String(existing?.meta_value || "0").replace(/[^0-9]/g, ""));
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function setAtomicSerialValue(
+  metaKey: string,
+  value: number
+): Promise<void> {
+  const safeVal = Math.max(0, Math.floor(Number(value) || 0));
+  await supabaseUpsert(
+    "system_meta",
+    [
+      {
+        meta_key: metaKey,
+        meta_value: String(safeVal),
+        updated_at: formatDateTimeNow(),
+      },
+    ],
+    "meta_key"
+  );
+}
+
 export async function allocateAtomicSerial(
   metaKey: string,
   minStart = 1
@@ -180,14 +214,23 @@ export async function allocateAtomicSerial(
       console.warn("[SERIAL_RPC_WARN]", err);
     }
   }
-  const existing = await supabaseSelectSingle<{ meta_value: string }>("system_meta", {
-    select: "meta_value",
-    filters: [["meta_key", `eq.${metaKey}`]],
-  }).catch(() => null);
-  const current = Number(String(existing?.meta_value || "0").replace(/[^0-9]/g, "")) || 0;
+  const current = await getAtomicSerialValue(metaKey);
   const next = Math.max(current + 1, minStart);
-  await writeMetaJson(metaKey, String(next));
+  await setAtomicSerialValue(metaKey, next);
   return next;
+}
+
+export async function allocateAtomicSerialRange(
+  metaKey: string,
+  count: number,
+  minStart = 1
+): Promise<number> {
+  const safeCount = Math.max(1, Math.floor(count));
+  const current = await getAtomicSerialValue(metaKey);
+  const startSeq = Math.max(current + 1, minStart);
+  const endSeq = startSeq + safeCount - 1;
+  await setAtomicSerialValue(metaKey, endSeq);
+  return startSeq;
 }
 
 /* ---------------------------------------------------------------------------
@@ -429,6 +472,7 @@ export async function writeLibraryApprovalMetaEntry(
 interface StoredCertSnapshotMeta extends TrainerCertificationActivitySummary {
   templateMeta?: {
     isCustomSpeaker?: boolean;
+    category?: string;
     programUrl?: string;
     certificateSubtitle?: string;
     organizationName?: string;
@@ -439,6 +483,7 @@ interface StoredCertSnapshotMeta extends TrainerCertificationActivitySummary {
     certificateImageMime?: string;
     certificateImageUrl?: string;
     certificateImageUpdatedAt?: string;
+    showQrCode?: boolean;
   };
 }
 
@@ -476,6 +521,9 @@ function mapTrainerCertRow(r: Record<string, unknown>): TrainerCertificationReco
     programId:
       r.program_id !== null && r.program_id !== undefined ? Number(r.program_id) : undefined,
     moduleId: r.module_id !== null && r.module_id !== undefined ? Number(r.module_id) : undefined,
+    category: normalizeTrainerCertCategory(
+      r.category ? String(r.category) : tMeta?.category
+    ),
     programTitle: String(r.program_title),
     programUrl: r.program_url ? String(r.program_url) : tMeta?.programUrl,
     materialTitle: String(r.material_title),
@@ -505,6 +553,10 @@ function mapTrainerCertRow(r: Record<string, unknown>): TrainerCertificationReco
     certificateImageUpdatedAt: r.certificate_image_updated_at
       ? String(r.certificate_image_updated_at)
       : tMeta?.certificateImageUpdatedAt,
+    showQrCode:
+      r.show_qr_code !== undefined
+        ? Number(r.show_qr_code) !== 0
+        : tMeta?.showQrCode !== false,
     status: String(r.status) === "revoked" ? "revoked" : "valid",
     revokedAt: r.revoked_at ? String(r.revoked_at) : undefined,
     revokedBy: r.revoked_by ? String(r.revoked_by) : undefined,
@@ -515,22 +567,119 @@ function mapTrainerCertRow(r: Record<string, unknown>): TrainerCertificationReco
   };
 }
 
+// Excludes large `certificate_image_data` BYTEA (~274 KB/row) so list & snapshot queries stay tiny and fast.
+const TRAINER_CERT_NO_CATEGORY_SELECT_COLS = [
+  "id",
+  "certificate_number",
+  "verification_code",
+  "trainer_id",
+  "trainer_name",
+  "position_title",
+  "program_id",
+  "module_id",
+  "program_title",
+  "material_title",
+  "training_date",
+  "duration_hours",
+  "issuer_id",
+  "issuer_name",
+  "issued_at",
+  "status",
+  "revoked_at",
+  "revoked_by",
+  "revoked_by_name",
+  "revoked_reason",
+  "activity_snapshot_json",
+  "created_at",
+  "certificate_image_mime",
+  "certificate_image_url",
+  "certificate_image_updated_at",
+  "is_custom_speaker",
+  "program_url",
+  "certificate_subtitle",
+  "organization_name",
+  "organizer_text",
+  "role_statement",
+  "signer_name",
+  "signer_title",
+  "show_qr_code",
+].join(",");
+
+const TRAINER_CERT_LIST_SELECT_COLS = `${TRAINER_CERT_NO_CATEGORY_SELECT_COLS},category`;
+
+const TRAINER_CERT_LEGACY_SELECT_COLS = [
+  "id",
+  "certificate_number",
+  "verification_code",
+  "trainer_id",
+  "trainer_name",
+  "position_title",
+  "program_id",
+  "module_id",
+  "program_title",
+  "material_title",
+  "training_date",
+  "duration_hours",
+  "issuer_id",
+  "issuer_name",
+  "issued_at",
+  "status",
+  "revoked_at",
+  "revoked_by",
+  "revoked_by_name",
+  "revoked_reason",
+  "activity_snapshot_json",
+  "created_at",
+].join(",");
+
 export async function listTrainerCertificationsFromStore(): Promise<TrainerCertificationRecord[]> {
   try {
     const rows = await supabaseSelectAll<Record<string, unknown>>("trainer_certifications", {
+      select: TRAINER_CERT_LIST_SELECT_COLS,
       order: "issued_at.desc,created_at.desc",
     });
     return rows.map(mapTrainerCertRow);
   } catch (err) {
-    if (!isMissingSchemaError(err)) throw err;
-    const list = await readMetaJson<TrainerCertificationRecord[]>(META_TRAINER_CERTS_KEY, []);
-    return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    if (isMissingSchemaError(err)) {
+      try {
+        // Pre-migration fallback: keep all modern columns including show_qr_code & image metadata
+        const noCatRows = await supabaseSelectAll<Record<string, unknown>>(
+          "trainer_certifications",
+          {
+            select: TRAINER_CERT_NO_CATEGORY_SELECT_COLS,
+            order: "issued_at.desc,created_at.desc",
+          }
+        );
+        return noCatRows.map(mapTrainerCertRow);
+      } catch (noCatErr) {
+        if (!isMissingSchemaError(noCatErr)) throw noCatErr;
+        try {
+          const legacyRows = await supabaseSelectAll<Record<string, unknown>>(
+            "trainer_certifications",
+            {
+              select: TRAINER_CERT_LEGACY_SELECT_COLS,
+              order: "issued_at.desc,created_at.desc",
+            }
+          );
+          return legacyRows.map(mapTrainerCertRow);
+        } catch (legacyErr) {
+          if (!isMissingSchemaError(legacyErr)) throw legacyErr;
+          const list = await readMetaJson<TrainerCertificationRecord[]>(
+            META_TRAINER_CERTS_KEY,
+            []
+          );
+          return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        }
+      }
+    }
+    throw err;
   }
 }
 
 export async function upsertTrainerCertificationInStore(
   cert: TrainerCertificationRecord
 ): Promise<TrainerCertificationRecord> {
+  const normalizedCategory = normalizeTrainerCertCategory(cert.category);
   const snapshotPayload: StoredCertSnapshotMeta = {
     approvedModules: cert.activitySummary?.approvedModules ?? 0,
     completedSchedules: cert.activitySummary?.completedSchedules ?? 0,
@@ -539,6 +688,7 @@ export async function upsertTrainerCertificationInStore(
     totalHoursDelivered: cert.activitySummary?.totalHoursDelivered ?? cert.durationHours,
     templateMeta: {
       isCustomSpeaker: cert.isCustomSpeaker || undefined,
+      category: normalizedCategory,
       programUrl: cert.programUrl || undefined,
       certificateSubtitle: cert.certificateSubtitle || undefined,
       organizationName: cert.organizationName || undefined,
@@ -549,96 +699,116 @@ export async function upsertTrainerCertificationInStore(
       certificateImageMime: cert.certificateImageMime || undefined,
       certificateImageUrl: cert.certificateImageUrl || undefined,
       certificateImageUpdatedAt: cert.certificateImageUpdatedAt || undefined,
+      showQrCode: cert.showQrCode !== false,
     },
+  };
+
+  const baseModernRow = {
+    id: cert.id,
+    certificate_number: cert.certificateNumber,
+    verification_code: cert.verificationCode,
+    trainer_id: cert.trainerId,
+    trainer_name: cert.trainerName,
+    position_title: cert.positionTitle,
+    is_custom_speaker: cert.isCustomSpeaker ? 1 : 0,
+    program_id: cert.programId ?? null,
+    module_id: cert.moduleId ?? null,
+    program_title: cert.programTitle,
+    program_url: cert.programUrl ?? null,
+    material_title: cert.materialTitle,
+    training_date: cert.trainingDate,
+    duration_hours: cert.durationHours,
+    issuer_id: cert.issuerId,
+    issuer_name: cert.issuerName,
+    issued_at: cert.issuedAt,
+    certificate_subtitle: cert.certificateSubtitle ?? null,
+    organization_name: cert.organizationName ?? null,
+    organizer_text: cert.organizerText ?? null,
+    role_statement: cert.roleStatement ?? null,
+    signer_name: cert.signerName ?? null,
+    signer_title: cert.signerTitle ?? null,
+    certificate_image_mime: cert.certificateImageMime ?? null,
+    certificate_image_url: cert.certificateImageUrl ?? null,
+    certificate_image_updated_at: cert.certificateImageUpdatedAt ?? null,
+    show_qr_code: cert.showQrCode === false ? 0 : 1,
+    status: cert.status,
+    revoked_at: cert.revokedAt ?? null,
+    revoked_by: cert.revokedBy ?? null,
+    revoked_by_name: cert.revokedByName ?? null,
+    revoked_reason: cert.revokedReason ?? null,
+    activity_snapshot_json: JSON.stringify(snapshotPayload),
+    created_at: cert.createdAt,
+  };
+
+  const certWithCategory: TrainerCertificationRecord = {
+    ...cert,
+    category: normalizedCategory,
   };
 
   try {
     await supabaseUpsert(
       "trainer_certifications",
-      [
-        {
-          id: cert.id,
-          certificate_number: cert.certificateNumber,
-          verification_code: cert.verificationCode,
-          trainer_id: cert.trainerId,
-          trainer_name: cert.trainerName,
-          position_title: cert.positionTitle,
-          is_custom_speaker: cert.isCustomSpeaker ? 1 : 0,
-          program_id: cert.programId ?? null,
-          module_id: cert.moduleId ?? null,
-          program_title: cert.programTitle,
-          program_url: cert.programUrl ?? null,
-          material_title: cert.materialTitle,
-          training_date: cert.trainingDate,
-          duration_hours: cert.durationHours,
-          issuer_id: cert.issuerId,
-          issuer_name: cert.issuerName,
-          issued_at: cert.issuedAt,
-          certificate_subtitle: cert.certificateSubtitle ?? null,
-          organization_name: cert.organizationName ?? null,
-          organizer_text: cert.organizerText ?? null,
-          role_statement: cert.roleStatement ?? null,
-          signer_name: cert.signerName ?? null,
-          signer_title: cert.signerTitle ?? null,
-          certificate_image_mime: cert.certificateImageMime ?? null,
-          certificate_image_url: cert.certificateImageUrl ?? null,
-          certificate_image_updated_at: cert.certificateImageUpdatedAt ?? null,
-          status: cert.status,
-          revoked_at: cert.revokedAt ?? null,
-          revoked_by: cert.revokedBy ?? null,
-          revoked_by_name: cert.revokedByName ?? null,
-          revoked_reason: cert.revokedReason ?? null,
-          activity_snapshot_json: JSON.stringify(snapshotPayload),
-          created_at: cert.createdAt,
-        },
-      ],
+      [{ ...baseModernRow, category: normalizedCategory }],
       "id"
     );
-    return cert;
+    return certWithCategory;
   } catch (err) {
-    if (!isMissingSchemaError(err)) {
-      // Fallback gracefully without the extended columns if the older migration hasn't added them yet
+    if (isMissingSchemaError(err)) {
+      // Fallback gracefully without `category` column while keeping all modern columns intact
       try {
-        await supabaseUpsert(
-          "trainer_certifications",
-          [
-            {
-              id: cert.id,
-              certificate_number: cert.certificateNumber,
-              verification_code: cert.verificationCode,
-              trainer_id: cert.trainerId,
-              trainer_name: cert.trainerName,
-              position_title: cert.positionTitle,
-              program_id: cert.programId ?? null,
-              module_id: cert.moduleId ?? null,
-              program_title: cert.programTitle,
-              material_title: cert.materialTitle,
-              training_date: cert.trainingDate,
-              duration_hours: cert.durationHours,
-              issuer_id: cert.issuerId,
-              issuer_name: cert.issuerName,
-              issued_at: cert.issuedAt,
-              status: cert.status,
-              revoked_at: cert.revokedAt ?? null,
-              revoked_by: cert.revokedBy ?? null,
-              revoked_by_name: cert.revokedByName ?? null,
-              revoked_reason: cert.revokedReason ?? null,
-              activity_snapshot_json: JSON.stringify(snapshotPayload),
-              created_at: cert.createdAt,
-            },
-          ],
-          "id"
-        );
-        return cert;
-      } catch (err2) {
-        if (!isMissingSchemaError(err2)) throw err2;
+        await supabaseUpsert("trainer_certifications", [baseModernRow], "id");
+        return certWithCategory;
+      } catch (errNoCat) {
+        if (isMissingSchemaError(errNoCat)) {
+          try {
+            await supabaseUpsert(
+              "trainer_certifications",
+              [
+                {
+                  id: cert.id,
+                  certificate_number: cert.certificateNumber,
+                  verification_code: cert.verificationCode,
+                  trainer_id: cert.trainerId,
+                  trainer_name: cert.trainerName,
+                  position_title: cert.positionTitle,
+                  program_id: cert.programId ?? null,
+                  module_id: cert.moduleId ?? null,
+                  program_title: cert.programTitle,
+                  material_title: cert.materialTitle,
+                  training_date: cert.trainingDate,
+                  duration_hours: cert.durationHours,
+                  issuer_id: cert.issuerId,
+                  issuer_name: cert.issuerName,
+                  issued_at: cert.issuedAt,
+                  status: cert.status,
+                  revoked_at: cert.revokedAt ?? null,
+                  revoked_by: cert.revokedBy ?? null,
+                  revoked_by_name: cert.revokedByName ?? null,
+                  revoked_reason: cert.revokedReason ?? null,
+                  activity_snapshot_json: JSON.stringify(snapshotPayload),
+                  created_at: cert.createdAt,
+                },
+              ],
+              "id"
+            );
+            return certWithCategory;
+          } catch (errLegacy) {
+            if (!isMissingSchemaError(errLegacy)) throw errLegacy;
+          }
+        } else {
+          throw errNoCat;
+        }
       }
+      const list = await readMetaJson<TrainerCertificationRecord[]>(META_TRAINER_CERTS_KEY, []);
+      const idx = list.findIndex((c) => c.id === cert.id);
+      const next =
+        idx >= 0
+          ? list.map((c) => (c.id === cert.id ? certWithCategory : c))
+          : [certWithCategory, ...list];
+      await writeMetaJson(META_TRAINER_CERTS_KEY, next);
+      return certWithCategory;
     }
-    const list = await readMetaJson<TrainerCertificationRecord[]>(META_TRAINER_CERTS_KEY, []);
-    const idx = list.findIndex((c) => c.id === cert.id);
-    const next = idx >= 0 ? list.map((c) => (c.id === cert.id ? cert : c)) : [cert, ...list];
-    await writeMetaJson(META_TRAINER_CERTS_KEY, next);
-    return cert;
+    throw err;
   }
 }
 
@@ -656,6 +826,21 @@ export async function findTrainerCertificationByCodeInStore(
         c.id.toUpperCase() === clean
     ) || null
   );
+}
+
+export async function deleteTrainerCertificationFromStore(certId: string): Promise<void> {
+  try {
+    await supabaseDelete("trainer_certificate_images", [["certificate_id", `eq.${certId}`]]).catch(
+      () => undefined
+    );
+    await supabaseDelete("trainer_certifications", [["id", `eq.${certId}`]]);
+  } catch (err) {
+    if (!isMissingSchemaError(err)) throw err;
+    const list = await readMetaJson<TrainerCertificationRecord[]>(META_TRAINER_CERTS_KEY, []);
+    const next = list.filter((c) => c.id !== certId);
+    await writeMetaJson(META_TRAINER_CERTS_KEY, next);
+  }
+  await writeMetaJson(`${META_TRAINER_CERT_IMG_PREFIX}${certId}`, null).catch(() => undefined);
 }
 
 export interface StoredTrainerCertImage {

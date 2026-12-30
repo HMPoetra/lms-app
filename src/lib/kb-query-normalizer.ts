@@ -1,10 +1,5 @@
 const PHRASE_REPLACEMENTS: ReadonlyArray<[RegExp, string]> = [
   [/\b(?:foto\s*profil|photo\s*profile|foto\s*profile|photo\s*profil|poto\s*profil|foto\s*diri|profpic|fp|pp)\b/gi, "foto profil"],
-  [/\b(?:kelas\s*online\s*local|kelas\s*online\s*lokal|kol\s*local)\b/gi, "kelas online local"],
-  [/\b(?:virtual\s*meeting|video\s*conference|vicon|gmeet|google\s*meet)\b/gi, "kelas online"],
-  [/\b(?:share\s*screen|screenshare|bagikan\s*layar|bagi\s*layar)\b/gi, "share screen"],
-  [/\b(?:raise\s*hand|angkat\s*tangan|acungkan\s*tangan)\b/gi, "raise hand"],
-  [/\b(?:virtual\s*background|latar\s*belakang|ganti\s*bg|ubah\s*bg)\b/gi, "background"],
   [/\b(?:teka\s*teki\s*silang|crossword)\b/gi, "tts"],
   [/\b(?:voice\s*note|voice\s*notes|pesan\s*suara|vn)\b/gi, "audio"],
   [/\b(?:sistem\s*operasi|system\s*operasi)\b/gi, "system operasi"],

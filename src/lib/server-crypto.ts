@@ -194,8 +194,14 @@ export function computeAllBlindHmacCandidates(
 
 export function maskNik(rawNik: string | null | undefined): string {
   const digits = String(rawNik || "").replace(/\D/g, "");
-  if (digits.length !== 16) return digits ? "****" : "";
-  return `${digits.slice(0, 4)}********${digits.slice(-4)}`;
+  if (!digits) return "";
+  if (digits.length === 5) {
+    return `${digits.slice(0, 1)}***${digits.slice(-1)}`;
+  }
+  if (digits.length === 16) {
+    return `${digits.slice(0, 4)}********${digits.slice(-4)}`;
+  }
+  return "****";
 }
 
 export function maskPhoneNumber(rawPhone: string | null | undefined): string {

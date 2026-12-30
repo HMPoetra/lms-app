@@ -16,14 +16,18 @@ import {
   QrCode,
   Search,
   ShieldCheck,
-  Users,
-  Video,
 } from "lucide-react";
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useFeedback } from "@/context/FeedbackContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { LandingHeroCollage } from "@/components/LandingHeroCollage";
+import {
+  PublicViraStarterCard,
+  PublicViraWidget,
+  dispatchOpenPublicVira,
+} from "@/components/PublicViraWidget";
 import { ActionLoading } from "@/components/loading";
 import { sanitizePlainText } from "@/lib/lms-validation";
 import { useLMS, ROLE_DEFAULT_ROUTES } from "@/context/LMSContext";
@@ -40,17 +44,6 @@ const TRAINING_CENTER_LOCATION = {
   mapsEmbedUrl:
     "https://www.google.com/maps/embed?origin=mfe&pb=!1m12!1m8!1m3!1d3960.4509130783936!2d107.6363073!3d-6.956003!3m2!1i1024!2i768!4f13.1!2m1!1sJl.+Batununggal+Indah+Raya+No.396,+Batununggal,+Kec.+Bandung+Kidul,+Kota+Bandung,+Jawa+Barat+40266!6i17!3m1!1sid!5m1!1sid",
 } as const;
-
-/**
- * Latar arsitektural netral berpola SVG datar (tanpa gradasi warna & bukan putih polos).
- */
-const LANDING_PATTERN_BG_STYLE: React.CSSProperties = {
-  backgroundColor: "#E5ECF4",
-  backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns='http://www.w3.org/2000/svg' width='36' height='36' viewBox='0 0 36 36'><path d='M 36 0 L 0 0 0 36' fill='none' stroke='#D0DBE9' stroke-width='1'/><circle cx='1' cy='1' r='1.35' fill='#B3C3D8'/></svg>`
-  )}")`,
-  backgroundSize: "36px 36px",
-};
 
 interface LandingVerifyState {
   found: boolean;
@@ -215,8 +208,8 @@ export default function PublicInformationDashboard() {
       badgeCls: "bg-slate-900 text-white",
       title: tr("Ikuti Pelatihan", "Learn & Practice"),
       desc: tr(
-        "Pelajari materi, ikuti Kelas Online Local, dan selesaikan tugas serta kuis secara berurutan.",
-        "Read lessons, join Online Classes, and complete assignments and quizzes step by step."
+        "Pelajari materi secara berurutan dan selesaikan tugas, kuis, serta evaluasi pelatihan.",
+        "Read lessons step by step and complete assignments, quizzes, and evaluations."
       ),
     },
     {
@@ -268,17 +261,14 @@ export default function PublicInformationDashboard() {
         "Can I use this website on my phone?"
       ),
       a: tr(
-        "Ya. Semua menu belajar, kuis, kelas online, dan cek sertifikat sudah disesuaikan agar rapi dibuka dari HP, tablet, maupun desktop layar lebar.",
-        "Yes. All lessons, quizzes, online classes, and certificate checks are responsive across phones, tablets, and widescreen desktops."
+        "Ya. Semua menu belajar, kuis, dan cek sertifikat sudah disesuaikan agar rapi dibuka dari HP, tablet, maupun desktop layar lebar.",
+        "Yes. All lessons, quizzes, and certificate checks are responsive across phones, tablets, and widescreen desktops."
       ),
     },
   ];
 
   return (
-    <div
-      style={LANDING_PATTERN_BG_STYLE}
-      className="min-h-[100dvh] w-full overflow-x-hidden text-slate-900 flex flex-col"
-    >
+    <div className="min-h-[100dvh] w-full overflow-x-hidden bg-[#EEF2F7] text-slate-900 flex flex-col">
       {/* 1. CLEAN ENTERPRISE HEADER */}
       <header className="sticky top-0 z-40 w-full bg-white border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
@@ -338,192 +328,80 @@ export default function PublicInformationDashboard() {
       </header>
 
       <main className="flex-1 w-full">
-        {/* 2. BALANCED 12-COL HERO SHOWCASE */}
-        <section className="pt-8 pb-6 sm:pt-10 sm:pb-8 lg:pt-12 lg:pb-8">
+        {/* 2. REFERENCE-INSPIRED SPLIT HERO WITH ORGANIC TRAINING COLLAGE */}
+        <section className="bg-[#EEF2F7] border-b border-[#DCE4EE] pt-8 pb-12 sm:pt-12 sm:pb-16 lg:pt-16 lg:pb-16">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-              {/* Left Hero Card */}
-              <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 sm:p-8 lg:p-10 flex flex-col justify-between gap-7">
-                <div className="space-y-4">
-                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-bold uppercase tracking-wider text-slate-700">
-                    <span className="w-2 h-2 rounded-full bg-blue-700" />
-                    <span>{tr("Portal Pembelajaran Resmi", "Official Learning Portal")}</span>
-                  </div>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+              {/* Left Editorial Copy & Pill CTAs */}
+              <div className="lg:col-span-5 space-y-6">
+                <h1 className="text-4xl sm:text-5xl lg:text-[3.45rem] font-extrabold text-[#1E3F9E] tracking-tight leading-[1.08]">
+                  {tr("Pelatihan &", "Training &")}
+                  <br />
+                  {tr("Sertifikasi.", "Certification.")}
+                </h1>
 
-                  <h1 className="text-3xl sm:text-4xl lg:text-[2.75rem] font-bold text-slate-900 tracking-tight leading-[1.14]">
-                    {tr("Pelatihan & Sertifikasi", "Training & Certification")}{" "}
-                    <span className="text-blue-700">MEGAVISION</span>
-                  </h1>
+                <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-md">
+                  {tr(
+                    "Pelajari materi pelatihan terstruktur, kerjakan kuis interaktif, dan cek keaslian sertifikat resmi MEGAVISION Training Center dalam satu portal terpadu.",
+                    "Study structured training lessons, complete interactive quizzes, and verify official MEGAVISION Training Center certificates in one unified portal."
+                  )}
+                </p>
 
-                  <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl">
-                    {tr(
-                      "Pelajari materi pelatihan terstruktur, ikuti kelas online, kerjakan evaluasi, dan cek keaslian sertifikat resmi Training Center dalam satu platform.",
-                      "Study structured training modules, join live online classes, complete evaluations, and verify official Training Center certificates in one unified portal."
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Link
+                    href={portalHref}
+                    className="inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full bg-[#29489E] hover:bg-[#1E3A8A] text-white font-bold text-xs sm:text-sm uppercase tracking-wider shadow-[0_12px_24px_-8px_rgba(30,63,158,0.5)] transition whitespace-nowrap"
+                  >
+                    {mounted && isAuthenticated ? (
+                      <>
+                        <span>{primaryActionLabel}</span>
+                        <ArrowRight className="w-4 h-4 shrink-0" />
+                      </>
+                    ) : (
+                      <>
+                        <LogIn className="w-4 h-4 shrink-0" />
+                        <span>{primaryActionLabel}</span>
+                      </>
                     )}
-                  </p>
-                </div>
+                  </Link>
 
-                <div className="space-y-6">
-                  <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3">
-                    <Link
-                      href={portalHref}
-                      className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-semibold text-sm sm:text-base transition whitespace-nowrap"
-                    >
-                      {mounted && isAuthenticated ? (
-                        <>
-                          <span>{primaryActionLabel}</span>
-                          <ArrowRight className="w-4 h-4 shrink-0" />
-                        </>
-                      ) : (
-                        <>
-                          <LogIn className="w-4 h-4 shrink-0" />
-                          <span>{primaryActionLabel}</span>
-                        </>
-                      )}
-                    </Link>
+                  <Link
+                    href="/quiz/play"
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-semibold text-xs sm:text-sm transition shadow-xs whitespace-nowrap"
+                  >
+                    <QrCode className="w-4 h-4 text-[#1E3F9E] shrink-0" />
+                    <span>{tr("Kuis (Kode / QR)", "Quiz (Code / QR)")}</span>
+                  </Link>
 
-                    <Link
-                      href="/quiz/play"
-                      className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm sm:text-base transition whitespace-nowrap"
-                    >
-                      <QrCode className="w-4 h-4 shrink-0" />
-                      <span>{tr("Kerjakan Kuis (Kode / QR)", "Join Quiz (Code / QR)")}</span>
-                    </Link>
+                  <a
+                    href="#cek-sertifikat"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-full text-[#1E3F9E] hover:bg-blue-50/90 font-semibold text-xs sm:text-sm transition whitespace-nowrap"
+                  >
+                    <Award className="w-4 h-4 shrink-0" />
+                    <span>{tr("Cek Sertifikat", "Verify Certificate")}</span>
+                  </a>
 
-                    <a
-                      href="#cek-sertifikat"
-                      className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-300 font-semibold text-sm sm:text-base transition whitespace-nowrap"
-                    >
-                      <Award className="w-4 h-4 text-blue-700 shrink-0" />
-                      <span>{tr("Cek Sertifikat", "Verify Certificate")}</span>
-                    </a>
-                  </div>
-
-                  <div className="pt-5 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="space-y-0.5">
-                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                        {tr("Kurikulum", "Curriculum")}
-                      </p>
-                      <p className="text-sm font-semibold text-slate-900">
-                        {tr("Materi Bertahap", "Sequential Modules")}
-                      </p>
-                    </div>
-                    <div className="space-y-0.5">
-                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                        {tr("Sesi Live", "Live Session")}
-                      </p>
-                      <p className="text-sm font-semibold text-slate-900">
-                        {tr("Kelas Online & Absen", "Online Class & Attendance")}
-                      </p>
-                    </div>
-                    <div className="space-y-0.5">
-                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                        {tr("Validasi", "Verification")}
-                      </p>
-                      <p className="text-sm font-semibold text-slate-900">
-                        {tr("Sertifikat QR Resmi", "Official QR Certificates")}
-                      </p>
-                    </div>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => dispatchOpenPublicVira()}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-full bg-emerald-50 hover:bg-emerald-100 text-[#008069] border border-emerald-200 font-semibold text-xs sm:text-sm transition whitespace-nowrap"
+                  >
+                    <MessageSquare className="w-4 h-4 shrink-0" />
+                    <span>{tr("Tanya Vira", "Ask Vira")}</span>
+                  </button>
                 </div>
               </div>
 
-              {/* Right Dark Contrast Capabilities Card (No Gradients) */}
-              <div className="lg:col-span-5 bg-[#0F172A] text-white rounded-2xl border border-slate-800 shadow-sm overflow-hidden flex flex-col">
-                <div className="h-1.5 w-full bg-blue-600 shrink-0" />
-                <div className="p-6 sm:p-8 flex-1 flex flex-col justify-between gap-5">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <p className="text-[11px] font-bold uppercase tracking-widest text-blue-400">
-                        Megaversity Workspace
-                      </p>
-                      <h2 className="text-lg font-bold text-white mt-0.5">
-                        {tr("Ekosistem Training Center", "Training Center Ecosystem")}
-                      </h2>
-                    </div>
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800 text-[11px] font-semibold shrink-0">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                      {tr("Aktif", "Active")}
-                    </span>
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="rounded-xl bg-slate-900 border border-slate-800 p-4 flex items-start gap-3.5">
-                      <div className="w-9 h-9 rounded-lg bg-blue-950 border border-blue-800/80 text-blue-400 flex items-center justify-center shrink-0">
-                        <ShieldCheck className="w-5 h-5" />
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-white">
-                          {tr("Progres & Persetujuan Terkontrol", "Controlled Progression & Approval")}
-                        </h3>
-                        <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                          {tr(
-                            "Materi dan assessment terkunci bertahap mengikuti aturan prasyarat serta otorisasi Head Admin.",
-                            "Modules and assessments unlock sequentially under prerequisite rules and Head Admin authorization."
-                          )}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl bg-slate-900 border border-slate-800 p-4 flex items-start gap-3.5">
-                      <div className="w-9 h-9 rounded-lg bg-slate-800 border border-slate-700 text-emerald-400 flex items-center justify-center shrink-0">
-                        <Video className="w-5 h-5" />
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-white">
-                          {tr("Kelas Online Local & Rekaman", "Local Online Class & Recording")}
-                        </h3>
-                        <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                          {tr(
-                            "Dilengkapi pencatatan kehadiran otomatis, moderasi Host/Mod, serta unggahan audio & materi.",
-                            "Built-in automatic attendance tracking, Host/Mod moderation, and structured training materials."
-                          )}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl bg-slate-900 border border-slate-800 p-4 flex items-start gap-3.5">
-                      <div className="w-9 h-9 rounded-lg bg-slate-800 border border-slate-700 text-amber-400 flex items-center justify-center shrink-0">
-                        <Users className="w-5 h-5" />
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-white">
-                          {tr("Sertifikasi Peserta & Pemateri", "Trainee & Speaker Certification")}
-                        </h3>
-                        <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                          {tr(
-                            "Nomor seri resmi terstruktur beserta halaman verifikasi publik berbasis QR Code.",
-                            "Official structured serial registry backed by public QR Code verification."
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <Link
-                      href="/certifications/verify"
-                      className="inline-flex items-center gap-1.5 font-semibold text-blue-400 hover:text-blue-300 transition-colors"
-                    >
-                      <FileBadge2 className="w-3.5 h-3.5" />
-                      <span>{tr("Verifikasi Sertifikat Pemateri", "Speaker Cert Verification")}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
-                    <a
-                      href="#cakupan-tc"
-                      className="text-slate-400 hover:text-white transition-colors font-medium"
-                    >
-                      {tr("Lokasi TC Bandung", "Bandung TC Location")}
-                    </a>
-                  </div>
-                </div>
+              {/* Right Layered Organic Photo Collage */}
+              <div className="lg:col-span-7">
+                <LandingHeroCollage />
               </div>
             </div>
           </div>
         </section>
 
         {/* 3. STRUCTURED 3-STEP WORKFLOW */}
-        <section id="keunggulan" className="py-6 sm:py-8">
+        <section id="keunggulan" className="bg-[#F7F6F1] border-b border-[#E7E4DC] py-10 sm:py-14">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
               <div>
@@ -567,7 +445,7 @@ export default function PublicInformationDashboard() {
         </section>
 
         {/* 4. CERTIFICATE VERIFICATION */}
-        <section id="cek-sertifikat" className="py-6 sm:py-8">
+        <section id="cek-sertifikat" className="bg-[#E2E9F3] border-b border-[#CBD7E6] py-10 sm:py-14">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden grid grid-cols-1 lg:grid-cols-12">
               <div className="lg:col-span-5 bg-[#0F172A] text-white p-7 sm:p-9 flex flex-col justify-between gap-6">
@@ -783,7 +661,7 @@ export default function PublicInformationDashboard() {
         </section>
 
         {/* 5. TRAINING CENTER LOCATION & CONTACT (BANDUNG) */}
-        <section id="cakupan-tc" className="py-6 sm:py-8">
+        <section id="cakupan-tc" className="bg-[#E9F2EE] border-b border-[#D0E2DB] py-10 sm:py-14">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
               <div>
@@ -906,7 +784,7 @@ export default function PublicInformationDashboard() {
         </section>
 
         {/* 6. STRUCTURED FAQ */}
-        <section id="faq" className="pt-6 pb-12 sm:pt-8 sm:pb-14">
+        <section id="faq" className="bg-[#F1F3FA] py-10 sm:py-14">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 sm:p-9 lg:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               <div className="lg:col-span-4 space-y-4">
@@ -924,6 +802,8 @@ export default function PublicInformationDashboard() {
                     )}
                   </p>
                 </div>
+
+                <PublicViraStarterCard />
 
                 <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs text-slate-600">
                   <p className="font-bold text-slate-800">
@@ -1028,6 +908,8 @@ export default function PublicInformationDashboard() {
           @{mounted ? new Date().getFullYear() : 2026} Training Center Megavision
         </div>
       </footer>
+
+      <PublicViraWidget />
     </div>
   );
 }

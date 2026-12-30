@@ -373,7 +373,7 @@ export default function DashboardCharts({
                 {onlineCount}
               </div>
               <div className="text-[11px] text-slate-500">
-                {tr("Kelas Online", "Online Class")}
+                {tr("Sesi Online", "Online Session")}
               </div>
             </div>
           </div>

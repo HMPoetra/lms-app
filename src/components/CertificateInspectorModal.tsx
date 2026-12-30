@@ -62,7 +62,7 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
       role="dialog"
       aria-modal="true"
       aria-label={`Inspect E-Sertifikat ${enrollment.fullName}`}
-     zIndex={110}>
+      zIndex={110}>
       <div
         className="w-full max-w-4xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden my-auto max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex flex-col"
         onClick={(ev) => ev.stopPropagation()}
@@ -184,11 +184,10 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
               </p>
 
               <div
-                className={`inline-block px-6 py-2 rounded-full font-bold text-xs uppercase tracking-wide ${
-                  isEligible
-                    ? "bg-emerald-600 text-white"
-                    : "bg-slate-200 text-slate-600"
-                }`}
+                className={`inline-block px-6 py-2 rounded-full font-bold text-xs uppercase tracking-wide ${isEligible
+                  ? "bg-emerald-600 text-white"
+                  : "bg-slate-200 text-slate-600"
+                  }`}
               >
                 {isRevoked
                   ? "STATUS: DICABUT (REVOKED)"
@@ -261,9 +260,8 @@ export const CertificateInspectorModal: React.FC<CertificateInspectorModalProps>
                   className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50/80 border border-slate-200/80 text-xs"
                 >
                   <span
-                    className={`inline-flex items-center gap-1.5 font-medium ${
-                      req.met ? "text-emerald-700" : "text-amber-700"
-                    }`}
+                    className={`inline-flex items-center gap-1.5 font-medium ${req.met ? "text-emerald-700" : "text-amber-700"
+                      }`}
                   >
                     {req.met ? (
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />

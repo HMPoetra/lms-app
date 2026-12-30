@@ -24,7 +24,6 @@ import { formatDateTimeNow } from "./lms-engine";
 
 const META_SESSION_PREFIX = "lms_sess_v2_";
 const META_SESSION_INVALIDATED_PREFIX = "lms_sess_inv_v1_";
-const META_EMAIL_VERIF_PREFIX = "lms_email_verif_v1_";
 const META_USER_SEC_PREFIX = "lms_user_sec_v1_";
 const META_LEARNING_ASSIGNMENTS_KEY = "lms_learning_assignments_v1";
 
@@ -32,6 +31,8 @@ export interface StoredUserSessionRecord {
   id: string;
   userId: string;
   tokenHash: string;
+  prevTokenHash?: string;
+  prevTokenGraceUntil?: number;
   issuedAt: number;
   issuedAtMs?: number;
   expiresAt: number;
@@ -53,11 +54,7 @@ export interface UserSecurityMetaOverlay {
   emailEncrypted?: string;
   phoneEncrypted?: string;
   piiKeyVersion?: string;
-  emailVerifiedAt?: string;
   profileCompletedAt?: string;
-  googleSub?: string;
-  googleEmail?: string;
-  googleConnectedAt?: string;
   hasLocalPassword?: boolean;
   pdpConsentAt?: string;
   pdpConsentVersion?: string;
@@ -74,10 +71,6 @@ const gSec = globalThis as typeof globalThis & {
     string,
     { invalidatedBeforeMs: number; exceptSessionId?: string | null; reason?: string }
   >;
-  __mvEmailVerifCache?: Map<
-    string,
-    { userId: string; email: string; codeHash: string; expiresAt: number; usedAt?: number }
-  >;
 };
 
 function getMemSessionMap() {
@@ -88,11 +81,6 @@ function getMemSessionMap() {
 function getMemInvalidatedMap() {
   if (!gSec.__mvSessionInvalidatedCache) gSec.__mvSessionInvalidatedCache = new Map();
   return gSec.__mvSessionInvalidatedCache;
-}
-
-function getMemEmailVerifMap() {
-  if (!gSec.__mvEmailVerifCache) gSec.__mvEmailVerifCache = new Map();
-  return gSec.__mvEmailVerifCache;
 }
 
 export async function createUserSessionInDb(params: {
@@ -241,7 +229,13 @@ export async function validateUserSessionInDb(params: {
   const mem = getMemSessionMap().get(sessionId);
   if (mem) {
     if (mem.revokedAt) return { ok: false, reason: "session_revoked" };
-    if (mem.userId !== userId || mem.tokenHash !== tokenHash) {
+    const matchesCurrent = mem.tokenHash === tokenHash;
+    const matchesGrace =
+      Boolean(mem.prevTokenHash) &&
+      mem.prevTokenHash === tokenHash &&
+      typeof mem.prevTokenGraceUntil === "number" &&
+      nowSec <= mem.prevTokenGraceUntil;
+    if (mem.userId !== userId || (!matchesCurrent && !matchesGrace)) {
       return { ok: false, reason: "session_mismatch" };
     }
     if (mem.expiresAt <= nowSec || mem.expiresAt - mem.issuedAt > MAX_SESSION_TTL_SECONDS) {
@@ -341,6 +335,72 @@ export async function validateUserSessionInDb(params: {
       return { ok: false, reason: "session_ua_mismatch" };
     }
     return { ok: true };
+  }
+}
+
+export async function touchUserSessionActivityInDb(params: {
+  sessionId?: string;
+  userId: string;
+  previousToken: string;
+  nextToken: string;
+  issuedAtSec: number;
+  expiresAtSec: number;
+}): Promise<void> {
+  if (!params.sessionId) return;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const clampedExp = Math.min(
+    params.expiresAtSec,
+    params.issuedAtSec + MAX_SESSION_TTL_SECONDS
+  );
+  const prevHash = hashSessionTokenForRevocation(params.previousToken);
+  const nextHash = hashSessionTokenForRevocation(params.nextToken);
+
+  const existing = getMemSessionMap().get(params.sessionId);
+  if (existing && !existing.revokedAt && existing.userId === params.userId) {
+    getMemSessionMap().set(params.sessionId, {
+      ...existing,
+      tokenHash: nextHash,
+      prevTokenHash: prevHash,
+      prevTokenGraceUntil: nowSec + 30,
+      issuedAt: params.issuedAtSec,
+      expiresAt: clampedExp,
+    });
+  }
+
+  try {
+    await supabaseUpdate(
+      "user_sessions",
+      [
+        ["id", `eq.${params.sessionId}`],
+        ["user_id", `eq.${params.userId}`],
+        ["revoked_at", "is.null"],
+      ],
+      {
+        token_hash: nextHash,
+        issued_at: params.issuedAtSec,
+        expires_at: clampedExp,
+      }
+    );
+  } catch (err) {
+    if (!isMissingSchemaError(err)) return;
+    if (existing && !existing.revokedAt && existing.userId === params.userId) {
+      await supabaseUpsert(
+        "system_meta",
+        [
+          {
+            meta_key: `${META_SESSION_PREFIX}${params.sessionId}`,
+            meta_value: JSON.stringify({
+              ...existing,
+              tokenHash: nextHash,
+              issuedAt: params.issuedAtSec,
+              expiresAt: clampedExp,
+            }),
+            updated_at: formatDateTimeNow(),
+          },
+        ],
+        "meta_key"
+      ).catch(() => undefined);
+    }
   }
 }
 
@@ -553,7 +613,6 @@ export async function saveUserEncryptedPiiAndOnboarding(params: {
   phoneNumber: string;
   accountStatus: AccountOnboardingStatus;
   profileStatus?: ProfileCompletionStatus;
-  emailVerifiedAt?: string;
   profileCompletedAt?: string;
   pdpConsentAt?: string;
   pdpConsentVersion?: string;
@@ -581,7 +640,6 @@ export async function saveUserEncryptedPiiAndOnboarding(params: {
     ...(encEmail ? { emailEncrypted: encEmail.ciphertext } : {}),
     ...(encPhone ? { phoneEncrypted: encPhone.ciphertext } : {}),
     ...(keyVersion ? { piiKeyVersion: keyVersion } : {}),
-    ...(params.emailVerifiedAt ? { emailVerifiedAt: params.emailVerifiedAt } : {}),
     ...(params.profileCompletedAt ? { profileCompletedAt: params.profileCompletedAt } : {}),
     ...(params.pdpConsentAt ? { pdpConsentAt: params.pdpConsentAt } : {}),
     ...(params.pdpConsentVersion ? { pdpConsentVersion: params.pdpConsentVersion } : {}),
@@ -601,7 +659,6 @@ export async function saveUserEncryptedPiiAndOnboarding(params: {
   if (encEmail) dbPayload.email_encrypted = encEmail.ciphertext;
   if (encPhone) dbPayload.phone_encrypted = encPhone.ciphertext;
   if (keyVersion) dbPayload.pii_key_version = keyVersion;
-  if (params.emailVerifiedAt) dbPayload.email_verified_at = params.emailVerifiedAt;
   if (params.profileCompletedAt) dbPayload.profile_completed_at = params.profileCompletedAt;
   if (params.pdpConsentAt) dbPayload.pdp_consent_at = params.pdpConsentAt;
   if (params.pdpConsentVersion) dbPayload.pdp_consent_version = params.pdpConsentVersion;
@@ -648,86 +705,6 @@ export async function readDecryptedUserNikForAuthorizedInspector(
   return { nik: null, nikMasked: ov?.nikMasked || null };
 }
 
-export async function findUserIdByGoogleSub(
-  googleSub: string
-): Promise<string | null> {
-  const cleanSub = googleSub.trim();
-  if (!cleanSub) return null;
-  try {
-    const row = await supabaseSelectSingle<{ id: string }>("users", {
-      select: "id",
-      filters: [["google_sub", `eq.${cleanSub}`]],
-    });
-    if (row?.id) return String(row.id);
-  } catch (err) {
-    if (!isMissingSchemaError(err)) throw err;
-  }
-
-  const overlays = await readAllUserSecurityOverlaysFromMeta();
-  for (const [uid, ov] of overlays.entries()) {
-    if (ov.googleSub === cleanSub) return uid;
-  }
-  return null;
-}
-
-export async function linkGoogleIdentityToUserInDb(params: {
-  userId: string;
-  googleSub: string;
-  googleEmail: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
-  const existingOwner = await findUserIdByGoogleSub(params.googleSub);
-  if (existingOwner && existingOwner !== params.userId) {
-    return {
-      ok: false,
-      error:
-        "Akun Google ini sudah terhubung ke akun LMS lain. Satu identitas Google hanya boleh terhubung ke satu akun LMS.",
-    };
-  }
-
-  const nowStr = formatDateTimeNow();
-  await upsertUserSecurityOverlay(params.userId, {
-    googleSub: params.googleSub,
-    googleEmail: params.googleEmail.toLowerCase(),
-    googleConnectedAt: nowStr,
-  });
-
-  await supabaseUpdate(
-    "users",
-    [["id", `eq.${params.userId}`]],
-    {
-      google_sub: params.googleSub,
-      google_email: params.googleEmail.toLowerCase(),
-      google_connected_at: nowStr,
-    }
-  ).catch((err) => {
-    if (!isMissingSchemaError(err)) throw err;
-  });
-
-  return { ok: true };
-}
-
-export async function unlinkGoogleIdentityFromUserInDb(
-  userId: string
-): Promise<void> {
-  await upsertUserSecurityOverlay(userId, {
-    googleSub: undefined,
-    googleEmail: undefined,
-    googleConnectedAt: undefined,
-  });
-
-  await supabaseUpdate(
-    "users",
-    [["id", `eq.${userId}`]],
-    {
-      google_sub: null,
-      google_email: null,
-      google_connected_at: null,
-    }
-  ).catch((err) => {
-    if (!isMissingSchemaError(err)) throw err;
-  });
-}
-
 export async function updateUserPasswordHashDirectInDb(
   userId: string,
   newHash: string
@@ -746,142 +723,6 @@ export async function updateUserPasswordHashDirectInDb(
       password_hash: newHash,
     });
   });
-}
-
-export async function saveEmailVerificationCodeInDb(params: {
-  userId: string;
-  email: string;
-  rawCode: string;
-  purpose?: string;
-  ttlSeconds?: number;
-}): Promise<void> {
-  const id = `ev-${params.userId}-${params.purpose || "profile_verification"}`;
-  const codeHash = crypto
-    .createHash("sha256")
-    .update(`${params.email.toLowerCase()}:${params.rawCode}`)
-    .digest("hex");
-  const expiresAt = Math.floor(Date.now() / 1000) + (params.ttlSeconds || 600);
-  const nowStr = formatDateTimeNow();
-
-  getMemEmailVerifMap().set(id, {
-    userId: params.userId,
-    email: params.email.toLowerCase(),
-    codeHash,
-    expiresAt,
-  });
-
-  try {
-    await supabaseUpsert(
-      "email_verification_tokens",
-      [
-        {
-          id,
-          user_id: params.userId,
-          email: params.email.toLowerCase(),
-          code_hash: codeHash,
-          purpose: params.purpose || "profile_verification",
-          expires_at: expiresAt,
-          used_at: null,
-          created_at: nowStr,
-        },
-      ],
-      "id"
-    );
-  } catch (err) {
-    if (!isMissingSchemaError(err)) return;
-    await supabaseUpsert(
-      "system_meta",
-      [
-        {
-          meta_key: `${META_EMAIL_VERIF_PREFIX}${id}`,
-          meta_value: JSON.stringify({
-            userId: params.userId,
-            email: params.email.toLowerCase(),
-            codeHash,
-            expiresAt,
-          }),
-          updated_at: nowStr,
-        },
-      ],
-      "meta_key"
-    ).catch(() => undefined);
-  }
-}
-
-export async function consumeEmailVerificationCodeInDb(params: {
-  userId: string;
-  email: string;
-  rawCode: string;
-  purpose?: string;
-}): Promise<{ ok: boolean; error?: string }> {
-  const id = `ev-${params.userId}-${params.purpose || "profile_verification"}`;
-  const expectedHash = crypto
-    .createHash("sha256")
-    .update(`${params.email.toLowerCase()}:${params.rawCode.trim()}`)
-    .digest("hex");
-  const nowSec = Math.floor(Date.now() / 1000);
-
-  let record = getMemEmailVerifMap().get(id) || null;
-  if (!record) {
-    try {
-      const row = await supabaseSelectSingle<Record<string, unknown>>(
-        "email_verification_tokens",
-        { filters: [["id", `eq.${id}`]] }
-      );
-      if (row) {
-        record = {
-          userId: String(row.user_id),
-          email: String(row.email).toLowerCase(),
-          codeHash: String(row.code_hash),
-          expiresAt: Number(row.expires_at),
-          usedAt: row.used_at ? Number(row.used_at) : undefined,
-        };
-      }
-    } catch (err) {
-      if (isMissingSchemaError(err)) {
-        const meta = await supabaseSelectSingle<{ meta_value: string }>(
-          "system_meta",
-          {
-            select: "meta_value",
-            filters: [["meta_key", `eq.${META_EMAIL_VERIF_PREFIX}${id}`]],
-          }
-        ).catch(() => null);
-        if (meta?.meta_value) {
-          record = JSON.parse(meta.meta_value);
-        }
-      }
-    }
-  }
-
-  if (!record) {
-    return {
-      ok: false,
-      error: "Belum ada kode verifikasi email aktif. Tekan Kirim Kode terlebih dahulu.",
-    };
-  }
-  if (record.usedAt) {
-    return { ok: false, error: "Kode verifikasi sudah digunakan. Minta kode baru." };
-  }
-  if (record.expiresAt < nowSec) {
-    return { ok: false, error: "Kode verifikasi email telah kedaluwarsa. Minta kode baru." };
-  }
-  if (record.email !== params.email.toLowerCase()) {
-    return { ok: false, error: "Email tidak cocok dengan permintaan kode verifikasi." };
-  }
-  const a = Buffer.from(record.codeHash, "hex");
-  const b = Buffer.from(expectedHash, "hex");
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return { ok: false, error: "Kode verifikasi email salah." };
-  }
-
-  getMemEmailVerifMap().set(id, { ...record, usedAt: nowSec });
-  await supabaseUpdate(
-    "email_verification_tokens",
-    [["id", `eq.${id}`]],
-    { used_at: nowSec }
-  ).catch(() => undefined);
-
-  return { ok: true };
 }
 
 export async function listLearningAssignmentsFromStore(): Promise<

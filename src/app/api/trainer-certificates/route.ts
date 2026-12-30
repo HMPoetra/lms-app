@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import { resolveAuthenticatedUserFromRequest } from "@/lib/server-lms-service";
 import {
+  deleteTrainerCertificate,
   generateEligibleTrainerCertificatesBatch,
   getTrainerCertificateImage,
   issueTrainerCertificate,
+  issueTrainerCertificatesBulk,
   listTrainerCertificatesForActor,
   revokeTrainerCertificate,
   saveTrainerCertificateImage,
+  toggleTrainerCertificateQr,
   updateTrainerCertificate,
 } from "@/lib/server-trainer-cert-service";
 import {
@@ -60,8 +63,15 @@ export async function GET(request: Request) {
   }
 
   const search = searchParams.get("search") || "";
+  const category = searchParams.get("category") || "";
+  const modeParam = searchParams.get("mode") === "bulk" ? "bulk" : "full";
   try {
-    const data = await listTrainerCertificatesForActor({ actor, search });
+    const data = await listTrainerCertificatesForActor({
+      actor,
+      search,
+      category,
+      mode: modeParam,
+    });
     return NextResponse.json(
       { ok: true, ...data },
       { headers: { "Cache-Control": "no-store" } }
@@ -83,17 +93,22 @@ export async function POST(request: Request) {
   if (!actor) {
     return NextResponse.json({ ok: false, error: "Unauthorized." }, { status: 401 });
   }
-  const rl = rateLimiter.check(`tcert-post:${actor.id}`, 60, 60_000);
-  if (!rl.allowed) {
-    return NextResponse.json({ ok: false, error: "Terlalu banyak permintaan." }, { status: 429 });
-  }
-
   const parsed = await readJsonBodyBounded(request, 2 * 1024 * 1024);
   if (!parsed.ok) {
     return NextResponse.json({ ok: false, error: parsed.error }, { status: parsed.status });
   }
   const body = parsed.data as Record<string, unknown>;
   const operation = String(body.operation || "issue").trim();
+
+  const rlKey =
+    operation === "save_image"
+      ? `tcert-save-img:${actor.id}`
+      : `tcert-post:${actor.id}`;
+  const rlMax = operation === "save_image" ? 240 : 60;
+  const rl = rateLimiter.check(rlKey, rlMax, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json({ ok: false, error: "Terlalu banyak permintaan." }, { status: 429 });
+  }
 
   if (operation === "save_image") {
     const res = await saveTrainerCertificateImage({
@@ -129,6 +144,78 @@ export async function POST(request: Request) {
     return NextResponse.json(res, { headers: { "Cache-Control": "no-store" } });
   }
 
+  if (operation === "toggle_qr") {
+    const res = await toggleTrainerCertificateQr({
+      actor,
+      certId: String(body.certId || ""),
+      showQrCode: typeof body.showQrCode === "boolean" ? body.showQrCode : undefined,
+    });
+    if (!res.ok) {
+      return NextResponse.json({ ok: false, error: res.error }, { status: res.status });
+    }
+    return NextResponse.json(res, { headers: { "Cache-Control": "no-store" } });
+  }
+
+  if (operation === "delete") {
+    const res = await deleteTrainerCertificate({
+      actor,
+      certId: String(body.certId || ""),
+    });
+    if (!res.ok) {
+      return NextResponse.json({ ok: false, error: res.error }, { status: res.status });
+    }
+    return NextResponse.json(res, { headers: { "Cache-Control": "no-store" } });
+  }
+
+  if (operation === "issue_bulk") {
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    const items = rawItems.map((item) => {
+      const r = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+      return {
+        trainerName: typeof r.trainerName === "string" ? r.trainerName : "",
+        category: typeof r.category === "string" ? r.category : undefined,
+        programTitle: typeof r.programTitle === "string" ? r.programTitle : "",
+        materialTitle: typeof r.materialTitle === "string" ? r.materialTitle : "",
+        trainingDate: typeof r.trainingDate === "string" ? r.trainingDate : "",
+        issuedAt: typeof r.issuedAt === "string" ? r.issuedAt : undefined,
+        showQrCode: typeof r.showQrCode === "boolean" ? r.showQrCode : undefined,
+      };
+    });
+    const rawShared =
+      body.sharedDefaults && typeof body.sharedDefaults === "object"
+        ? (body.sharedDefaults as Record<string, unknown>)
+        : {};
+    const res = await issueTrainerCertificatesBulk({
+      actor,
+      items,
+      sharedDefaults: {
+        category: typeof rawShared.category === "string" ? rawShared.category : undefined,
+        showQrCode:
+          typeof rawShared.showQrCode === "boolean" ? rawShared.showQrCode : undefined,
+        certificateSubtitle:
+          typeof rawShared.certificateSubtitle === "string"
+            ? rawShared.certificateSubtitle
+            : undefined,
+        organizationName:
+          typeof rawShared.organizationName === "string"
+            ? rawShared.organizationName
+            : undefined,
+        organizerText:
+          typeof rawShared.organizerText === "string" ? rawShared.organizerText : undefined,
+        roleStatement:
+          typeof rawShared.roleStatement === "string" ? rawShared.roleStatement : undefined,
+        signerName:
+          typeof rawShared.signerName === "string" ? rawShared.signerName : undefined,
+        signerTitle:
+          typeof rawShared.signerTitle === "string" ? rawShared.signerTitle : undefined,
+      },
+    });
+    if (!res.ok) {
+      return NextResponse.json({ ok: false, error: res.error }, { status: res.status });
+    }
+    return NextResponse.json(res, { status: 201, headers: { "Cache-Control": "no-store" } });
+  }
+
   if (operation === "issue") {
     const res = await issueTrainerCertificate({
       actor,
@@ -138,6 +225,7 @@ export async function POST(request: Request) {
       positionTitle: typeof body.positionTitle === "string" ? body.positionTitle : undefined,
       moduleId: body.moduleId ? Number(body.moduleId) : undefined,
       programId: body.programId ? Number(body.programId) : undefined,
+      category: typeof body.category === "string" ? body.category : undefined,
       programTitle: typeof body.programTitle === "string" ? body.programTitle : undefined,
       programUrl: typeof body.programUrl === "string" ? body.programUrl : undefined,
       materialTitle: typeof body.materialTitle === "string" ? body.materialTitle : undefined,
@@ -154,6 +242,7 @@ export async function POST(request: Request) {
       roleStatement: typeof body.roleStatement === "string" ? body.roleStatement : undefined,
       signerName: typeof body.signerName === "string" ? body.signerName : undefined,
       signerTitle: typeof body.signerTitle === "string" ? body.signerTitle : undefined,
+      showQrCode: typeof body.showQrCode === "boolean" ? body.showQrCode : undefined,
     });
     if (!res.ok) {
       return NextResponse.json({ ok: false, error: res.error }, { status: res.status });
@@ -169,6 +258,7 @@ export async function POST(request: Request) {
       positionTitle: typeof body.positionTitle === "string" ? body.positionTitle : undefined,
       moduleId: body.moduleId === null ? null : body.moduleId ? Number(body.moduleId) : undefined,
       programId: body.programId === null ? null : body.programId ? Number(body.programId) : undefined,
+      category: typeof body.category === "string" ? body.category : undefined,
       programTitle: typeof body.programTitle === "string" ? body.programTitle : undefined,
       programUrl: typeof body.programUrl === "string" ? body.programUrl : undefined,
       materialTitle: typeof body.materialTitle === "string" ? body.materialTitle : undefined,
@@ -185,6 +275,7 @@ export async function POST(request: Request) {
       roleStatement: typeof body.roleStatement === "string" ? body.roleStatement : undefined,
       signerName: typeof body.signerName === "string" ? body.signerName : undefined,
       signerTitle: typeof body.signerTitle === "string" ? body.signerTitle : undefined,
+      showQrCode: typeof body.showQrCode === "boolean" ? body.showQrCode : undefined,
     });
     if (!res.ok) {
       return NextResponse.json({ ok: false, error: res.error }, { status: res.status });

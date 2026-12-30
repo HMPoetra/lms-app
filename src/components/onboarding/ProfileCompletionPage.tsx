@@ -8,9 +8,7 @@ import {
   CheckCircle2,
   KeyRound,
   LogOut,
-  Mail,
   Phone,
-  ShieldCheck,
   Sparkles,
   UserCheck,
 } from "lucide-react";
@@ -24,7 +22,6 @@ import { useFeedback } from "@/context/FeedbackContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { withCsrfHeaders } from "@/lib/client-csrf";
 import {
-  validateEmail,
   validateIndonesianWhatsApp,
   validateNikInput,
   validateOnboardingMasterProfileInput,
@@ -33,6 +30,7 @@ import {
 import { ActionLoading, dispatchNavigationStart, PageLoading } from "@/components/loading";
 import { uploadWithRealProgress } from "@/lib/loading-manager";
 import { SearchableSelect } from "@/components/repository/RepositoryModalForm";
+import { TermsPolicyPdfModal } from "@/components/TermsPolicyPdfModal";
 
 export const ProfileCompletionPage: React.FC = () => {
   const {
@@ -57,11 +55,6 @@ export const ProfileCompletionPage: React.FC = () => {
   const [jobPositionId, setJobPositionId] = useState<number>(0);
   const [jobLevelId, setJobLevelId] = useState<number>(0);
   const [nik, setNik] = useState("");
-  const [email, setEmail] = useState("");
-  const [emailCode, setEmailCode] = useState("");
-  const [devCodeHint, setDevCodeHint] = useState<string | null>(null);
-  const [emailSending, setEmailSending] = useState(false);
-  const [emailSentMsg, setEmailSentMsg] = useState<string | null>(null);
   const [phoneNumber, setPhoneNumber] = useState("");
   const [profilePhotoUrl, setProfilePhotoUrl] = useState("");
   const [photoUploading, setPhotoUploading] = useState(false);
@@ -69,10 +62,10 @@ export const ProfileCompletionPage: React.FC = () => {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [pdpConsent, setPdpConsent] = useState(false);
+  const [termsModalOpen, setTermsModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [googleStatusBanner, setGoogleStatusBanner] = useState<string | null>(null);
 
   const activeCompanies = useMemo(
     () => companies.filter((c) => c.isActive !== false),
@@ -104,7 +97,6 @@ export const ProfileCompletionPage: React.FC = () => {
     if (!currentUser || currentUser.id === "guest") return;
     setFullName(currentUser.fullName || "");
     setUsername(currentUser.username || "");
-    setEmail(currentUser.email || "");
     setPhoneNumber(currentUser.phoneNumber || "");
     setProfilePhotoUrl(currentUser.profilePhotoUrl || "");
     if (currentUser.gender === "Male" || currentUser.gender === "Female") {
@@ -125,21 +117,6 @@ export const ProfileCompletionPage: React.FC = () => {
   }, [currentUser]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const sp = new URLSearchParams(window.location.search);
-    const gOk = sp.get("google_connected");
-    const gErr = sp.get("google_error");
-    const gEmail = sp.get("google_email");
-    if (gOk === "1") {
-      setGoogleStatusBanner(
-        `Akun Google (${gEmail || "terverifikasi"}) berhasil dihubungkan.`
-      );
-    } else if (gErr) {
-      setErrorMsg(gErr);
-    }
-  }, []);
-
-  useEffect(() => {
     if (!isStoreHydrated) return;
     if (!isAuthenticated || currentUser.id === "guest") {
       window.location.replace("/login?next=/profile/complete");
@@ -154,50 +131,6 @@ export const ProfileCompletionPage: React.FC = () => {
       window.location.replace(target);
     }
   }, [isStoreHydrated, isAuthenticated, currentUser]);
-
-  const handleSendEmailCode = async () => {
-    setErrorMsg(null);
-    setEmailSentMsg(null);
-    const eCheck = validateEmail(email);
-    if (!eCheck.ok || !eCheck.data) {
-      setFieldErrors((prev) => ({ ...prev, email: eCheck.error || "Format email tidak valid." }));
-      setErrorMsg(eCheck.error || "Format email tidak valid.");
-      return;
-    }
-    setEmailSending(true);
-    try {
-      const res = await fetch("/api/auth/email-verification", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: withCsrfHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ email: eCheck.data }),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        message?: string;
-        devVerificationCode?: string;
-        error?: string;
-      };
-      if (!res.ok || !json.ok) {
-        setErrorMsg(json.error || "Gagal mengirim kode verifikasi email.");
-        return;
-      }
-      setEmailSentMsg(json.message || "Kode verifikasi 6 digit telah dikirim.");
-      if (json.devVerificationCode) {
-        setDevCodeHint(json.devVerificationCode);
-      }
-      notify({
-        type: "info",
-        title: tr("Kode Verifikasi Dikirim", "Verification Code Sent"),
-        message: json.message || "Periksa kotak masuk email Anda.",
-        category: "Onboarding",
-      });
-    } catch {
-      setErrorMsg("Gagal menghubungi server untuk mengirim kode verifikasi email.");
-    } finally {
-      setEmailSending(false);
-    }
-  };
 
   const handlePhotoUpload = async (file: File) => {
     setErrorMsg(null);
@@ -287,18 +220,7 @@ export const ProfileCompletionPage: React.FC = () => {
     }
     const nikRes = validateNikInput(nik);
     if (!nikRes.ok || !nikRes.data) {
-      nextErrs.nik = nikRes.error || "NIK 16 digit tidak valid.";
-    }
-    const emailRes = validateEmail(email);
-    if (!emailRes.ok || !emailRes.data) {
-      nextErrs.email = emailRes.error || "Email tidak valid.";
-    }
-    const emailAlreadyVerified =
-      Boolean(currentUser.emailVerifiedAt) &&
-      emailRes.data !== undefined &&
-      currentUser.email.toLowerCase() === emailRes.data;
-    if (!emailAlreadyVerified && !/^\d{6}$/.test(emailCode.trim())) {
-      nextErrs.emailCode = "Masukkan 6 digit kode verifikasi email terlebih dahulu.";
+      nextErrs.nik = nikRes.error || "NIK (Nomor Induk Karyawan) 5 digit tidak valid.";
     }
     const waRes = validateIndonesianWhatsApp(phoneNumber, { required: true });
     if (!waRes.ok || !waRes.data) {
@@ -307,19 +229,19 @@ export const ProfileCompletionPage: React.FC = () => {
     if (!profilePhotoUrl.trim()) {
       nextErrs.profilePhotoUrl = "Mohon unggah foto profil (JPG/JPEG/PNG/WebP).";
     }
-    if (newPassword.trim()) {
-      if (newPassword.trim().length < 6) {
-        nextErrs.newPassword = "Kata sandi baru minimal 6 karakter.";
-      } else if (newPassword.trim() !== confirmPassword.trim()) {
-        nextErrs.confirmPassword = "Konfirmasi kata sandi baru tidak cocok.";
-      }
+    if (!newPassword.trim()) {
+      nextErrs.newPassword = "Ubah kata sandi awal wajib diisi (minimal 6 karakter).";
+    } else if (newPassword.trim().length < 6) {
+      nextErrs.newPassword = "Kata sandi baru minimal 6 karakter.";
+    } else if (newPassword.trim() !== confirmPassword.trim()) {
+      nextErrs.confirmPassword = "Konfirmasi kata sandi baru tidak cocok.";
     }
     if (!pdpConsent) {
       nextErrs.pdpConsent =
-        "Harap centang persetujuan pemrosesan & pelindungan data pribadi (UU PDP No. 27 Tahun 2022).";
+        "Harap centang persetujuan Syarat & Ketentuan serta Kebijakan Privasi sebelum melanjutkan.";
     }
 
-    if (Object.keys(nextErrs).length > 0 || !masterRes.data || !nikRes.data || !emailRes.data || !waRes.data) {
+    if (Object.keys(nextErrs).length > 0 || !masterRes.data || !nikRes.data || !waRes.data) {
       setFieldErrors(nextErrs);
       setErrorMsg(
         masterRes.ok
@@ -345,11 +267,9 @@ export const ProfileCompletionPage: React.FC = () => {
           jobPositionId: masterRes.data.jobPositionId,
           jobLevelId: masterRes.data.jobLevelId,
           nik: nikRes.data,
-          email: emailRes.data,
-          emailVerificationCode: emailCode.trim() || undefined,
           phoneNumber: waRes.data,
           profilePhotoUrl: profilePhotoUrl.trim(),
-          ...(newPassword.trim() ? { newPassword: newPassword.trim() } : {}),
+          newPassword: newPassword.trim(),
           pdpConsentAccepted: true,
         }),
       });
@@ -403,10 +323,6 @@ export const ProfileCompletionPage: React.FC = () => {
     );
   }
 
-  const emailAlreadyVerified =
-    Boolean(currentUser.emailVerifiedAt) &&
-    currentUser.email.toLowerCase() === email.trim().toLowerCase();
-
   const selectedPosDept =
     activePositions.find((p) => p.id === jobPositionId)?.department || "";
 
@@ -433,8 +349,8 @@ export const ProfileCompletionPage: React.FC = () => {
               </h1>
               <p className="text-xs text-slate-600 mt-0.5">
                 {tr(
-                  "Akun baru wajib melengkapi profil kepegawaian (Gender, Jabatan, Level, Penempatan, Perusahaan) serta verifikasi identitas sebelum masuk ke dashboard LMS.",
-                  "New accounts must complete employment details and identity verification before accessing the LMS."
+                  "Akun baru wajib melengkapi profil kepegawaian (Gender, Jabatan, Level, Penempatan, Perusahaan), foto profil, serta mengganti kata sandi awal sebelum masuk ke dashboard LMS.",
+                  "New accounts must complete employment details, profile photo, and set a new password before accessing the LMS."
                 )}
               </p>
             </div>
@@ -476,13 +392,6 @@ export const ProfileCompletionPage: React.FC = () => {
           >
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
             <span>{errorMsg}</span>
-          </div>
-        )}
-
-        {googleStatusBanner && (
-          <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-medium flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{googleStatusBanner}</span>
           </div>
         )}
 
@@ -689,20 +598,20 @@ export const ProfileCompletionPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                NIK (16 Digit KTP) <span className="text-rose-600">*</span>
+                NIK (Nomor Induk Karyawan — 5 Digit) <span className="text-rose-600">*</span>
               </label>
               <input
                 type="text"
                 inputMode="numeric"
-                maxLength={16}
+                maxLength={5}
                 required
                 value={nik}
-                onChange={(e) => setNik(e.target.value.replace(/\D/g, "").slice(0, 16))}
-                placeholder="16 digit NIK sesuai KTP"
+                onChange={(e) => setNik(e.target.value.replace(/\D/g, "").slice(0, 5))}
+                placeholder="Contoh: 10234"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-mono outline-none focus:border-blue-600"
               />
               <p className="text-[11px] text-slate-500 mt-1">
-                NIK disimpan terenkripsi AES-256-GCM dan dimasking pada tampilan umum.
+                Masukkan tepat 5 digit angka Nomor Induk Karyawan Anda.
               </p>
               {fieldErrors.nik && (
                 <p className="text-[11px] text-rose-600 mt-1">{fieldErrors.nik}</p>
@@ -730,164 +639,86 @@ export const ProfileCompletionPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Verifikasi Kepemilikan Email */}
-          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-                <Mail className="w-4 h-4 text-blue-600" />
-                <span>Email Akun &amp; Verifikasi Kepemilikan</span>
-              </div>
-              {emailAlreadyVerified && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-                  <CheckCircle2 className="w-3 h-3" />
-                  Terverifikasi
-                </span>
-              )}
+          {/* Ubah Kata Sandi Awal (Wajib) */}
+          <div className="space-y-3 pt-2 border-t border-slate-100">
+            <div>
+              <p className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 text-blue-600" />
+                <span>Ubah Kata Sandi Awal <span className="text-rose-600">*</span></span>
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Demi keamanan akun Anda, wajib mengganti kata sandi awal sebelum membuka modul pelatihan.
+              </p>
             </div>
-
-            <div className="flex flex-col sm:flex-row gap-2">
-              <div className="flex-1">
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm outline-none focus:border-blue-600"
-                />
-              </div>
-              <button
-                type="button"
-                disabled={emailSending || emailAlreadyVerified}
-                onClick={handleSendEmailCode}
-                className="px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
-              >
-                {emailSending ? (
-                  <ActionLoading inline tone="dark" label="Mengirim Kode..." />
-                ) : (
-                  <span>{emailAlreadyVerified ? "Sudah Terverifikasi" : "Kirim Kode Verifikasi"}</span>
-                )}
-              </button>
-            </div>
-            {fieldErrors.email && (
-              <p className="text-[11px] text-rose-600">{fieldErrors.email}</p>
-            )}
-
-            {!emailAlreadyVerified && (
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-semibold text-slate-600">
-                  Kode Verifikasi Email (6 Digit)
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Kata Sandi Baru <span className="text-rose-600">*</span>
                 </label>
                 <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={emailCode}
-                  onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  placeholder="Masukkan 6 digit kode dari email"
-                  className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm font-mono tracking-widest outline-none focus:border-blue-600"
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Minimal 6 karakter"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm outline-none focus:border-blue-600"
                 />
-                {fieldErrors.emailCode && (
-                  <p className="text-[11px] text-rose-600">{fieldErrors.emailCode}</p>
-                )}
-                {emailSentMsg && <p className="text-[11px] text-emerald-700">{emailSentMsg}</p>}
-                {devCodeHint && (
-                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                    Mode Lokal (SMTP belum diatur): gunakan kode verifikasi{" "}
-                    <strong className="font-mono">{devCodeHint}</strong>
-                  </p>
+                {fieldErrors.newPassword && (
+                  <p className="text-[11px] text-rose-600 mt-1">{fieldErrors.newPassword}</p>
                 )}
               </div>
-            )}
-          </div>
-
-          {/* Ganti Password Awal (Opsional) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                <span className="inline-flex items-center gap-1">
-                  <KeyRound className="w-3.5 h-3.5 text-slate-500" />
-                  Ubah Kata Sandi Awal (Opsional)
-                </span>
-              </label>
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Minimal 6 karakter"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm outline-none focus:border-blue-600"
-              />
-              {fieldErrors.newPassword && (
-                <p className="text-[11px] text-rose-600 mt-1">{fieldErrors.newPassword}</p>
-              )}
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Konfirmasi Kata Sandi Baru
-              </label>
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Ulangi kata sandi baru"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm outline-none focus:border-blue-600"
-              />
-              {fieldErrors.confirmPassword && (
-                <p className="text-[11px] text-rose-600 mt-1">{fieldErrors.confirmPassword}</p>
-              )}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Konfirmasi Kata Sandi Baru <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Ulangi kata sandi baru"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm outline-none focus:border-blue-600"
+                />
+                {fieldErrors.confirmPassword && (
+                  <p className="text-[11px] text-rose-600 mt-1">{fieldErrors.confirmPassword}</p>
+                )}
+              </div>
             </div>
           </div>
 
-          {/* Google Account Connect */}
-          <div className="p-4 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <p className="text-xs font-bold text-slate-900">
-                Hubungkan Akun Google (Opsional)
-              </p>
-              <p className="text-[11px] text-slate-500">
-                {currentUser.googleConnected
-                  ? `Terhubung dengan ${currentUser.googleEmail}`
-                  : "Anda dapat menautkan akun Google terverifikasi untuk masuk dengan sekali klik."}
-              </p>
-            </div>
-            {currentUser.googleConnected ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Google Connected
-              </span>
-            ) : (
-              <a
-                href="/api/auth/google/start?mode=connect&next=/profile/complete"
-                className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 shrink-0"
-              >
-                <span>Connect Google Account</span>
-              </a>
-            )}
-          </div>
-
-          {/* UU PDP Consent */}
+          {/* Terms & Policy Consent */}
           <label className="flex items-start gap-2.5 p-3.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
             <input
               type="checkbox"
               checked={pdpConsent}
               onChange={(e) => setPdpConsent(e.target.checked)}
-              className="mt-0.5 w-4 h-4 rounded border-slate-300 text-blue-600"
+              className="mt-0.5 w-4 h-4 rounded border-slate-300 text-blue-600 shrink-0"
             />
             <span className="text-xs text-slate-700 leading-relaxed">
-              Saya menyetujui pemrosesan, enkripsi penyimpanan (AES-256-GCM), dan tata kelola privasi data pribadi (NIK, Email, Nomor WhatsApp, Foto Profil, Data Kepegawaian) oleh MEGAVISION Training Center LMS sesuai ketentuan{" "}
-              <strong>UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi (UU PDP)</strong>.
+              Saya telah membaca dan menyetujui{" "}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setTermsModalOpen(true);
+                }}
+                className="text-blue-600 hover:text-blue-700 font-semibold underline underline-offset-2"
+              >
+                Syarat &amp; Ketentuan serta Kebijakan Privasi
+              </button>{" "}
+              mengenai pengelolaan data pribadi saya di MEGAVISION Training Center LMS.
             </span>
           </label>
           {fieldErrors.pdpConsent && (
             <p className="text-[11px] text-rose-600 -mt-4">{fieldErrors.pdpConsent}</p>
           )}
 
-          <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
-            <div className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-              <ShieldCheck className="w-4 h-4 text-emerald-600" />
-              <span>Enkripsi AES-256-GCM &amp; Sesi Aktif 24 Jam</span>
-            </div>
+          <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-100">
             <button
               type="submit"
               disabled={submitting || missingMasterCatalogs.length > 0}
@@ -905,6 +736,10 @@ export const ProfileCompletionPage: React.FC = () => {
           </div>
         </form>
       </div>
+      <TermsPolicyPdfModal
+        open={termsModalOpen}
+        onClose={() => setTermsModalOpen(false)}
+      />
     </div>
   );
 };

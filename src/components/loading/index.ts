@@ -16,3 +16,4 @@ export {
   useLoadingAction,
 } from "./UnifiedLoading";
 export type { LoadingSkeletonVariant } from "./UnifiedLoading";
+export { GlobalApiLoadingBridge } from "./GlobalApiLoadingBridge";

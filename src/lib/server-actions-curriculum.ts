@@ -197,11 +197,11 @@ function appendSyllabusAutoScheduleToSnapshot(params: {
   const spanMinutes =
     startMinMatch && endMinMatch
       ? Math.max(
-          15,
-          Number(endMinMatch[1]) * 60 +
-            Number(endMinMatch[2]) -
-            (Number(startMinMatch[1]) * 60 + Number(startMinMatch[2]))
-        )
+        15,
+        Number(endMinMatch[1]) * 60 +
+        Number(endMinMatch[2]) -
+        (Number(startMinMatch[1]) * 60 + Number(startMinMatch[2]))
+      )
       : 60;
   const effectiveDurationMinutes = durationMinutes > 0 ? durationMinutes : spanMinutes;
   const totalHours = Math.max(0.5, Number((Math.max(15, effectiveDurationMinutes) / 60).toFixed(1)));
@@ -534,10 +534,10 @@ function hasCompletedUserProfile(u: {
 }): boolean {
   return Boolean(
     (u.gender === "Male" || u.gender === "Female") &&
-      Number(u.companyId || 0) > 0 &&
-      Number(u.placementId || 0) > 0 &&
-      Number(u.jobPositionId || 0) > 0 &&
-      Number(u.jobLevelId || 0) > 0
+    Number(u.companyId || 0) > 0 &&
+    Number(u.placementId || 0) > 0 &&
+    Number(u.jobPositionId || 0) > 0 &&
+    Number(u.jobLevelId || 0) > 0
   );
 }
 
@@ -1662,7 +1662,7 @@ export function handleCurriculumAndMasterAction(params: {
       const reqAccStatus = u.accountStatus;
       const profileStatus: UserAccount["profileStatus"] =
         u.profileStatus === "Complete" ||
-        (reqAccStatus === "Active" && hasCompleteOrg)
+          (reqAccStatus === "Active" && hasCompleteOrg)
           ? "Complete"
           : "Incomplete";
       const accountStatus: UserAccount["accountStatus"] =
@@ -1722,8 +1722,8 @@ export function handleCurriculumAndMasterAction(params: {
         }
         const priority: LearningAssignmentPriority =
           initCfg.priority === "Low" ||
-          initCfg.priority === "High" ||
-          initCfg.priority === "Urgent"
+            initCfg.priority === "High" ||
+            initCfg.priority === "Urgent"
             ? initCfg.priority
             : "Normal";
         const notes = initCfg.notes ? sanitizePlainText(initCfg.notes, 500) : undefined;
@@ -2024,22 +2024,19 @@ export function handleCurriculumAndMasterAction(params: {
       const nextUsers = snap.users.map((u) =>
         u.id === userId
           ? {
-              ...u,
-              username: undefined,
-              fullName: anonName,
-              email: anonEmail,
-              phoneNumber: "",
-              profilePhotoUrl: undefined,
-              nikMasked: undefined,
-              nikVerified: false,
-              googleConnected: false,
-              googleEmail: undefined,
-              googleConnectedAt: undefined,
-              isActive: false,
-              accountStatus: "Suspended" as const,
-              profileStatus: "Incomplete" as const,
-              anonymizedAt: nowStr,
-            }
+            ...u,
+            username: undefined,
+            fullName: anonName,
+            email: anonEmail,
+            phoneNumber: "",
+            profilePhotoUrl: undefined,
+            nikMasked: undefined,
+            nikVerified: false,
+            isActive: false,
+            accountStatus: "Suspended" as const,
+            profileStatus: "Incomplete" as const,
+            anonymizedAt: nowStr,
+          }
           : u
       );
       const nextEnrollments = snap.enrollments.map((e) =>
@@ -3033,11 +3030,11 @@ export function handleCurriculumAndMasterAction(params: {
         requireEvaluation: Boolean(m.requireEvaluation),
         ...(createdSchedule
           ? {
-              scheduleDate: createdSchedule.startDate,
-              scheduleStartTime: createdSchedule.startTime,
-              scheduleEndTime: createdSchedule.endTime,
-              scheduleId: createdSchedule.id,
-            }
+            scheduleDate: createdSchedule.startDate,
+            scheduleStartTime: createdSchedule.startTime,
+            scheduleEndTime: createdSchedule.endTime,
+            scheduleId: createdSchedule.id,
+          }
           : {}),
       };
       const otherMaterials = nextSnapForSched.materials.filter((mm) => mm.moduleId !== mod.id);
@@ -3102,8 +3099,8 @@ export function handleCurriculumAndMasterAction(params: {
             : existing.prerequisiteMode || "sequential",
         prerequisiteMaterialIds: Array.isArray(patch.prerequisiteMaterialIds)
           ? patch.prerequisiteMaterialIds
-              .map(Number)
-              .filter((x) => Number.isInteger(x) && x > 0 && x !== id)
+            .map(Number)
+            .filter((x) => Number.isInteger(x) && x > 0 && x !== id)
           : existing.prerequisiteMaterialIds,
         requireQuizPass:
           patch.requireQuizPass !== undefined
@@ -3226,11 +3223,11 @@ export function handleCurriculumAndMasterAction(params: {
         zoomMeetingTitle: q.zoomMeetingTitle ? sanitizePlainText(q.zoomMeetingTitle, 200) : undefined,
         ...(createdSchedule
           ? {
-              scheduleDate: createdSchedule.startDate,
-              scheduleStartTime: createdSchedule.startTime,
-              scheduleEndTime: createdSchedule.endTime,
-              scheduleId: createdSchedule.id,
-            }
+            scheduleDate: createdSchedule.startDate,
+            scheduleStartTime: createdSchedule.startTime,
+            scheduleEndTime: createdSchedule.endTime,
+            scheduleId: createdSchedule.id,
+          }
           : {}),
       };
       const nextMats = [...nextSnapForSched.materials, created];
@@ -3305,11 +3302,11 @@ export function handleCurriculumAndMasterAction(params: {
         requiredCheckpointTitle: e.requiredCheckpointTitle ? sanitizePlainText(e.requiredCheckpointTitle, 200) : undefined,
         ...(createdSchedule
           ? {
-              scheduleDate: createdSchedule.startDate,
-              scheduleStartTime: createdSchedule.startTime,
-              scheduleEndTime: createdSchedule.endTime,
-              scheduleId: createdSchedule.id,
-            }
+            scheduleDate: createdSchedule.startDate,
+            scheduleStartTime: createdSchedule.startTime,
+            scheduleEndTime: createdSchedule.endTime,
+            scheduleId: createdSchedule.id,
+          }
           : {}),
       };
       const nextMats = [...nextSnapForSched.materials, created];
@@ -3708,19 +3705,19 @@ export function handleCurriculumAndMasterAction(params: {
       };
       const updated: TieredSchoolProgram = sessionId
         ? {
-            ...existing,
-            sessions: normalizeTieredProgramSessions(
-              (existing.sessions || []).map((s) =>
-                s.id === sessionId ? { ...s, invitedAudience: normalizedRule } : s
-              )
-            ),
-            updatedAt: formatDateTimeNow().slice(0, 10),
-          }
+          ...existing,
+          sessions: normalizeTieredProgramSessions(
+            (existing.sessions || []).map((s) =>
+              s.id === sessionId ? { ...s, invitedAudience: normalizedRule } : s
+            )
+          ),
+          updatedAt: formatDateTimeNow().slice(0, 10),
+        }
         : {
-            ...existing,
-            invitedAudience: normalizedRule,
-            updatedAt: formatDateTimeNow().slice(0, 10),
-          };
+          ...existing,
+          invitedAudience: normalizedRule,
+          updatedAt: formatDateTimeNow().slice(0, 10),
+        };
       let nextSnap: LMSStoreSnapshot = {
         ...snap,
         tieredPrograms: (snap.tieredPrograms || []).map((x) => (x.id === programId ? updated : x)),
@@ -3799,19 +3796,19 @@ export function handleCurriculumAndMasterAction(params: {
       let workingSnap = snap;
       let resolvedModId = Number(
         compRaw.moduleId ||
-          existing.linkedModuleId ||
-          targetSes.moduleIds?.[0] ||
-          workingSnap.modules.find((m) => m.ownerTrainerId === actor.id || m.createdBy === actor.id)?.id ||
-          workingSnap.modules[0]?.id ||
-          0
+        existing.linkedModuleId ||
+        targetSes.moduleIds?.[0] ||
+        workingSnap.modules.find((m) => m.ownerTrainerId === actor.id || m.createdBy === actor.id)?.id ||
+        workingSnap.modules[0]?.id ||
+        0
       );
 
       const schedulePayload = (p.schedule || null) as SyllabusScheduleInput | null;
       const wantsSchedule = Boolean(
         schedulePayload &&
-          schedulePayload.enabled !== false &&
-          schedulePayload.startDate &&
-          schedulePayload.startTime
+        schedulePayload.enabled !== false &&
+        schedulePayload.startDate &&
+        schedulePayload.startTime
       );
 
       // Ensure a valid Module exists if auto-schedule is enabled (schedules.module_id has NOT NULL FK)
@@ -3901,11 +3898,11 @@ export function handleCurriculumAndMasterAction(params: {
             passingGrade: compRaw.passingGrade,
             ...(createdSchedule
               ? {
-                  scheduleDate: createdSchedule.startDate,
-                  scheduleStartTime: createdSchedule.startTime,
-                  scheduleEndTime: createdSchedule.endTime,
-                  scheduleId: createdSchedule.id,
-                }
+                scheduleDate: createdSchedule.startDate,
+                scheduleStartTime: createdSchedule.startTime,
+                scheduleEndTime: createdSchedule.endTime,
+                scheduleId: createdSchedule.id,
+              }
               : {}),
           };
           linkedMaterialId = nextMatId;
@@ -3947,13 +3944,13 @@ export function handleCurriculumAndMasterAction(params: {
         zoomMeetingTitle: compRaw.zoomMeetingTitle,
         ...(createdSchedule
           ? {
-              scheduleDate: createdSchedule.startDate,
-              scheduleEndDate: createdSchedule.endDate,
-              scheduleStartTime: createdSchedule.startTime,
-              scheduleEndTime: createdSchedule.endTime,
-              scheduleMethod: createdSchedule.method,
-              scheduleId: createdSchedule.id,
-            }
+            scheduleDate: createdSchedule.startDate,
+            scheduleEndDate: createdSchedule.endDate,
+            scheduleStartTime: createdSchedule.startTime,
+            scheduleEndTime: createdSchedule.endTime,
+            scheduleMethod: createdSchedule.method,
+            scheduleId: createdSchedule.id,
+          }
           : {}),
       };
 
@@ -3979,11 +3976,11 @@ export function handleCurriculumAndMasterAction(params: {
           existing.sessions.map((s) =>
             s.id === sessionId
               ? {
-                  ...s,
-                  moduleIds: nextModIds,
-                  quizPackageIds: nextQuizIds,
-                  syllabusComponents: reorderedComps,
-                }
+                ...s,
+                moduleIds: nextModIds,
+                quizPackageIds: nextQuizIds,
+                syllabusComponents: reorderedComps,
+              }
               : s
           )
         ),
@@ -4032,11 +4029,11 @@ export function handleCurriculumAndMasterAction(params: {
           existing.sessions.map((s) =>
             s.id === sessionId
               ? {
-                  ...s,
-                  syllabusComponents: (s.syllabusComponents || [])
-                    .filter((c) => c.id !== componentId)
-                    .map((c, idx) => ({ ...c, sequenceOrder: idx + 1 })),
-                }
+                ...s,
+                syllabusComponents: (s.syllabusComponents || [])
+                  .filter((c) => c.id !== componentId)
+                  .map((c, idx) => ({ ...c, sequenceOrder: idx + 1 })),
+              }
               : s
           )
         ),
@@ -4083,28 +4080,28 @@ export function handleCurriculumAndMasterAction(params: {
           existing.sessions.map((s) =>
             s.id === sessionId
               ? {
-                  ...s,
-                  syllabusComponents: (s.syllabusComponents || []).map((c) =>
-                    c.id === componentId
-                      ? {
-                          ...c,
-                          ...patch,
-                          title:
-                            patch.title !== undefined
-                              ? sanitizePlainText(patch.title, 200) || c.title
-                              : c.title,
-                          description:
-                            patch.description !== undefined
-                              ? sanitizePlainText(patch.description, 800)
-                              : c.description,
-                          estimatedMinutes:
-                            patch.estimatedMinutes !== undefined
-                              ? normalizeOptionalMinutes(patch.estimatedMinutes, c.estimatedMinutes, 1, 600)
-                              : c.estimatedMinutes,
-                        }
-                      : c
-                  ),
-                }
+                ...s,
+                syllabusComponents: (s.syllabusComponents || []).map((c) =>
+                  c.id === componentId
+                    ? {
+                      ...c,
+                      ...patch,
+                      title:
+                        patch.title !== undefined
+                          ? sanitizePlainText(patch.title, 200) || c.title
+                          : c.title,
+                      description:
+                        patch.description !== undefined
+                          ? sanitizePlainText(patch.description, 800)
+                          : c.description,
+                      estimatedMinutes:
+                        patch.estimatedMinutes !== undefined
+                          ? normalizeOptionalMinutes(patch.estimatedMinutes, c.estimatedMinutes, 1, 600)
+                          : c.estimatedMinutes,
+                    }
+                    : c
+                ),
+              }
               : s
           )
         ),
@@ -4151,11 +4148,11 @@ export function handleCurriculumAndMasterAction(params: {
           existing.sessions.map((s) =>
             s.id === sessionId
               ? {
-                  ...s,
-                  syllabusComponents: [...(s.syllabusComponents || [])]
-                    .sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999))
-                    .map((c, idx) => ({ ...c, sequenceOrder: idx + 1 })),
-                }
+                ...s,
+                syllabusComponents: [...(s.syllabusComponents || [])]
+                  .sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999))
+                  .map((c, idx) => ({ ...c, sequenceOrder: idx + 1 })),
+              }
               : s
           )
         ),
@@ -4225,12 +4222,12 @@ export function handleCurriculumAndMasterAction(params: {
         : undefined;
       const rawRubric = Array.isArray(p.rubricCriteria)
         ? (p.rubricCriteria as RubricCriterion[]).map((rc, idx) => ({
-            id: sanitizePlainText(rc.id || `rc-${idx + 1}`, 48),
-            title: sanitizePlainText(rc.title, 120),
-            maxPoints: Math.max(1, Number(rc.maxPoints || 25)),
-            weight: Math.max(0, Math.min(100, Number(rc.weight ?? 0))),
-            description: rc.description ? sanitizePlainText(rc.description, 300) : undefined,
-          })).filter((rc) => rc.title)
+          id: sanitizePlainText(rc.id || `rc-${idx + 1}`, 48),
+          title: sanitizePlainText(rc.title, 120),
+          maxPoints: Math.max(1, Number(rc.maxPoints || 25)),
+          weight: Math.max(0, Math.min(100, Number(rc.weight ?? 0))),
+          description: rc.description ? sanitizePlainText(rc.description, 300) : undefined,
+        })).filter((rc) => rc.title)
         : undefined;
       let cleanAttachment: string | undefined;
       if (typeof p.attachmentUrl === "string" && p.attachmentUrl.trim()) {
@@ -4309,12 +4306,12 @@ export function handleCurriculumAndMasterAction(params: {
         sanitizePlainText(p.title, 200) || `${source.title} (Salinan)`;
       const linkedModuleIds = Array.isArray(p.linkedModuleIds)
         ? Array.from(
-            new Set(
-              p.linkedModuleIds
-                .map(Number)
-                .filter((x) => Number.isInteger(x) && x > 0 && snap.modules.some((m) => m.id === x))
-            )
+          new Set(
+            p.linkedModuleIds
+              .map(Number)
+              .filter((x) => Number.isInteger(x) && x > 0 && snap.modules.some((m) => m.id === x))
           )
+        )
         : [];
       if (
         linkedModuleIds.length > 0 &&
@@ -4427,10 +4424,10 @@ export function handleCurriculumAndMasterAction(params: {
                 tp.sessions.map((s) =>
                   forProg.some((t) => t.sessionId === s.id)
                     ? {
-                        ...s,
-                        quizPackageIds: Array.from(new Set([...(s.quizPackageIds || []), newPkgId])),
-                        moduleIds: Array.from(new Set([...(s.moduleIds || []), ...linkedModuleIds])),
-                      }
+                      ...s,
+                      quizPackageIds: Array.from(new Set([...(s.quizPackageIds || []), newPkgId])),
+                      moduleIds: Array.from(new Set([...(s.moduleIds || []), ...linkedModuleIds])),
+                    }
                     : s
                 )
               ),

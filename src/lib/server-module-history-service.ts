@@ -28,7 +28,6 @@ import {
 } from "./server-db";
 import { parseLibraryRowResources } from "./server-library-service";
 import {
-  formatPostgrestInList,
   supabaseDelete,
   supabaseInsert,
   SupabaseRequestError,
@@ -135,7 +134,7 @@ function sanitizeResourceUrl(input: unknown): { ok: true; url: string } | { ok: 
   if (input === undefined || input === null) return { ok: true, url: "" };
   const raw = String(input).trim();
   if (!raw) return { ok: true, url: "" };
-  if (raw.startsWith("/api/materials/file/") || raw.startsWith("/uploads/") || raw.startsWith("/meetings/")) {
+  if (raw.startsWith("/api/materials/file/") || raw.startsWith("/uploads/")) {
     if (raw.includes("..") || raw.includes("\\") || raw.startsWith("//")) {
       return { ok: false, error: "Path internal berkas tidak valid." };
     }
@@ -454,134 +453,25 @@ function normalizeResourceSnapshots(raw: unknown): {
 }
 
 async function buildModuleHistorySources(
-  actor: UserAccount,
+  _actor: UserAccount,
   snapshot: LMSStoreSnapshot
 ): Promise<ModuleHistorySourcesPayload> {
-  const [rawRooms, libRows] = await Promise.all([
-    supabaseSelectLimited<{
-      id: string;
-      room_name: string;
-      room_description: string;
-      room_code: string;
-      created_by: string;
-      host_user_id: string;
-      room_status: "scheduled" | "active" | "ended";
-      room_visibility: "public" | "private";
-      allowed_user_ids_json: string;
-      scheduled_for: string | null;
-      created_at: string;
-      started_at: string | null;
-      ended_at: string | null;
-    }>("virtual_rooms", {
-      order: "created_at.desc",
-      limit: 150,
-    }),
-    supabaseSelectAll<{
-      id: number;
-      title: string;
-      category: string;
-      division: string;
-      restricted_to_division: number;
-      content_url: string;
-      file_name: string | null;
-      content_body: string;
-      view_count: number;
-      updated_at: string;
-    }>("library_items", {
-      order: "is_pinned.desc,updated_at.desc,id.desc",
-    }),
-  ]);
+  const libRows = await supabaseSelectAll<{
+    id: number;
+    title: string;
+    category: string;
+    division: string;
+    restricted_to_division: number;
+    content_url: string;
+    file_name: string | null;
+    content_body: string;
+    view_count: number;
+    updated_at: string;
+  }>("library_items", {
+    order: "is_pinned.desc,updated_at.desc,id.desc",
+  });
 
-  const userNameMap = new Map(snapshot.users.map((u) => [u.id, u.fullName]));
-
-  let visibleRooms = rawRooms;
-  const roomIds = rawRooms.map((r) => r.id);
-  const participantsByRoom = new Map<
-    string,
-    Array<{ userId: string; displayName: string; status: string; joinedAt: string | null }>
-  >();
-  const msgCountByRoom = new Map<string, number>();
-
-  if (roomIds.length > 0) {
-    const [partRows, msgRows] = await Promise.all([
-      supabaseSelectAll<{
-        room_id: string;
-        user_id: string;
-        display_name: string;
-        participant_status: string;
-        joined_at: string | null;
-      }>("virtual_room_participants", {
-        select: "room_id,user_id,display_name,participant_status,joined_at",
-        filters: [["room_id", formatPostgrestInList(roomIds)]],
-      }),
-      supabaseSelectAll<{ room_id: string }>("virtual_room_messages", {
-        select: "room_id",
-        filters: [["room_id", formatPostgrestInList(roomIds)]],
-      }),
-    ]);
-
-    for (const p of partRows) {
-      const list = participantsByRoom.get(p.room_id) || [];
-      list.push({
-        userId: p.user_id,
-        displayName: p.display_name,
-        status: p.participant_status,
-        joinedAt: p.joined_at,
-      });
-      participantsByRoom.set(p.room_id, list);
-    }
-    for (const m of msgRows) {
-      msgCountByRoom.set(m.room_id, (msgCountByRoom.get(m.room_id) || 0) + 1);
-    }
-
-    if (actor.role !== "kepala_admin") {
-      visibleRooms = rawRooms.filter((r) => {
-        if (r.room_visibility === "public") return true;
-        if (r.created_by === actor.id || r.host_user_id === actor.id) return true;
-        const allowedIds = parseJsonArray<string>(r.allowed_user_ids_json);
-        if (allowedIds.includes(actor.id)) return true;
-        const parts = participantsByRoom.get(r.id) || [];
-        return parts.some((p) => p.userId === actor.id && p.status !== "rejected");
-      });
-    }
-  }
-
-  const statusOrder: Record<string, number> = { ended: 0, active: 1, scheduled: 2 };
-  const meetings: HistoryMeetingSourceItem[] = [...visibleRooms]
-    .sort((a, b) => {
-      const sa = statusOrder[a.room_status] ?? 3;
-      const sb = statusOrder[b.room_status] ?? 3;
-      if (sa !== sb) return sa - sb;
-      return (b.ended_at || b.created_at).localeCompare(a.ended_at || a.created_at);
-    })
-    .map((r) => {
-      const parts = participantsByRoom.get(r.id) || [];
-      const joined = parts.filter(
-        (p) =>
-          Boolean(p.joinedAt) ||
-          p.status === "joined" ||
-          p.status === "left" ||
-          p.status === "admitted"
-      );
-      const uniqueNames = Array.from(
-        new Set(joined.map((p) => p.displayName.trim()).filter(Boolean))
-      ).slice(0, 25);
-
-      return {
-        id: r.id,
-        roomCode: r.room_code,
-        roomName: r.room_name,
-        roomDescription: r.room_description || "",
-        roomStatus: r.room_status,
-        hostName: userNameMap.get(r.host_user_id) || r.host_user_id,
-        startedAt: r.started_at,
-        endedAt: r.ended_at,
-        createdAt: r.created_at,
-        joinedParticipantCount: uniqueNames.length || joined.length,
-        participantNames: uniqueNames,
-        messageCount: msgCountByRoom.get(r.id) || 0,
-      };
-    });
+  const meetings: HistoryMeetingSourceItem[] = [];
 
   // Quizzes + Submission stats
   const quizzes: HistoryQuizSourceItem[] = snapshot.quizPackages.map((pkg) => {
@@ -805,7 +695,7 @@ export async function createModuleTrainingHistory(
       ok: false,
       status: 400,
       error:
-        "Pilih minimal 1 Kelas Online selesai, Quiz, atau Video/PDF/Tutorial (atau isi ringkasan minimal 5 karakter).",
+        "Pilih minimal 1 Quiz atau Video/PDF/Tutorial (atau isi ringkasan minimal 5 karakter).",
     };
   }
 

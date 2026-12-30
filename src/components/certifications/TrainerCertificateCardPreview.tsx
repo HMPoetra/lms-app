@@ -135,12 +135,20 @@ export const TrainerCertificateCardPreview: React.FC<TrainerCertificateCardPrevi
             />
           </svg>
 
-          <p
-            className="text-[1.14em] font-bold uppercase tracking-wide text-slate-950 leading-snug pt-[0.2em]"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            {d.materialAndDateLine}
-          </p>
+          <div className="space-y-[0.18em] pt-[0.2em]">
+            <p
+              className="text-[1.14em] font-bold uppercase tracking-wide text-slate-950 leading-snug"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              {d.materialUpper}
+            </p>
+            <p
+              className="text-[0.98em] font-bold uppercase tracking-wide text-slate-900 leading-snug whitespace-nowrap"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              ({d.trainingDateUpper})
+            </p>
+          </div>
 
           <p className="text-[1.06em] font-medium uppercase tracking-wide text-slate-900 leading-snug">
             {d.roleAndProgramLine}
@@ -170,17 +178,19 @@ export const TrainerCertificateCardPreview: React.FC<TrainerCertificateCardPrevi
           </div>
 
           {/* Bottom-Right: QR Verification Block tucked cleanly inside chevron clearance */}
-          <div className="absolute right-[13.5%] bottom-[2em] flex flex-col items-center text-center">
-            <div className="inline-flex flex-col items-center bg-white/95 border border-slate-200 rounded-lg p-[0.42em] shadow-sm">
-              <QrCodeSvg value={verifyUrl} size={compact ? 64 : 76} className="w-[4.7em] h-[4.7em]" />
-              <span className="mt-[0.28em] font-mono text-[0.55em] font-bold text-slate-800 tracking-tight">
-                {cert.verificationCode}
-              </span>
-              <span className="text-[0.5em] font-medium text-slate-500">
-                Scan QR Verifikasi
-              </span>
+          {d.showQrCode && (
+            <div className="absolute right-[13.5%] bottom-[2em] flex flex-col items-center text-center">
+              <div className="inline-flex flex-col items-center bg-white/95 border border-slate-200 rounded-lg p-[0.42em] shadow-sm">
+                <QrCodeSvg value={verifyUrl} size={compact ? 64 : 76} className="w-[4.7em] h-[4.7em]" />
+                <span className="mt-[0.28em] font-mono text-[0.55em] font-bold text-slate-800 tracking-tight">
+                  {cert.verificationCode}
+                </span>
+                <span className="text-[0.5em] font-medium text-slate-500">
+                  Scan QR Verifikasi
+                </span>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
 

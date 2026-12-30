@@ -961,6 +961,7 @@ CREATE TABLE IF NOT EXISTS certification.trainer_certifications (
   role_statement VARCHAR(200) DEFAULT 'AS THE KEYNOTE SPEAKER IN',
   signer_name VARCHAR(160) DEFAULT 'DEMAZ HADI',
   signer_title VARCHAR(160) DEFAULT 'Training Center Manager',
+  show_qr_code SMALLINT NOT NULL DEFAULT 1,
   certificate_image_mime VARCHAR(64),
   certificate_image_url TEXT,
   certificate_image_data BYTEA,

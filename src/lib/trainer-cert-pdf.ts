@@ -205,18 +205,21 @@ export async function generateTrainerCertificationPdfBytes(params: {
     { x: divX, y: divY, scale: dividerScale, color: slate900 }
   );
 
-  // Topic & Training Date Headline + Role & Program + Missing Spec Info
-  const headlineLines = wrapTextLines(d.materialAndDateLine, 72).slice(0, 2);
-  let cursorY = pageHeight - 270;
-  for (const line of headlineLines) {
-    drawCentered(line, cursorY, 12.5, fontSansBold, slate900);
+  // Topic Headline, Training Date (separate line so date never wraps awkwardly), & Role/Program
+  const materialLines = wrapTextLines(d.materialUpper, 66).slice(0, 2);
+  let cursorY = pageHeight - 266;
+  for (const line of materialLines) {
+    drawCentered(line, cursorY, 12.2, fontSansBold, slate900);
     cursorY -= 16;
   }
 
+  drawCentered(`(${d.trainingDateUpper})`, cursorY, 11, fontSansBold, slate900);
+  cursorY -= 17;
+
   const roleLines = wrapTextLines(d.roleAndProgramLine, 78).slice(0, 2);
   for (const line of roleLines) {
-    drawCentered(line, cursorY, 11.5, fontSans, slate900);
-    cursorY -= 15;
+    drawCentered(line, cursorY, 11, fontSans, slate900);
+    cursorY -= 14.5;
   }
 
   // Organizer & Issue Date Block
@@ -235,57 +238,59 @@ export async function generateTrainerCertificationPdfBytes(params: {
   drawCentered(d.signerTitle, 42, 10.5, fontSansOblique, slate700);
 
   // Bottom-Right Safe Zone: Vector QR Verification Frame tucked inside mirrored right chevron clearance (x < 840)
-  const qr = generateQrMatrix(verifyUrl);
-  const qrDrawSize = 66;
-  const qrOriginX = 760;
-  const qrOriginY = 38;
-  const totalCells = qr.size + 4;
-  const cellSize = qrDrawSize / totalCells;
+  if (d.showQrCode) {
+    const qr = generateQrMatrix(verifyUrl);
+    const qrDrawSize = 66;
+    const qrOriginX = 760;
+    const qrOriginY = 38;
+    const totalCells = qr.size + 4;
+    const cellSize = qrDrawSize / totalCells;
 
-  page.drawRectangle({
-    x: qrOriginX - 5,
-    y: qrOriginY - 22,
-    width: qrDrawSize + 10,
-    height: qrDrawSize + 27,
-    color: rgb(1, 1, 1),
-    borderColor: slate300,
-    borderWidth: 0.75,
-  });
+    page.drawRectangle({
+      x: qrOriginX - 5,
+      y: qrOriginY - 22,
+      width: qrDrawSize + 10,
+      height: qrDrawSize + 27,
+      color: rgb(1, 1, 1),
+      borderColor: slate300,
+      borderWidth: 0.75,
+    });
 
-  for (let r = 0; r < qr.size; r += 1) {
-    for (let c = 0; c < qr.size; c += 1) {
-      if (qr.modules[r][c]) {
-        const px = qrOriginX + (c + 2) * cellSize;
-        const py = qrOriginY + qrDrawSize - (r + 3) * cellSize;
-        page.drawRectangle({
-          x: px,
-          y: py,
-          width: cellSize + 0.15,
-          height: cellSize + 0.15,
-          color: slate900,
-        });
+    for (let r = 0; r < qr.size; r += 1) {
+      for (let c = 0; c < qr.size; c += 1) {
+        if (qr.modules[r][c]) {
+          const px = qrOriginX + (c + 2) * cellSize;
+          const py = qrOriginY + qrDrawSize - (r + 3) * cellSize;
+          page.drawRectangle({
+            x: px,
+            y: py,
+            width: cellSize + 0.15,
+            height: cellSize + 0.15,
+            color: slate900,
+          });
+        }
       }
     }
-  }
 
-  const codeText = toWinAnsiSafe(cert.verificationCode);
-  const codeW = fontMono.widthOfTextAtSize(codeText, 6.4);
-  page.drawText(codeText, {
-    x: qrOriginX + (qrDrawSize - codeW) / 2,
-    y: qrOriginY - 8,
-    size: 6.4,
-    font: fontMono,
-    color: slate900,
-  });
-  const scanLabel = "Scan QR Verifikasi";
-  const scanW = fontSans.widthOfTextAtSize(scanLabel, 6);
-  page.drawText(scanLabel, {
-    x: qrOriginX + (qrDrawSize - scanW) / 2,
-    y: qrOriginY - 17,
-    size: 6,
-    font: fontSans,
-    color: slate600,
-  });
+    const codeText = toWinAnsiSafe(cert.verificationCode);
+    const codeW = fontMono.widthOfTextAtSize(codeText, 6.4);
+    page.drawText(codeText, {
+      x: qrOriginX + (qrDrawSize - codeW) / 2,
+      y: qrOriginY - 8,
+      size: 6.4,
+      font: fontMono,
+      color: slate900,
+    });
+    const scanLabel = "Scan QR Verifikasi";
+    const scanW = fontSans.widthOfTextAtSize(scanLabel, 6);
+    page.drawText(scanLabel, {
+      x: qrOriginX + (qrDrawSize - scanW) / 2,
+      y: qrOriginY - 17,
+      size: 6,
+      font: fontSans,
+      color: slate600,
+    });
+  }
 
   // High-Contrast Revoked Watermark Overlay
   if (isRevoked) {

@@ -8,12 +8,14 @@ import { ALLOWED_USER_ROLES } from "@/lib/lms-validation";
 import { UserRole } from "@/lib/lms-types";
 import { isPublicQuizCodeEntryPage } from "@/lib/public-routes";
 
-const PUBLIC_PATHS = new Set(["/", "/login", "/certifications/verify"]);
+const PUBLIC_PATHS = new Set(["/", "/login", "/certifications/verify", "/terms-policy"]);
 const PUBLIC_API_PREFIXES = [
   "/api/health",
   "/api/auth/",
+  "/api/chatbot/public",
   "/api/certificates/verify",
   "/api/trainer-certificates/verify",
+  "/api/terms-policy/pdf",
   "/api/lms/analytics",
 ];
 const PROTECTED_WORKSPACE_PREFIXES = [
@@ -26,8 +28,6 @@ const PROTECTED_WORKSPACE_PREFIXES = [
   "/certifications",
   "/assistant",
   "/schedule",
-  "/meetings",
-  "/kelas-online-local",
   "/library",
   "/users",
   "/users-data",
@@ -256,7 +256,6 @@ export async function middleware(request: NextRequest) {
 
   if (
     pathname.startsWith("/api/lms/") ||
-    pathname.startsWith("/api/meetings") ||
     pathname.startsWith("/api/quiz/public") ||
     pathname.startsWith("/api/quiz/live") ||
     pathname.startsWith("/api/materials") ||

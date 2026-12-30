@@ -503,14 +503,23 @@ export default function BulkUsersImportPage() {
               Hanya memerlukan <strong>Nama Lengkap</strong> dan <strong>Status Peserta (Aktif / Nonaktif)</strong>. Seluruh kelengkapan profil kepegawaian (Gender, NIK, Jabatan, Level, Penempatan, Perusahaan) dilengkapi saat login pertama.
             </p>
           </div>
-          <Link
-            href="/users"
-            onClick={() => dispatchNavigationStart("/users")}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shrink-0"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Kembali ke Daftar Pengguna</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href="/users/create"
+              onClick={() => dispatchNavigationStart("/users/create")}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 shrink-0"
+            >
+              <span>Mode Manual (1 Pengguna)</span>
+            </Link>
+            <Link
+              href="/users"
+              onClick={() => dispatchNavigationStart("/users")}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Kembali ke Daftar Pengguna</span>
+            </Link>
+          </div>
         </div>
 
         {/* Mode Switcher */}

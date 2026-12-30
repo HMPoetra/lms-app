@@ -484,30 +484,18 @@ export function validateNikInput(raw: unknown): ValidationResult<string> {
     .replace(/[\s\-]/g, "")
     .trim();
   if (!digits) {
-    return { ok: false, error: "NIK 16 digit wajib diisi." };
+    return { ok: false, error: "NIK (Nomor Induk Karyawan) 5 digit wajib diisi." };
   }
-  if (!/^\d{16}$/.test(digits)) {
-    return { ok: false, error: "NIK harus terdiri dari tepat 16 digit angka." };
-  }
-  if (/^(\d)\1{15}$/.test(digits)) {
-    return { ok: false, error: "Format NIK tidak valid (pola angka berulang)." };
-  }
-  const regionCode = digits.slice(0, 6);
-  const rawDay = Number(digits.slice(6, 8));
-  const month = Number(digits.slice(8, 10));
-  const serial = digits.slice(12, 16);
-  const day = rawDay > 40 ? rawDay - 40 : rawDay;
-  if (
-    regionCode === "000000" ||
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > 31 ||
-    serial === "0000"
-  ) {
+  if (!/^\d{5}$/.test(digits)) {
     return {
       ok: false,
-      error: "Struktur NIK tidak sesuai standar KTP Indonesia (wilayah/tanggal lahir/nomor urut).",
+      error: "NIK (Nomor Induk Karyawan) harus terdiri dari tepat 5 digit angka.",
+    };
+  }
+  if (digits === "00000") {
+    return {
+      ok: false,
+      error: "Format Nomor Induk Karyawan (NIK) tidak valid.",
     };
   }
   return { ok: true, data: digits };

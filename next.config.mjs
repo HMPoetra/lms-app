@@ -58,8 +58,18 @@ export default function nextConfig(phase) {
         },
       ];
     },
-    webpack: (config) => {
+    webpack: (config, { dev }) => {
       config.resolve.alias["@"] = path.resolve(process.cwd(), "src");
+      if (dev) {
+        // Keep webpack compilation cache in memory during dev to eliminate heavy .pack.gz disk churn,
+        // and explicitly ignore `.next-dev` so Watchpack never watches Next's own dev output folder.
+        config.cache = { type: "memory" };
+        config.watchOptions = {
+          ...(config.watchOptions || {}),
+          ignored:
+            /[\\/](?:\.git|\.next|\.next-dev|node_modules|database-audit|data)(?:[\\/]|$)/,
+        };
+      }
       return config;
     },
   };

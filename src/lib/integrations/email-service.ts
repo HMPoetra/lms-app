@@ -166,7 +166,7 @@ export async function sendAccountOnboardingInviteEmail(params: {
     "",
     "Langkah selanjutnya:",
     "1. Masuk ke portal LMS menggunakan kredensial awal dari Admin.",
-    "2. Lengkapi data wajib (NIK, Verifikasi Email, No. WhatsApp, Foto Profil) untuk aktivasi akun.",
+    "2. Lengkapi data wajib (NIK, No. WhatsApp, Foto Profil, dan Kata Sandi Baru) untuk aktivasi akun.",
     params.hasInitialModules
       ? "3. Modul pelatihan awal sudah ditugaskan untuk Anda dan siap diakses setelah profil aktif."
       : "3. Setelah aktif, modul pembelajaran dapat diakses sesuai penugasan Admin/Trainer.",
@@ -176,34 +176,9 @@ export async function sendAccountOnboardingInviteEmail(params: {
     <h2 style="margin:0 0 12px;font-size:18px;color:#0f172a;">Aktivasi Akun MEGAVISION LMS</h2>
     <p style="font-size:14px;line-height:1.6;">Halo <strong>${safeName}</strong>,</p>
     <p style="font-size:14px;line-height:1.6;">Akun <strong>${safeRole}</strong> Anda telah dibuat. Identitas login Anda: <code>${safeLoginId}</code>.</p>
-    <p style="font-size:14px;line-height:1.6;">Silakan login dan lengkapi profil wajib (NIK, verifikasi email, WhatsApp, dan foto profil) agar akses LMS aktif sepenuhnya.</p>
+    <p style="font-size:14px;line-height:1.6;">Silakan login dan lengkapi profil wajib (NIK, WhatsApp, foto profil, dan kata sandi baru) agar akses LMS aktif sepenuhnya.</p>
     <p style="margin:20px 0;"><a href="${safeUrl}" style="display:inline-block;padding:10px 18px;background:#2563eb;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;font-size:14px;">Buka Portal Login LMS</a></p>
     <p style="font-size:12px;color:#64748b;">Demi keamanan dan kepatuhan UU PDP, kata sandi awal tidak dikirim ulang melalui email ini.</p>
-  </div>`;
-
-  return sendTransactionalEmail({
-    to: params.to,
-    toName: params.fullName,
-    subject,
-    html,
-    text,
-  });
-}
-
-export async function sendEmailVerificationCodeEmail(params: {
-  to: string;
-  fullName: string;
-  code: string;
-}): Promise<EmailSendResult> {
-  const safeName = escapeHtmlBasic(params.fullName);
-  const safeCode = escapeHtmlBasic(params.code);
-  const subject = `Kode Verifikasi Email (${params.code}) — MEGAVISION LMS`;
-  const text = `Halo ${params.fullName},\n\nKode verifikasi email MEGAVISION LMS Anda adalah: ${params.code}\nBerlaku selama 10 menit. Jangan bagikan kode ini kepada siapa pun.`;
-  const html = `<div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0f172a;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;">
-    <h2 style="margin:0 0 12px;font-size:18px;">Verifikasi Kepemilikan Email</h2>
-    <p style="font-size:14px;line-height:1.6;">Halo <strong>${safeName}</strong>, gunakan kode berikut untuk menyelesaikan aktivasi profil LMS Anda:</p>
-    <div style="margin:18px 0;padding:14px 20px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;text-align:center;font-size:28px;font-weight:700;letter-spacing:6px;color:#1e293b;">${safeCode}</div>
-    <p style="font-size:12px;color:#64748b;">Kode berlaku 10 menit. Abaikan email ini jika Anda tidak meminta verifikasi.</p>
   </div>`;
 
   return sendTransactionalEmail({

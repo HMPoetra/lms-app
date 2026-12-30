@@ -23,6 +23,9 @@ import {
   CERT_DEFAULT_SUBTITLE,
   CERT_SERIAL_BASE_SEQ,
   CERT_SERIAL_SERIES_SUFFIX,
+  compareTrainerCertSerialDesc,
+  mergeTrainerCertCategories,
+  normalizeTrainerCertCategory,
   normalizeTrainerCertSignerName,
 } from "./certificate-format";
 import {
@@ -32,15 +35,18 @@ import {
 } from "./server-db";
 import {
   allocateAtomicSerial,
+  allocateAtomicSerialRange,
   createNotificationsInStore,
+  deleteTrainerCertificationFromStore,
   findTrainerCertificationByCodeInStore,
+  getAtomicSerialValue,
   getTrainerCertificateImageFromStore,
   listTrainerCertificationsFromStore,
   saveTrainerCertificateImageInStore,
+  setAtomicSerialValue,
   upsertTrainerCertificationInStore,
 } from "./server-enhancement-store";
 import { listModuleTrainingHistories } from "./server-module-history-service";
-import { listVisibleRoomsForUser } from "./server-meetings-service";
 import { appendAuditInSnapshot } from "./server-reconcile";
 
 export interface TrainerRequirementCheck {
@@ -164,19 +170,20 @@ function isProgramManagedByTrainer(prog: TieredSchoolProgram, trainer: UserAccou
 export async function evaluateAllTrainersEligibility(params: {
   actor: UserAccount;
   snap?: LMSStoreSnapshot;
+  existingCerts?: TrainerCertificationRecord[];
 }): Promise<TrainerCertificationEligibilityDTO[]> {
-  const snap = params.snap || (await readFullSnapshotFromDb({ forceFresh: true }));
+  const snap = params.snap || (await readFullSnapshotFromDb({ forceFresh: false }));
   const today = formatDateTimeNow().slice(0, 10);
 
-  // Use privileged system view for histories/rooms when computing metrics
-  const [historiesRes, roomsRes, existingCerts] = await Promise.all([
+  // Reuse already-fetched certs when supplied to avoid redundant DB roundtrips
+  const [historiesRes, existingCerts] = await Promise.all([
     listModuleTrainingHistories(params.actor).catch(() => null),
-    listVisibleRoomsForUser(params.actor).catch(() => []),
-    listTrainerCertificationsFromStore().catch(() => []),
+    params.existingCerts
+      ? Promise.resolve(params.existingCerts)
+      : listTrainerCertificationsFromStore().catch(() => []),
   ]);
 
   const histories = historiesRes?.ok ? historiesRes.histories : [];
-  const rooms = Array.isArray(roomsRes) ? roomsRes : [];
 
   const candidateUsers = snap.users.filter((u) => {
     if (params.actor.role === "trainer") return u.id === params.actor.id;
@@ -202,11 +209,6 @@ export async function evaluateAllTrainersEligibility(params: {
         (s.startDate && s.startDate <= today)
       );
     });
-    const completedMeetings = rooms.filter(
-      (r) =>
-        (r.hostUserId === trainer.id || r.createdBy === trainer.id) &&
-        (r.roomStatus === "ended" || r.roomStatus === "active")
-    );
     const trainerHistories = histories.filter(
       (h) =>
         h.createdBy === trainer.id ||
@@ -219,8 +221,8 @@ export async function evaluateAllTrainersEligibility(params: {
         ? 0
         : approvedMods.reduce((sum, m) => sum + Math.max(1, Number(m.standardHours || 0)), 0);
     const activityFallbackHours =
-      scheduleHours === 0 && (completedMeetings.length > 0 || trainerHistories.length > 0)
-        ? Math.max(2, completedMeetings.length * 2 + trainerHistories.length * 2)
+      scheduleHours === 0 && trainerHistories.length > 0
+        ? Math.max(2, trainerHistories.length * 2)
         : 0;
     const totalHoursDelivered = Math.round(
       Math.max(scheduleHours, moduleBaselineHours, activityFallbackHours)
@@ -229,15 +231,14 @@ export async function evaluateAllTrainersEligibility(params: {
     const summary: TrainerCertificationActivitySummary = {
       approvedModules: approvedMods.length + approvedProgs.length,
       completedSchedules: completedScheds.length,
-      completedMeetings: completedMeetings.length,
+      completedMeetings: 0,
       recordedHistories: trainerHistories.length,
       totalHoursDelivered,
     };
 
     const reqActive = trainer.isActive;
     const reqApprovedContent = approvedMods.length + approvedProgs.length >= 1;
-    const reqDelivery =
-      completedScheds.length + completedMeetings.length + trainerHistories.length >= 1;
+    const reqDelivery = completedScheds.length + trainerHistories.length >= 1;
 
     const requirements: TrainerRequirementCheck[] = [
       {
@@ -256,8 +257,8 @@ export async function evaluateAllTrainersEligibility(params: {
       },
       {
         key: "delivery_evidence",
-        label: "Pelaksanaan Sesi / Kelas / History Pelatihan",
-        current: completedScheds.length + completedMeetings.length + trainerHistories.length,
+        label: "Pelaksanaan Sesi / History Pelatihan",
+        current: completedScheds.length + trainerHistories.length,
         required: "Min. 1 Sesi Terlaksana",
         met: reqDelivery,
       },
@@ -301,47 +302,86 @@ export async function evaluateAllTrainersEligibility(params: {
   });
 }
 
+function computeMaxSerTcdSeq(certs: TrainerCertificationRecord[]): number {
+  let maxSeq = CERT_SERIAL_BASE_SEQ;
+  for (const cert of certs) {
+    const normNo = String(cert.certificateNumber || "").trim().toUpperCase();
+    const m = normNo.match(/^(\d+)\/SER-TCD\//i);
+    if (m) {
+      const parsedSeq = Number(m[1]);
+      if (Number.isInteger(parsedSeq) && parsedSeq > maxSeq) {
+        maxSeq = parsedSeq;
+      }
+    }
+  }
+  return maxSeq;
+}
+
 export async function listTrainerCertificatesForActor(params: {
   actor: UserAccount;
   search?: string;
+  category?: string;
+  mode?: "full" | "bulk";
 }): Promise<{
   certificates: TrainerCertificationRecord[];
   eligibility: TrainerCertificationEligibilityDTO[];
   catalog: TrainerCertificationCatalogDTO;
+  nextAutoSerial: string;
+  categories: string[];
 }> {
-  const [snap, storeCerts] = await Promise.all([
+  const [snap, storeCerts, persistedCounter] = await Promise.all([
     readFullSnapshotFromDb({ forceFresh: false }),
     listTrainerCertificationsFromStore(),
+    getAtomicSerialValue("lms_trainer_cert_serial_ser_tcd_v1"),
   ]);
 
   const byId = new Map<string, TrainerCertificationRecord>();
   for (const c of snap.trainerCertifications || []) byId.set(c.id, c);
   for (const c of storeCerts) byId.set(c.id, c);
 
-  let allCerts = Array.from(byId.values()).sort((a, b) =>
-    b.issuedAt.localeCompare(a.issuedAt)
-  );
+  const unfilteredCerts = Array.from(byId.values())
+    .map((c) => ({ ...c, category: normalizeTrainerCertCategory(c.category) }))
+    .sort(compareTrainerCertSerialDesc);
+  const maxExistingSeq = computeMaxSerTcdSeq(unfilteredCerts);
+  const nextSeq = Math.max(CERT_SERIAL_BASE_SEQ, maxExistingSeq, persistedCounter) + 1;
+  const nextAutoSerial = `${String(nextSeq).padStart(3, "0")}/${CERT_SERIAL_SERIES_SUFFIX}`;
+  const categories = mergeTrainerCertCategories(unfilteredCerts.map((c) => c.category));
+
+  let allCerts = unfilteredCerts;
   if (params.actor.role === "trainer") {
     allCerts = allCerts.filter((c) => c.trainerId === params.actor.id);
+  }
+
+  const catFilter = String(params.category || "").trim().toLowerCase();
+  if (catFilter && catFilter !== "all") {
+    allCerts = allCerts.filter(
+      (c) => normalizeTrainerCertCategory(c.category).toLowerCase() === catFilter
+    );
   }
 
   const q = String(params.search || "").trim().toLowerCase();
   if (q) {
     allCerts = allCerts.filter((c) => {
-      const hay = `${c.trainerName} ${c.certificateNumber} ${c.verificationCode} ${c.programTitle} ${c.materialTitle} ${c.positionTitle} ${c.organizationName || ""}`.toLowerCase();
+      const hay = `${c.trainerName} ${c.category || ""} ${c.certificateNumber} ${c.verificationCode} ${c.programTitle} ${c.materialTitle} ${c.positionTitle} ${c.organizationName || ""}`.toLowerCase();
       return hay.includes(q);
     });
   }
 
-  const eligibility = await evaluateAllTrainersEligibility({
-    actor: params.actor,
-    snap,
-  });
+  const eligibility =
+    params.mode === "bulk"
+      ? []
+      : await evaluateAllTrainersEligibility({
+          actor: params.actor,
+          snap,
+          existingCerts: unfilteredCerts,
+        });
 
   return {
     certificates: allCerts,
     eligibility,
     catalog: buildTrainerCertCatalog(snap),
+    nextAutoSerial,
+    categories,
   };
 }
 
@@ -359,6 +399,7 @@ export async function issueTrainerCertificate(params: {
   positionTitle?: string;
   moduleId?: number;
   programId?: number;
+  category?: string;
   programTitle?: string;
   programUrl?: string;
   materialTitle?: string;
@@ -372,6 +413,7 @@ export async function issueTrainerCertificate(params: {
   roleStatement?: string;
   signerName?: string;
   signerTitle?: string;
+  showQrCode?: boolean;
 }): Promise<
   | { ok: true; certificate: TrainerCertificationRecord }
   | { ok: false; status: number; error: string }
@@ -541,6 +583,7 @@ export async function issueTrainerCertificate(params: {
     isCustomSpeaker: isCustomSpeaker || undefined,
     programId: targetProg?.id,
     moduleId: targetMod?.id,
+    category: normalizeTrainerCertCategory(sanitizePlainText(params.category, 100)),
     programTitle,
     programUrl: cleanProgramUrl,
     materialTitle,
@@ -562,6 +605,7 @@ export async function issueTrainerCertificate(params: {
     ),
     signerTitle:
       sanitizePlainText(params.signerTitle, 160) || CERT_DEFAULT_SIGNER_TITLE,
+    showQrCode: params.showQrCode !== false,
     status: "valid",
     activitySummary: matchedElig?.summary || {
       approvedModules: targetMod || targetProg ? 1 : 0,
@@ -620,6 +664,7 @@ export async function updateTrainerCertificate(params: {
   positionTitle?: string;
   moduleId?: number | null;
   programId?: number | null;
+  category?: string;
   programTitle?: string;
   programUrl?: string;
   materialTitle?: string;
@@ -633,6 +678,7 @@ export async function updateTrainerCertificate(params: {
   roleStatement?: string;
   signerName?: string;
   signerTitle?: string;
+  showQrCode?: boolean;
 }): Promise<
   | { ok: true; certificate: TrainerCertificationRecord }
   | { ok: false; status: number; error: string }
@@ -725,6 +771,10 @@ export async function updateTrainerCertificate(params: {
         : existing.positionTitle,
     programId: params.programId === null ? undefined : params.programId ?? existing.programId,
     moduleId: params.moduleId === null ? undefined : params.moduleId ?? existing.moduleId,
+    category:
+      params.category !== undefined
+        ? normalizeTrainerCertCategory(sanitizePlainText(params.category, 100))
+        : normalizeTrainerCertCategory(existing.category),
     programTitle: nextProgramTitle,
     programUrl: nextProgramUrl,
     materialTitle: nextMaterialTitle,
@@ -765,6 +815,10 @@ export async function updateTrainerCertificate(params: {
       params.signerTitle !== undefined
         ? sanitizePlainText(params.signerTitle, 160) || CERT_DEFAULT_SIGNER_TITLE
         : existing.signerTitle,
+    showQrCode:
+      params.showQrCode !== undefined
+        ? Boolean(params.showQrCode)
+        : existing.showQrCode !== false,
   };
 
   await upsertTrainerCertificationInStore(updated);
@@ -959,6 +1013,7 @@ export async function verifyTrainerCertificateByCode(codeOrNumber: string): Prom
     organizationName?: string;
     organizerText?: string;
     issuedAt: string;
+    showQrCode: boolean;
     status: "valid" | "revoked";
     revokedAt?: string;
     revokedReason?: string;
@@ -1005,6 +1060,7 @@ export async function verifyTrainerCertificateByCode(codeOrNumber: string): Prom
       organizationName: match.organizationName,
       organizerText: match.organizerText,
       issuedAt: match.issuedAt,
+      showQrCode: match.showQrCode !== false,
       status: match.status,
       revokedAt: match.revokedAt,
       revokedReason: match.revokedReason,
@@ -1105,4 +1161,389 @@ export async function getTrainerCertificateImage(params: {
   if (!img) return null;
   if (params.actor.role === "trainee") return null;
   return img;
+}
+
+export interface BulkTrainerCertificateRowInput {
+  trainerName: string;
+  category?: string;
+  programTitle: string;
+  materialTitle: string;
+  trainingDate: string;
+  issuedAt?: string;
+  showQrCode?: boolean;
+}
+
+export async function issueTrainerCertificatesBulk(params: {
+  actor: UserAccount;
+  items: ReadonlyArray<BulkTrainerCertificateRowInput>;
+  sharedDefaults?: {
+    category?: string;
+    showQrCode?: boolean;
+    certificateSubtitle?: string;
+    organizationName?: string;
+    organizerText?: string;
+    roleStatement?: string;
+    signerName?: string;
+    signerTitle?: string;
+  };
+}): Promise<
+  | { ok: true; issuedCount: number; certificates: TrainerCertificationRecord[] }
+  | { ok: false; status: number; error: string }
+> {
+  if (!hasPermission(params.actor.role, "issue_trainer_certificate")) {
+    return {
+      ok: false,
+      status: 403,
+      error: "Anda tidak memiliki izin menerbitkan sertifikat pemateri secara bulk.",
+    };
+  }
+  if (!Array.isArray(params.items) || params.items.length === 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Minimal 1 baris data sertifikat pemateri wajib diisi.",
+    };
+  }
+  if (params.items.length > 100) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Maksimal 100 sertifikat per proses bulk agar transaksi database tetap aman.",
+    };
+  }
+
+  const nowFull = formatDateTimeNow();
+  const todayIso = nowFull.slice(0, 10) || "2026-12-29";
+  const normalizedRows: Array<{
+    trainerName: string;
+    category: string;
+    programTitle: string;
+    materialTitle: string;
+    trainingDate: string;
+    issuedAt: string;
+    showQrCode: boolean;
+  }> = [];
+
+  for (let i = 0; i < params.items.length; i += 1) {
+    const row = params.items[i];
+    const rowNo = i + 1;
+    const trainerName = sanitizePlainText(row?.trainerName, 160);
+    const category = normalizeTrainerCertCategory(
+      sanitizePlainText(row?.category, 100) ||
+        sanitizePlainText(params.sharedDefaults?.category, 100)
+    );
+    const programTitle = sanitizePlainText(row?.programTitle, 200);
+    const materialTitle = sanitizePlainText(row?.materialTitle, 200);
+    const trainingDate = sanitizePlainText(row?.trainingDate, 32);
+    const issuedAt = normalizeCustomCertDate(row?.issuedAt, todayIso);
+
+    if (!trainerName || !programTitle || !materialTitle || !trainingDate) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Baris #${rowNo} belum lengkap: Nama Pemateri, Nama Program, Judul, dan Tanggal Pematerian wajib diisi.`,
+      };
+    }
+
+    normalizedRows.push({
+      trainerName,
+      category,
+      programTitle,
+      materialTitle,
+      trainingDate,
+      issuedAt,
+      showQrCode:
+        row?.showQrCode !== undefined
+          ? Boolean(row.showQrCode)
+          : params.sharedDefaults?.showQrCode !== false,
+    });
+  }
+
+  const [snap, storeCerts] = await Promise.all([
+    readFullSnapshotFromDb({ forceFresh: true }),
+    listTrainerCertificationsFromStore(),
+  ]);
+  const existingAll = [
+    ...(snap.trainerCertifications || []),
+    ...storeCerts,
+  ];
+
+  let maxSerTcdSeq = CERT_SERIAL_BASE_SEQ;
+  const existingNumberSet = new Set<string>();
+  for (const existingCert of existingAll) {
+    const normNo = String(existingCert.certificateNumber || "")
+      .trim()
+      .toUpperCase();
+    if (normNo) existingNumberSet.add(normNo);
+    const m = normNo.match(/^(\d+)\/SER-TCD\//i);
+    if (m) {
+      const parsedSeq = Number(m[1]);
+      if (Number.isInteger(parsedSeq) && parsedSeq > maxSerTcdSeq) {
+        maxSerTcdSeq = parsedSeq;
+      }
+    }
+  }
+
+  const shared = params.sharedDefaults || {};
+  const subtitle =
+    sanitizePlainText(shared.certificateSubtitle, 120) || CERT_DEFAULT_SUBTITLE;
+  const organizationName =
+    sanitizePlainText(shared.organizationName, 200) || CERT_DEFAULT_ORGANIZATION;
+  const organizerText =
+    sanitizePlainText(shared.organizerText, 240) || CERT_DEFAULT_ORGANIZER;
+  const roleStatement =
+    sanitizePlainText(shared.roleStatement, 200) || CERT_DEFAULT_ROLE_STATEMENT;
+  const signerName = normalizeTrainerCertSignerName(
+    sanitizePlainText(shared.signerName, 160)
+  );
+  const signerTitle =
+    sanitizePlainText(shared.signerTitle, 160) || CERT_DEFAULT_SIGNER_TITLE;
+
+  const startSeq = await allocateAtomicSerialRange(
+    "lms_trainer_cert_serial_ser_tcd_v1",
+    normalizedRows.length,
+    maxSerTcdSeq + 1
+  );
+
+  const createdRecords: TrainerCertificationRecord[] = [];
+  let cursorSeq = startSeq;
+  for (let i = 0; i < normalizedRows.length; i += 1) {
+    const row = normalizedRows[i];
+    let seq = Math.max(cursorSeq, maxSerTcdSeq + 1);
+    let candidateNo = `${String(seq).padStart(3, "0")}/${CERT_SERIAL_SERIES_SUFFIX}`;
+    while (existingNumberSet.has(candidateNo.toUpperCase())) {
+      seq += 1;
+      candidateNo = `${String(seq).padStart(3, "0")}/${CERT_SERIAL_SERIES_SUFFIX}`;
+    }
+    maxSerTcdSeq = seq;
+    cursorSeq = seq + 1;
+    existingNumberSet.add(candidateNo.toUpperCase());
+
+    const verificationCode = `TC-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;
+    const record: TrainerCertificationRecord = {
+      id: `tcert-${Date.now()}-${i}-${crypto.randomBytes(3).toString("hex")}`,
+      certificateNumber: candidateNo,
+      verificationCode,
+      trainerId: params.actor.id,
+      trainerName: row.trainerName,
+      positionTitle: "",
+      isCustomSpeaker: true,
+      category: row.category,
+      programTitle: row.programTitle,
+      materialTitle: row.materialTitle,
+      trainingDate: row.trainingDate,
+      durationHours: 0,
+      issuerId: params.actor.id,
+      issuerName: params.actor.fullName,
+      issuedAt: row.issuedAt,
+      certificateSubtitle: subtitle,
+      organizationName,
+      organizerText,
+      roleStatement,
+      signerName,
+      signerTitle,
+      showQrCode: row.showQrCode,
+      status: "valid",
+      activitySummary: {
+        approvedModules: 0,
+        completedSchedules: 1,
+        completedMeetings: 0,
+        recordedHistories: 0,
+        totalHoursDelivered: 0,
+      },
+      createdAt: nowFull,
+    };
+
+    await upsertTrainerCertificationInStore(record);
+    createdRecords.push(record);
+  }
+
+  if (maxSerTcdSeq >= startSeq + normalizedRows.length) {
+    await setAtomicSerialValue("lms_trainer_cert_serial_ser_tcd_v1", maxSerTcdSeq).catch(
+      () => undefined
+    );
+  }
+
+  const createdIds = new Set(createdRecords.map((r) => r.id));
+  const nextSnap: LMSStoreSnapshot = {
+    ...snap,
+    trainerCertifications: [
+      ...(snap.trainerCertifications || []).filter((x) => !createdIds.has(x.id)),
+      ...createdRecords,
+    ],
+    auditLogs: appendAuditInSnapshot(
+      snap,
+      params.actor,
+      "ISSUE_TRAINER_CERTIFICATE_BULK",
+      "trainer_certifications",
+      {},
+      {
+        issuedCount: createdRecords.length,
+        numbers: createdRecords.map((c) => c.certificateNumber),
+      },
+      createdRecords[0]?.id || "bulk",
+      `Menerbitkan ${createdRecords.length} sertifikat pemateri secara bulk (${createdRecords[0]?.certificateNumber} s.d. ${createdRecords[createdRecords.length - 1]?.certificateNumber})`
+    ),
+  };
+  await writeSnapshotIntoDb(nextSnap, undefined, snap);
+  commitSnapshotCache(nextSnap);
+
+  return {
+    ok: true,
+    issuedCount: createdRecords.length,
+    certificates: createdRecords,
+  };
+}
+
+export async function toggleTrainerCertificateQr(params: {
+  actor: UserAccount;
+  certId: string;
+  showQrCode?: boolean;
+}): Promise<
+  | { ok: true; certificate: TrainerCertificationRecord }
+  | { ok: false; status: number; error: string }
+> {
+  if (!hasPermission(params.actor.role, "issue_trainer_certificate")) {
+    return {
+      ok: false,
+      status: 403,
+      error: "Anda tidak memiliki izin mengubah pengaturan QR Code sertifikat pemateri.",
+    };
+  }
+
+  const [snap, storeCerts] = await Promise.all([
+    readFullSnapshotFromDb({ forceFresh: true }),
+    listTrainerCertificationsFromStore(),
+  ]);
+  const existing =
+    storeCerts.find((c) => c.id === params.certId) ||
+    (snap.trainerCertifications || []).find((c) => c.id === params.certId);
+  if (!existing) {
+    return { ok: false, status: 404, error: "Sertifikat pemateri tidak ditemukan." };
+  }
+  if (
+    params.actor.role === "trainer" &&
+    existing.trainerId !== params.actor.id &&
+    existing.issuerId !== params.actor.id
+  ) {
+    return {
+      ok: false,
+      status: 403,
+      error: "Trainer hanya dapat mengatur QR sertifikat miliknya.",
+    };
+  }
+
+  const nextShowQr =
+    params.showQrCode !== undefined
+      ? Boolean(params.showQrCode)
+      : existing.showQrCode === false;
+
+  const updated: TrainerCertificationRecord = {
+    ...existing,
+    showQrCode: nextShowQr,
+  };
+  await upsertTrainerCertificationInStore(updated);
+
+  const nextSnap: LMSStoreSnapshot = {
+    ...snap,
+    trainerCertifications: [
+      ...(snap.trainerCertifications || []).filter((x) => x.id !== updated.id),
+      updated,
+    ],
+    auditLogs: appendAuditInSnapshot(
+      snap,
+      params.actor,
+      "TOGGLE_TRAINER_CERTIFICATE_QR",
+      "trainer_certifications",
+      { showQrCode: existing.showQrCode !== false },
+      { showQrCode: nextShowQr },
+      updated.id,
+      `${nextShowQr ? "Mengaktifkan" : "Menonaktifkan"} QR Code pada sertifikat ${updated.certificateNumber}`
+    ),
+  };
+  await writeSnapshotIntoDb(nextSnap, undefined, snap);
+  commitSnapshotCache(nextSnap);
+
+  return { ok: true, certificate: updated };
+}
+
+export async function deleteTrainerCertificate(params: {
+  actor: UserAccount;
+  certId: string;
+}): Promise<
+  | { ok: true; deletedId: string; certificateNumber: string }
+  | { ok: false; status: number; error: string }
+> {
+  if (
+    params.actor.role !== "kepala_admin" ||
+    !hasPermission(params.actor.role, "delete_trainer_certificate")
+  ) {
+    return {
+      ok: false,
+      status: 403,
+      error: "Hanya role Head Admin yang dapat menghapus permanen sertifikat & QR Code pemateri.",
+    };
+  }
+
+  const certId = sanitizePlainText(params.certId, 80);
+  if (!certId) {
+    return { ok: false, status: 400, error: "ID sertifikat wajib diisi." };
+  }
+
+  const [snap, storeCerts] = await Promise.all([
+    readFullSnapshotFromDb({ forceFresh: true }),
+    listTrainerCertificationsFromStore(),
+  ]);
+  const target =
+    storeCerts.find((c) => c.id === certId) ||
+    (snap.trainerCertifications || []).find((c) => c.id === certId);
+  if (!target) {
+    return { ok: false, status: 404, error: "Sertifikat pemateri tidak ditemukan." };
+  }
+
+  await deleteTrainerCertificationFromStore(target.id);
+
+  // Recalibrate serial counter down to the highest remaining certificate (floor CERT_SERIAL_BASE_SEQ)
+  // so deleting top/all certificates keeps UI preview & backend next auto-serial synchronized.
+  const remainingById = new Map<string, TrainerCertificationRecord>();
+  for (const c of snap.trainerCertifications || []) {
+    if (c.id !== target.id) remainingById.set(c.id, c);
+  }
+  for (const c of storeCerts) {
+    if (c.id !== target.id) remainingById.set(c.id, c);
+  }
+  const maxRemainingSeq = computeMaxSerTcdSeq(Array.from(remainingById.values()));
+  await setAtomicSerialValue("lms_trainer_cert_serial_ser_tcd_v1", maxRemainingSeq).catch(
+    () => undefined
+  );
+
+  const nextSnap: LMSStoreSnapshot = {
+    ...snap,
+    trainerCertifications: (snap.trainerCertifications || []).filter(
+      (x) => x.id !== target.id
+    ),
+    auditLogs: appendAuditInSnapshot(
+      snap,
+      params.actor,
+      "DELETE_TRAINER_CERTIFICATE",
+      "trainer_certifications",
+      {
+        certificateNumber: target.certificateNumber,
+        verificationCode: target.verificationCode,
+        trainerName: target.trainerName,
+        status: target.status,
+      },
+      { deleted: true },
+      target.id,
+      `Head Admin menghapus permanen sertifikat & QR ${target.certificateNumber} (${target.trainerName})`
+    ),
+  };
+  await writeSnapshotIntoDb(nextSnap, undefined, snap);
+  commitSnapshotCache(nextSnap);
+
+  return {
+    ok: true,
+    deletedId: target.id,
+    certificateNumber: target.certificateNumber,
+  };
 }

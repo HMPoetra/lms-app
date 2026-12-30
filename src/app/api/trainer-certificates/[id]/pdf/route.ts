@@ -18,7 +18,7 @@ export async function GET(
   }
 
   const { id } = await context.params;
-  const { certificates } = await listTrainerCertificatesForActor({ actor });
+  const { certificates } = await listTrainerCertificatesForActor({ actor, mode: "bulk" });
   const cert = certificates.find((c) => c.id === id);
   if (!cert) {
     return NextResponse.json(

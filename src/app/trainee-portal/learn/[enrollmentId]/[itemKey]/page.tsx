@@ -856,17 +856,8 @@ export default function TraineeLessonDetailPage() {
               }}
             />
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              {selectedQueueItem.material.contentType === "Kelas Online" || selectedQueueItem.material.contentType === "Virtual Meeting" ? (
-                <>
-                  Setelah selesai mengikuti sesi Kelas Online di atas, tekan tombol{" "}
-                  <strong className="text-slate-800">Tandai Selesai</strong>.
-                </>
-              ) : (
-                <>
-                  Setelah selesai mempelajari materi di atas, tekan tombol{" "}
-                  <strong className="text-slate-800">Tandai Selesai</strong> untuk melanjutkan ke pelajaran berikutnya.
-                </>
-              )}
+              Setelah selesai mempelajari materi di atas, tekan tombol{" "}
+              <strong className="text-slate-800">Tandai Selesai</strong> untuk melanjutkan ke pelajaran berikutnya.
             </p>
           </div>
         ) : null}

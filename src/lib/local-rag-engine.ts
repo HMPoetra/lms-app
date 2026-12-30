@@ -46,7 +46,7 @@ export const GENERAL_LLM_OFFLINE_RESPONSE = [
   "**Yang tetap bisa Vira bantu langsung sebagai Asisten Pribadi Anda:**",
   "1. Cek tanggungan kerja & tugas LMS (*\"apakah saya masih ada tugas?\"*, *\"briefing hari ini\"*).",
   "2. Catat & kelola pengingat pribadi (*\"ingatkan saya besok jam 09:00 cek laporan\"*, *\"daftar pengingat saya\"*).",
-  "3. Cek jadwal, kelas online aktif, notifikasi, progres nilai, maupun hitungan/jam WIB.",
+  "3. Cek jadwal, notifikasi, progres nilai, maupun hitungan/jam WIB.",
   "",
   "*Tip Admin: Untuk mengaktifkan jawaban AI topik bebas tanpa batas, tambahkan salah satu API key gratis (`GROQ_API_KEY` / `GEMINI_API_KEY` / `OPENROUTER_API_KEY`) atau jalankan `OLLAMA_BASE_URL` di `.env.local`.*",
 ].join("\n");
@@ -270,8 +270,8 @@ function buildViraGreetingOrHelpAnswer(params: {
   if (isThanks) {
     return {
       answer: canSeeDocs
-        ? `Sama-sama, **${params.actor.fullName}**! Saya **Vira** (Virtual Assistant Megaversity). Jika ada pertanyaan lain seputar panduan LMS, dokumentasi internal, kelas online, maupun topik umum lainnya, silakan tanyakan kapan saja.`
-        : `Sama-sama, **${params.actor.fullName}**! Saya **Vira** (Virtual Assistant Megaversity). Jika ada pertanyaan lain seputar panduan LMS, materi pelatihan Anda, kelas online, maupun topik umum lainnya, silakan tanyakan kapan saja.`,
+        ? `Sama-sama, **${params.actor.fullName}**! Saya **Vira** (Virtual Assistant Megaversity). Jika ada pertanyaan lain seputar panduan LMS, dokumentasi internal, maupun topik umum lainnya, silakan tanyakan kapan saja.`
+        : `Sama-sama, **${params.actor.fullName}**! Saya **Vira** (Virtual Assistant Megaversity). Jika ada pertanyaan lain seputar panduan LMS, materi pelatihan Anda, maupun topik umum lainnya, silakan tanyakan kapan saja.`,
       ctas: [],
     };
   }
@@ -290,11 +290,11 @@ function buildViraGreetingOrHelpAnswer(params: {
     trainer: [
       { label: "Buka Manajemen Modul", href: "/modules" },
       { label: "Buka Manajemen Assessment", href: "/assessments" },
-      { label: "Buka Kelas Online Local", href: "/kelas-online-local" },
+      { label: "Buka Jadwal Pelatihan", href: "/schedule" },
     ],
     trainee: [
       { label: "Buka Portal Trainee", href: "/trainee-portal" },
-      { label: "Buka Kelas Online Local", href: "/kelas-online-local" },
+      { label: "Buka Materi & Kuis", href: "/trainee-portal/learn" },
       { label: "Buka Profil Saya", href: "/profile" },
     ],
   };
@@ -314,7 +314,7 @@ function buildViraGreetingOrHelpAnswer(params: {
           "",
           "Saya dapat membantu Anda dengan:",
           "1. Asisten pribadi harian: cek tugas/kuis aktif (*\"apakah saya masih ada tugas?\"*), jadwal pelatihan, nilai, e-sertifikat, dan catat pengingat pribadi (*\"ingatkan saya ...\"*).",
-          "2. Panduan penggunaan fitur LMS (Portal Trainee, Profil Saya & Photo Profile, serta Kelas Online Local).",
+          "2. Panduan penggunaan fitur LMS (Portal Trainee, Profil Saya & Photo Profile).",
           "3. Materi berstatus Approved, hitungan cepat/konversi waktu, maupun pertanyaan umum lainnya.",
         ].join("\n"),
     ctas: filterAllowedCtas(roleCtasByRole[params.actor.role] || [], params.actor.role),
@@ -341,10 +341,6 @@ function getSuggestedButtonLabel(routeUrl: string): string {
       return "Buka Jadwal Pelatihan";
     case "/library":
       return "Buka Pustaka Kerja";
-    case "/meetings":
-      return "Buka Kelas Online";
-    case "/kelas-online-local":
-      return "Buka Kelas Online Local";
     case "/users-data":
       return "Buka Data Peserta";
     case "/settings":
@@ -693,7 +689,7 @@ export async function askLocalLmsChatbot(params: {
             "ATURAN:",
             canSeeInternalDocs
               ? "1. Prioritaskan menjawab secara akurat berdasarkan KONTEKS LMS di bawah ini (panduan fitur, dokumentasi internal & SOP di Pustaka Kerja, modul Approved, jadwal, evaluasi, sertifikasi)."
-              : "1. Prioritaskan menjawab secara akurat berdasarkan KONTEKS LMS untuk Trainee di bawah ini (panduan fitur LMS, Profil Saya, Kelas Online Local, dan materi modul Approved milik pengguna). JANGAN pernah membagikan, menyebut, atau mengutip 'dokumentasi internal', SOP internal, maupun Pustaka Kerja perusahaan.",
+              : "1. Prioritaskan menjawab secara akurat berdasarkan KONTEKS LMS untuk Trainee di bawah ini (panduan fitur LMS, Profil Saya, dan materi modul Approved milik pengguna). JANGAN pernah membagikan, menyebut, atau mengutip 'dokumentasi internal', SOP internal, maupun Pustaka Kerja perusahaan.",
             "2. Pahami singkatan informal, variasi ejaan (misalnya foto/photo, vn/audio), maupun typo pengguna secara fleksibel.",
             "3. DILARANG keras membocorkan kunci jawaban soal, membantu mengerjakan kuis/ujian peserta, atau membuka data nilai peserta lain.",
             `4. Peran pengguna saat ini adalah: ${roleLabel}. Jangan arahkan ke menu/halaman yang tidak sesuai perannya.`,

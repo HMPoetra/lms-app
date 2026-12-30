@@ -64,8 +64,6 @@ import { OptionalDurationField } from "@/components/OptionalDurationField";
 import { computeEndTimeFromStart, formatInvitationSummary, formatOptionalMinutes } from "@/lib/lms-audience";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
 import { MaterialFileDropzone } from "@/components/MaterialFileDropzone";
-import { detectInternalMeetingCode } from "@/components/meetings/EmbeddedMeetingCard";
-import type { VirtualRoomDTO, VirtualRoomVisibility } from "@/lib/meeting-types";
 import { ModuleTrainingHistorySection } from "@/components/modules/ModuleTrainingHistorySection";
 import type {
   ModuleHistorySourcesPayload,
@@ -192,8 +190,6 @@ export default function ModuleSubMaterialsPage() {
     | "Text"
     | "Praktik"
     | "Checkpoint"
-    | "Kelas Online"
-    | "Virtual Meeting"
     | "Quiz"
   >("PDF");
   const [matUrl, setMatUrl] = useState("");
@@ -237,7 +233,7 @@ export default function ModuleSubMaterialsPage() {
   // Drag and Drop & Quiz Insertion State
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
-  const [subMatTab, setSubMatTab] = useState<"manual" | "meeting" | "quiz" | "exam">("manual");
+  const [subMatTab, setSubMatTab] = useState<"manual" | "quiz" | "exam">("manual");
   const [schedAutoEnabled, setSchedAutoEnabled] = useState(true);
   const [schedDate, setSchedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [schedStartTime, setSchedStartTime] = useState("09:00");
@@ -248,11 +244,6 @@ export default function ModuleSubMaterialsPage() {
   const [quickLinkQuizId, setQuickLinkQuizId] = useState<string>("");
   const [quizSequenceOrder, setQuizSequenceOrder] = useState<number>(1);
 
-  // Virtual Meeting Sub-Material Insertion State
-  const [meetingRooms, setMeetingRooms] = useState<VirtualRoomDTO[]>([]);
-  const [endedMeetingCount, setEndedMeetingCount] = useState<number>(0);
-  const [loadingMeetingRooms, setLoadingMeetingRooms] = useState(false);
-
   // Module Training History State
   const [moduleHistories, setModuleHistories] = useState<ModuleTrainingHistoryRecord[]>([]);
   const [loadingHistories, setLoadingHistories] = useState(false);
@@ -262,20 +253,9 @@ export default function ModuleSubMaterialsPage() {
     useState<ModuleTrainingHistoryRecord | null>(null);
   const [historySources, setHistorySources] = useState<ModuleHistorySourcesPayload | null>(null);
   const [loadingHistorySources, setLoadingHistorySources] = useState(false);
-  const [meetingInsertMode, setMeetingInsertMode] = useState<"existing" | "create">("existing");
-  const [selectedMeetingCode, setSelectedMeetingCode] = useState<string>("");
-  const [meetingMatTitle, setMeetingMatTitle] = useState<string>("");
-  const [meetingMatDesc, setMeetingMatDesc] = useState<string>("");
-  const [meetingMatMinutes, setMeetingMatMinutes] = useState<number>(60);
-  const [meetingSequenceOrder, setMeetingSequenceOrder] = useState<number>(1);
-  const [meetingMandatory, setMeetingMandatory] = useState<boolean>(true);
-  const [newMeetingVisibility, setNewMeetingVisibility] = useState<VirtualRoomVisibility>("public");
-  const [newMeetingPasscode, setNewMeetingPasscode] = useState<string>("");
-  const [newMeetingWaitingRoom, setNewMeetingWaitingRoom] = useState<boolean>(false);
-  const [creatingMeetingSubMat, setCreatingMeetingSubMat] = useState<boolean>(false);
 
   // Opsi Penguncian Kuis Dinamis & Manual
-  const [quizLockType, setQuizLockType] = useState<"none" | "material" | "virtual_session" | "manual">("virtual_session");
+  const [quizLockType, setQuizLockType] = useState<"none" | "material" | "manual">("none");
   const [quizSelectedPrereqTitle, setQuizSelectedPrereqTitle] = useState<string>("");
   const [quizInitiallyUnlocked, setQuizInitiallyUnlocked] = useState<boolean>(false);
 
@@ -459,198 +439,7 @@ export default function ModuleSubMaterialsPage() {
       setQuizSelectedPrereqTitle("");
     }
     setQuizSequenceOrder(activeMaterials.length + 1);
-    setMeetingSequenceOrder(activeMaterials.length + 1);
   }, [activeModule?.id, activeMaterials.length]);
-
-  const fetchAvailableMeetingRooms = useCallback(async () => {
-    setLoadingMeetingRooms(true);
-    try {
-      const res = await fetch("/api/meetings", { cache: "no-store" });
-      const data = await res.json();
-      if (res.ok && data.ok && Array.isArray(data.rooms)) {
-        const endedCount = data.rooms.filter(
-          (r: VirtualRoomDTO) => r.roomStatus === "ended"
-        ).length;
-        setEndedMeetingCount(endedCount);
-        const usable: VirtualRoomDTO[] = data.rooms.filter(
-          (r: VirtualRoomDTO) => r.roomStatus !== "ended"
-        );
-        setMeetingRooms(usable);
-        setSelectedMeetingCode((prev) => {
-          if (usable.some((r) => r.roomCode === prev)) return prev;
-          return usable[0]?.roomCode || "";
-        });
-      }
-    } catch {
-      // ignore background fetch errors
-    } finally {
-      setLoadingMeetingRooms(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchAvailableMeetingRooms();
-  }, [fetchAvailableMeetingRooms]);
-
-  const selectedMeetingRoom = useMemo(
-    () =>
-      meetingRooms.find((r) => r.roomCode === selectedMeetingCode) ||
-      meetingRooms[0] ||
-      null,
-    [meetingRooms, selectedMeetingCode]
-  );
-
-  const handleInsertVirtualMeeting = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeModule || creatingMeetingSubMat) return;
-
-    const targetOrder = Math.max(
-      1,
-      Math.min(activeMaterials.length + 1, Number(meetingSequenceOrder) || activeMaterials.length + 1)
-    );
-    const duration = Number(meetingMatMinutes) === 0 ? 0 : Math.max(5, Number(meetingMatMinutes) || 60);
-
-    const currentSchedPayload =
-      schedAutoEnabled && schedDate && schedStartTime
-        ? {
-          enabled: true,
-          startDate: schedDate,
-          endDate: schedDate,
-          startTime: schedStartTime,
-          endTime: schedEndTime || computeEndTimeFromStart(schedStartTime, duration),
-          method: schedMethod,
-          roomOrLink: schedRoomOrLink.trim() || undefined,
-        }
-        : undefined;
-
-    if (meetingInsertMode === "existing") {
-      if (!selectedMeetingRoom) {
-        notify({
-          type: "warning",
-          title: "Belum Ada Room Terpilih",
-          message: "Pilih ruang Kelas Online tersedia atau beralih ke tab Buat Room Baru.",
-          category: "Silabus",
-        });
-        return;
-      }
-      const title =
-        meetingMatTitle.trim() || `Sesi Kelas Online: ${selectedMeetingRoom.roomName}`;
-      addMaterial({
-        moduleId: activeModule.id,
-        materialTitle: title,
-        contentType: "Kelas Online",
-        contentUrl: `/meetings/${encodeURIComponent(selectedMeetingRoom.roomCode)}`,
-        description:
-          meetingMatDesc.trim() ||
-          selectedMeetingRoom.roomDescription ||
-          `Sesi tatap muka daring (${selectedMeetingRoom.roomCode}) bersama Host ${selectedMeetingRoom.hostName}.`,
-        zoomMeetingTitle: selectedMeetingRoom.roomName,
-        sequenceOrder: targetOrder,
-        estimatedMinutes: duration,
-        isMandatory: meetingMandatory,
-      }, currentSchedPayload);
-      setMeetingMatTitle("");
-      setMeetingMatDesc("");
-      setSchedRoomOrLink("");
-      setMeetingSequenceOrder(activeMaterials.length + 2);
-      notify({
-        type: "success",
-        title: "Sesi Kelas Online Disisipkan",
-        message: `Sesi "${title}" (${selectedMeetingRoom.roomCode}) disisipkan pada urutan #${targetOrder}${currentSchedPayload ? " & ditambahkan ke Jadwal" : ""}.`,
-        category: "Silabus",
-      });
-      return;
-    }
-
-    // Create new Virtual Meeting Room directly and link it into syllabus
-    const roomTitle = meetingMatTitle.trim();
-    if (roomTitle.length < 3) {
-      notify({
-        type: "warning",
-        title: "Nama Sesi Wajib Diisi",
-        message: "Masukkan judul sesi Kelas Online minimal 3 karakter.",
-        category: "Silabus",
-      });
-      return;
-    }
-    if (newMeetingPasscode.trim() && newMeetingPasscode.trim().length < 4) {
-      notify({
-        type: "warning",
-        title: "Password Terlalu Pendek",
-        message: "Password ruangan opsional minimal 4 karakter.",
-        category: "Silabus",
-      });
-      return;
-    }
-
-    setCreatingMeetingSubMat(true);
-    try {
-      const res = await fetch("/api/meetings", {
-        method: "POST", headers: withCsrfHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({
-          roomName: roomTitle,
-          roomDescription:
-            meetingMatDesc.trim() ||
-            `Sesi Kelas Online untuk modul ${activeModule.moduleCode} — ${activeModule.moduleTitle}.`,
-          roomVisibility: newMeetingVisibility,
-          passcode: newMeetingPasscode.trim() || undefined,
-          maxParticipants: 50,
-          waitingRoomEnabled: newMeetingWaitingRoom,
-          allowParticipantScreenShare: true,
-          allowParticipantChat: true,
-          startImmediately: true,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok || !data.room) {
-        notify({
-          type: "error",
-          title: "Gagal Membuat Room",
-          message: data.error || "Tidak dapat membuat ruang Kelas Online baru.",
-          category: "Meeting",
-        });
-        return;
-      }
-
-      const createdRoom: VirtualRoomDTO = data.room;
-      addMaterial({
-        moduleId: activeModule.id,
-        materialTitle: roomTitle,
-        contentType: "Kelas Online",
-        contentUrl: `/meetings/${encodeURIComponent(createdRoom.roomCode)}`,
-        description:
-          meetingMatDesc.trim() ||
-          `Sesi Kelas Online (${createdRoom.roomCode}) terhubung langsung dengan modul ${activeModule.moduleCode}.`,
-        zoomMeetingTitle: createdRoom.roomName,
-        sequenceOrder: targetOrder,
-        estimatedMinutes: duration,
-        isMandatory: meetingMandatory,
-      }, currentSchedPayload);
-
-      setMeetingMatTitle("");
-      setMeetingMatDesc("");
-      setNewMeetingPasscode("");
-      setNewMeetingWaitingRoom(false);
-      setSchedRoomOrLink("");
-      setMeetingSequenceOrder(activeMaterials.length + 2);
-      notify({
-        type: "success",
-        title: "Room & Sesi Silabus Dibuat",
-        message: `Room baru ${createdRoom.roomCode} dibuat & disisipkan pada urutan #${targetOrder}${currentSchedPayload ? " + masuk ke Jadwal" : ""}.`,
-        category: "Silabus",
-      });
-      await fetchAvailableMeetingRooms();
-    } catch {
-      notify({
-        type: "error",
-        title: "Koneksi Gagal",
-        message: "Gagal menghubungi server untuk membuat ruang Kelas Online.",
-        category: "Meeting",
-      });
-    } finally {
-      setCreatingMeetingSubMat(false);
-    }
-  };
 
   useEffect(() => {
     setSelectedQuizId((prev) => {
@@ -881,7 +670,6 @@ export default function ModuleSubMaterialsPage() {
       quizLockType,
       quizIsManuallyUnlocked: quizInitiallyUnlocked,
       requiredMaterialTitle: quizSelectedPrereqTitle,
-      zoomMeetingTitle: "Workshop Hands-on Dropcore FTTH & K3 Panjat Tiang (Live via Zoom)",
     }, schedPayload);
 
     setSchedRoomOrLink("");
@@ -1342,11 +1130,10 @@ export default function ModuleSubMaterialsPage() {
                     category: "Kurikulum",
                   });
                 }}
-                className={`text-[11px] font-black px-3 py-1 rounded-full border transition flex items-center gap-1.5 shrink-0 ${
-                  activeModule.requireSequentialMaterials !== false
-                    ? "bg-blue-600 text-white border-blue-600"
-                    : "bg-slate-100 text-slate-600 border-slate-200"
-                }`}
+                className={`text-[11px] font-black px-3 py-1 rounded-full border transition flex items-center gap-1.5 shrink-0 ${activeModule.requireSequentialMaterials !== false
+                  ? "bg-blue-600 text-white border-blue-600"
+                  : "bg-slate-100 text-slate-600 border-slate-200"
+                  }`}
                 title="Klik untuk beralih mode pembelajaran bertahap antar materi"
               >
                 {activeModule.requireSequentialMaterials !== false ? (
@@ -1532,11 +1319,6 @@ export default function ModuleSubMaterialsPage() {
                                   <Unlock className="w-2.5 h-2.5 text-emerald-600" />
                                   Terbuka Manual
                                 </span>
-                              ) : mat.quizLockType === "virtual_session" ? (
-                                <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-200 flex items-center gap-1">
-                                  <Video className="w-2.5 h-2.5 text-purple-600" />
-                                  Syarat Zoom
-                                </span>
                               ) : mat.quizLockType === "material" ? (
                                 <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 flex items-center gap-1">
                                   <BookOpen className="w-2.5 h-2.5 text-blue-600" />
@@ -1555,14 +1337,6 @@ export default function ModuleSubMaterialsPage() {
                               Sinkron Otomatis Bank Soal
                             </span>
                           )}
-                          {mat &&
-                            (mat.contentType === "Kelas Online" || mat.contentType === "Virtual Meeting" ||
-                              Boolean(detectInternalMeetingCode(mat.contentUrl))) && (
-                              <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1">
-                                <Radio className="w-2.5 h-2.5 text-emerald-600" />
-                                {detectInternalMeetingCode(mat.contentUrl) || "Live Room"}
-                              </span>
-                            )}
                         </div>
 
                         <div className="text-xs font-bold text-slate-900 leading-snug">
@@ -1628,25 +1402,6 @@ export default function ModuleSubMaterialsPage() {
                       )}
                       {mat ? (
                         <>
-                          {!isQuiz &&
-                            !isExam &&
-                            (mat.contentType === "Kelas Online" || mat.contentType === "Virtual Meeting" ||
-                              Boolean(detectInternalMeetingCode(mat.contentUrl))) && (
-                              <Link
-                                href={
-                                  detectInternalMeetingCode(mat.contentUrl)
-                                    ? `/meetings/${encodeURIComponent(
-                                      detectInternalMeetingCode(mat.contentUrl)!
-                                    )}`
-                                    : "/meetings"
-                                }
-                                className="h-7 px-2.5 rounded-lg text-[10px] font-bold border border-emerald-300 bg-emerald-50 hover:bg-emerald-600 text-emerald-800 hover:text-white transition flex items-center gap-1 mr-0.5"
-                                title="Masuk ke Pre-Join Lobby Kelas Online ini"
-                              >
-                                <Video className="w-2.5 h-2.5" />
-                                <span>Masuk Kelas Online</span>
-                              </Link>
-                            )}
                           {!isQuiz && !isExam && mat.contentUrl && !mat.contentUrl.startsWith("#") && (
                             <button
                               type="button"
@@ -1803,12 +1558,12 @@ export default function ModuleSubMaterialsPage() {
               Tambah &amp; Sisipkan Komponen Silabus
             </h2>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Tambahkan materi dokumen/video, sisipkan sesi Kelas Online, kuis, atau ujian akhir ber-checkpoint.
+              Tambahkan materi dokumen/video/audio, sisipkan kuis, atau ujian akhir ber-checkpoint.
             </p>
           </div>
 
-          {/* Tab Selector: 4 Pilihan */}
-          <div className="border border-slate-200 rounded-xl p-1 bg-slate-100 grid grid-cols-2 gap-1 text-[11px] font-bold">
+          {/* Tab Selector: 3 Pilihan */}
+          <div className="border border-slate-200 rounded-xl p-1 bg-slate-100 grid grid-cols-3 gap-1 text-[11px] font-bold">
             <button
               type="button"
               onClick={() => setSubMatTab("manual")}
@@ -1819,24 +1574,6 @@ export default function ModuleSubMaterialsPage() {
             >
               <FileText className="w-3 h-3 text-blue-600" />
               <span>+ Dokumen/Video</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSubMatTab("meeting");
-                setMeetingSequenceOrder(activeMaterials.length + 1);
-                fetchAvailableMeetingRooms();
-              }}
-              className={`py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${subMatTab === "meeting"
-                ? "bg-emerald-600 text-white shadow-sm"
-                : "text-emerald-700 hover:bg-white/60"
-                }`}
-            >
-              <Video
-                className={`w-3 h-3 ${subMatTab === "meeting" ? "text-emerald-100" : "text-emerald-600"
-                  }`}
-              />
-              <span>Sesi Meeting</span>
             </button>
             <button
               type="button"
@@ -1864,310 +1601,6 @@ export default function ModuleSubMaterialsPage() {
               <span>Ujian di Akhir</span>
             </button>
           </div>
-
-          {/* Form 0: Sisipkan Sesi Virtual Meeting */}
-          {subMatTab === "meeting" && (
-            <form
-              onSubmit={handleInsertVirtualMeeting}
-              className="p-4 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-3.5"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-emerald-950 uppercase flex items-center gap-1.5">
-                  <Video className="w-3.5 h-3.5 text-emerald-600" />
-                  Sisipkan Sesi Kelas Online
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={fetchAvailableMeetingRooms}
-                    disabled={loadingMeetingRooms}
-                    title="Muat ulang daftar room"
-                    className="p-1 rounded-lg bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
-                  >
-                    {loadingMeetingRooms ? (
-                      <OpenBookAnimation size="xs" />
-                    ) : (
-                      <RefreshCw className="w-3 h-3" />
-                    )}
-                  </button>
-                  <Link
-                    href="/meetings/manage"
-                    className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition"
-                  >
-                    Kelola Room →
-                  </Link>
-                </div>
-              </div>
-
-              {/* Sub-mode selector: Pilih Room Tersedia vs Buat Room Baru */}
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-white border border-emerald-200 text-[11px] font-bold">
-                <button
-                  type="button"
-                  onClick={() => setMeetingInsertMode("existing")}
-                  className={`py-1.5 px-2 rounded-lg transition ${meetingInsertMode === "existing"
-                    ? "bg-emerald-600 text-white"
-                    : "text-slate-600 hover:bg-emerald-50"
-                    }`}
-                >
-                  Pilih Room ({meetingRooms.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMeetingInsertMode("create")}
-                  className={`py-1.5 px-2 rounded-lg transition ${meetingInsertMode === "create"
-                    ? "bg-emerald-600 text-white"
-                    : "text-slate-600 hover:bg-emerald-50"
-                    }`}
-                >
-                  + Buat Room Baru
-                </button>
-              </div>
-
-              {meetingInsertMode === "existing" ? (
-                <div className="space-y-2.5">
-                  {meetingRooms.length > 0 ? (
-                    <>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          Pilih Ruang Kelas Online Aktif / Terjadwal:
-                        </label>
-                        <select
-                          value={selectedMeetingRoom?.roomCode || ""}
-                          onChange={(e) => setSelectedMeetingCode(e.target.value)}
-                          className="w-full rounded-xl border border-emerald-200 px-3 py-2 text-xs font-semibold bg-white text-slate-900 focus:outline-none focus:border-emerald-600"
-                        >
-                          {meetingRooms.map((rm) => (
-                            <option key={rm.id} value={rm.roomCode}>
-                              [{rm.roomCode}] {rm.roomName} —{" "}
-                              {rm.roomStatus === "active" ? "Live Aktif" : "Terjadwal"} (
-                              {rm.activeParticipantCount}/{rm.maxParticipants})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      {selectedMeetingRoom && (
-                        <div className="p-2.5 rounded-xl bg-white border border-emerald-200 text-[11px] space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono font-bold text-emerald-700">
-                              {selectedMeetingRoom.roomCode}
-                            </span>
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              Host: {selectedMeetingRoom.hostName}
-                            </span>
-                          </div>
-                          {selectedMeetingRoom.roomDescription && (
-                            <p className="text-slate-500 line-clamp-2">
-                              {selectedMeetingRoom.roomDescription}
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <div className="p-3 rounded-xl bg-white border border-dashed border-emerald-300 text-center space-y-2">
-                      <p className="text-xs font-semibold text-slate-700">
-                        Belum ada ruang Kelas Online aktif/terjadwal.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setMeetingInsertMode("create")}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"
-                      >
-                        + Buat Room Baru Sekarang
-                      </button>
-                    </div>
-                  )}
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      Label Judul di Silabus (Opsional — default nama room):
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={150}
-                      placeholder={
-                        selectedMeetingRoom
-                          ? `Sesi Kelas Online: ${selectedMeetingRoom.roomName}`
-                          : "Contoh: Sesi Live Diskusi & Q&A Modul"
-                      }
-                      value={meetingMatTitle}
-                      onChange={(e) => setMeetingMatTitle(e.target.value)}
-                      className="w-full rounded-xl border border-emerald-200 px-3 py-2 text-xs bg-white focus:outline-none focus:border-emerald-600"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      Judul Sesi &amp; Nama Room Baru <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      minLength={3}
-                      maxLength={150}
-                      placeholder={`Contoh: Live Workshop ${activeModule.moduleCode}`}
-                      value={meetingMatTitle}
-                      onChange={(e) => setMeetingMatTitle(e.target.value)}
-                      className="w-full rounded-xl border border-emerald-200 px-3 py-2 text-xs bg-white focus:outline-none focus:border-emerald-600"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                        Visibilitas Room
-                      </label>
-                      <select
-                        value={newMeetingVisibility}
-                        onChange={(e) =>
-                          setNewMeetingVisibility(e.target.value as VirtualRoomVisibility)
-                        }
-                        className="w-full rounded-xl border border-emerald-200 px-2.5 py-2 text-xs bg-white focus:outline-none focus:border-emerald-600"
-                      >
-                        <option value="public">Public (Semua Peserta LMS)</option>
-                        <option value="private">Private (Terundang)</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                        Password (Opsional)
-                      </label>
-                      <input
-                        type="password"
-                        maxLength={32}
-                        placeholder="Kosongkan jika bebas"
-                        value={newMeetingPasscode}
-                        onChange={(e) => setNewMeetingPasscode(e.target.value)}
-                        className="w-full rounded-xl border border-emerald-200 px-2.5 py-2 text-xs bg-white focus:outline-none focus:border-emerald-600"
-                      />
-                    </div>
-                  </div>
-
-                  <label className="flex items-center gap-2 text-[11px] font-semibold text-emerald-950 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={newMeetingWaitingRoom}
-                      onChange={(e) => setNewMeetingWaitingRoom(e.target.checked)}
-                      className="accent-emerald-600"
-                    />
-                    <span>Aktifkan Waiting Room (Host menyetujui peserta masuk)</span>
-                  </label>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Agenda / Instruksi Peserta (Opsional)
-                </label>
-                <textarea
-                  rows={2}
-                  maxLength={500}
-                  placeholder="Contoh: Wajib menyalakan kamera saat sesi praktik & tanya jawab..."
-                  value={meetingMatDesc}
-                  onChange={(e) => setMeetingMatDesc(e.target.value)}
-                  className="w-full rounded-xl border border-emerald-200 px-3 py-1.5 text-xs bg-white focus:outline-none focus:border-emerald-600"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Urutan Materi ke:
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="number"
-                      min={1}
-                      max={activeMaterials.length + 1}
-                      value={meetingSequenceOrder}
-                      onChange={(e) =>
-                        setMeetingSequenceOrder(Math.max(1, Number(e.target.value) || 1))
-                      }
-                      className="w-full rounded-xl border border-emerald-200 px-3 py-2 text-xs font-black text-emerald-700 bg-white focus:outline-none focus:border-emerald-600 pl-8"
-                      required
-                    />
-                    <span className="absolute left-3 top-2 text-xs font-black text-emerald-400">
-                      #
-                    </span>
-                  </div>
-                </div>
-
-                <OptionalDurationField
-                  label="Estimasi Durasi (Menit)"
-                  value={meetingMatMinutes}
-                  onChange={(v) => setMeetingMatMinutes(Number(v))}
-                  defaultEnabledValue={60}
-                  minWhenEnabled={5}
-                  max={480}
-                  accentColor="emerald"
-                  inputClassName="w-full rounded-xl border border-emerald-200 px-3 py-2 text-xs font-bold bg-white focus:outline-none focus:border-emerald-600"
-                />
-              </div>
-
-              <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={meetingMandatory}
-                  onChange={(e) => setMeetingMandatory(e.target.checked)}
-                  className="accent-emerald-600"
-                />
-                <span>Wajib diikuti peserta sebagai syarat kelulusan modul (Mandatory)</span>
-              </label>
-
-              <SyllabusScheduleInputs
-                enabled={schedAutoEnabled}
-                onEnabledChange={setSchedAutoEnabled}
-                startDate={schedDate}
-                onStartDateChange={setSchedDate}
-                startTime={schedStartTime}
-                onStartTimeChange={setSchedStartTime}
-                endTime={schedEndTime}
-                onEndTimeChange={setSchedEndTime}
-                method={schedMethod}
-                onMethodChange={setSchedMethod}
-                roomOrLink={schedRoomOrLink}
-                onRoomOrLinkChange={setSchedRoomOrLink}
-                durationMinutes={Number(meetingMatMinutes) === 0 ? 0 : Math.max(5, Number(meetingMatMinutes) || 60)}
-                accent="emerald"
-              />
-
-              <button
-                type="submit"
-                disabled={
-                  creatingMeetingSubMat ||
-                  (meetingInsertMode === "existing" && !selectedMeetingRoom)
-                }
-                className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-black py-2.5 rounded-xl shadow-sm transition flex items-center justify-center gap-1.5"
-              >
-                <Video className="w-3.5 h-3.5" />
-                <span>
-                  {creatingMeetingSubMat
-                    ? "Membuat Room & Menyisipkan..."
-                    : meetingInsertMode === "create"
-                      ? `Buat Room & Sisipkan di Urutan #${meetingSequenceOrder}`
-                      : `Sisipkan Sesi Meeting pada Urutan #${meetingSequenceOrder}`}
-                </span>
-              </button>
-
-              {endedMeetingCount > 0 && canManageHistory && (
-                <div className="p-2.5 rounded-xl bg-white border border-blue-200 flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-slate-700">
-                    Tersedia <strong className="text-blue-700">{endedMeetingCount}</strong> Kelas Online yang sudah selesai digunakan.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={openCreateHistoryModal}
-                    className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold shrink-0"
-                  >
-                    + Catat ke History
-                  </button>
-                </div>
-              )}
-            </form>
-          )}
 
           {/* Form 1: Sisipkan Kuis */}
           {subMatTab === "quiz" && (
@@ -2364,7 +1797,6 @@ export default function ModuleSubMaterialsPage() {
                   onChange={(e) => setQuizLockType(e.target.value as any)}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold bg-white text-slate-900 focus:outline-none focus:border-blue-500"
                 >
-                  <option value="virtual_session">Kunci Sampai Mengikuti Sesi Kelas Online</option>
                   <option value="material">Kunci Sampai Menyelesaikan Materi Tertentu</option>
                   <option value="manual">Kunci Manual (Hanya dibuka saat Trainer izinkan)</option>
                   <option value="none">Buka Bebas (Tanpa Kunci)</option>
@@ -2386,13 +1818,6 @@ export default function ModuleSubMaterialsPage() {
                         </option>
                       ))}
                     </select>
-                  </div>
-                )}
-
-                {quizLockType === "virtual_session" && (
-                  <div className="p-2.5 rounded-xl bg-white/90 border border-purple-200 text-[11px] text-purple-950 flex items-center gap-2">
-                    <Video className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-                    <span>Kuis terkunci sampai peserta mengikuti sesi tatap muka daring (Zoom) &amp; presensi terverifikasi.</span>
                   </div>
                 )}
 
@@ -2726,8 +2151,6 @@ export default function ModuleSubMaterialsPage() {
                         | "Text"
                         | "Praktik"
                         | "Checkpoint"
-                        | "Kelas Online"
-                        | "Virtual Meeting"
                       )
                     }
                     className="w-full h-9 rounded-xl border border-slate-200 px-2.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
@@ -2739,7 +2162,6 @@ export default function ModuleSubMaterialsPage() {
                     <option value="Text">Artikel / Ringkasan Teks</option>
                     <option value="Praktik">Job Sheet Praktik</option>
                     <option value="Checkpoint">Checkpoint Validasi</option>
-                    <option value="Kelas Online">Sesi Kelas Online</option>
                   </select>
                 </div>
                 <OptionalDurationField
@@ -2766,40 +2188,12 @@ export default function ModuleSubMaterialsPage() {
                   }
                   if (
                     matType !== "Praktik" &&
-                    matType !== "Checkpoint" &&
-                    matType !== "Kelas Online" && matType !== "Virtual Meeting"
+                    matType !== "Checkpoint"
                   ) {
                     setMatType(info.inferredContentType);
                   }
                 }}
               />
-              {(matType === "Kelas Online" || matType === "Virtual Meeting") && meetingRooms.length > 0 && (
-                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5">
-                  <label className="block text-[11px] font-bold text-emerald-900">
-                    Pilih Ruang Kelas Online Tersedia:
-                  </label>
-                  <select
-                    value={detectInternalMeetingCode(matUrl) || ""}
-                    onChange={(e) => {
-                      const code = e.target.value;
-                      if (!code) return;
-                      const chosen = meetingRooms.find((r) => r.roomCode === code);
-                      setMatUrl(`/meetings/${encodeURIComponent(code)}`);
-                      if (chosen && !matTitle.trim()) {
-                        setMatTitle(`Sesi Kelas Online: ${chosen.roomName}`);
-                      }
-                    }}
-                    className="w-full rounded-xl border border-emerald-300 bg-white px-2.5 py-1.5 text-xs font-semibold"
-                  >
-                    <option value="">-- Pilih Ruang Kelas Online --</option>
-                    {meetingRooms.map((rm) => (
-                      <option key={rm.id} value={rm.roomCode}>
-                        [{rm.roomCode}] {rm.roomName} ({rm.roomStatus === "active" ? "Live" : "Terjadwal"})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                   URL Dokumen / Video
@@ -3168,8 +2562,6 @@ export default function ModuleSubMaterialsPage() {
                     <option value="Text">Text</option>
                     <option value="Praktik">Praktik</option>
                     <option value="Checkpoint">Checkpoint</option>
-                    <option value="Kelas Online">Kelas Online</option>
-                    {editMatType === "Virtual Meeting" && <option value="Virtual Meeting">Kelas Online (Legacy)</option>}
                     <option value="Quiz">Quiz</option>
                     <option value="Exam">Exam</option>
                   </select>
@@ -3186,33 +2578,6 @@ export default function ModuleSubMaterialsPage() {
                   inputClassName="w-full h-9 rounded-xl border border-slate-200 px-3 tabular-nums"
                 />
               </div>
-              {(editMatType === "Kelas Online" || editMatType === "Virtual Meeting") && meetingRooms.length > 0 && (
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5">
-                  <label className="block font-bold text-emerald-900">
-                    Pilih Ruang Kelas Online (Otomatis Isi URL):
-                  </label>
-                  <select
-                    value={detectInternalMeetingCode(editMatUrl) || ""}
-                    onChange={(e) => {
-                      const code = e.target.value;
-                      if (!code) return;
-                      const chosen = meetingRooms.find((r) => r.roomCode === code);
-                      setEditMatUrl(`/meetings/${encodeURIComponent(code)}`);
-                      if (chosen && !editMatTitle.trim()) {
-                        setEditMatTitle(chosen.roomName);
-                      }
-                    }}
-                    className="w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold"
-                  >
-                    <option value="">-- Pilih Ruang Kelas Online --</option>
-                    {meetingRooms.map((rm) => (
-                      <option key={rm.id} value={rm.roomCode}>
-                        [{rm.roomCode}] {rm.roomName} ({rm.roomStatus === "active" ? "Live" : "Terjadwal"})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
               <MaterialFileDropzone
                 contentType={editMatType}
                 mode="material"

@@ -2,7 +2,7 @@
 
 import React, { useEffect } from "react";
 
-const TRUSTED_SCRIPT_PREFIXES = ["/_next/", "_next/", "/mediapipe/", "blob:"];
+const TRUSTED_SCRIPT_PREFIXES = ["/_next/", "_next/", "blob:"];
 const TRUSTED_SCRIPT_ORIGINS = ["https://www.youtube.com/iframe_api", "https://www.youtube.com/s/player/"];
 const DANGEROUS_URL_SCHEME_RE = /^\s*(?:javascript|vbscript|data\s*:\s*text\/html)/i;
 const DANGEROUS_INLINE_CODE_RE = /(?:document\.cookie|eval\s*\(|new\s+Function\s*\(|fromCharCode)/i;

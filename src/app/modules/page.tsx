@@ -947,293 +947,293 @@ export default function ModulesPage() {
 
             <form onSubmit={handleSaveModule} className="mt-4 flex min-h-0 flex-1 flex-col">
               <div className="min-h-0 flex-1 overflow-y-auto space-y-4 pr-1">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Kode Modul
-                  </label>
-                  <input
-                    type="text"
-                    value={moduleCode}
-                    onChange={(e) => setModuleCode(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Status Verifikasi
-                  </label>
-                  <select
-                    value={verificationStatus}
-                    onChange={(e) =>
-                      setVerificationStatus(e.target.value as ApprovalStatus)
-                    }
-                    disabled={
-                      currentUser.role !== "kepala_admin" &&
-                      verificationStatus === "Approved"
-                    }
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 disabled:bg-slate-100"
-                  >
-                    <option value="Draft">Draft</option>
-                    <option value="Pending Approval">Pending Approval</option>
-                    <option value="Under Review">Under Review</option>
-                    <option value="Revision Required">Revision Required</option>
-                    {currentUser.role === "kepala_admin" && (
-                      <>
-                        <option value="Approved">Approved (Kepala Admin)</option>
-                        <option value="Rejected">Rejected</option>
-                      </>
-                    )}
-                    <option value="Done">Done</option>
-                    <option value="Archived">Archived</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <label className="block text-xs font-bold text-slate-700 uppercase">
-                      Program Training (Master Data)
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                      Kode Modul
                     </label>
-                    {canManageModules && (
-                      <button
-                        type="button"
-                        onClick={() => setInlineTrnOpen((v) => !v)}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 hover:text-purple-800"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>{inlineTrnOpen ? "Tutup Form" : "Buat Program Baru"}</span>
-                      </button>
-                    )}
+                    <input
+                      type="text"
+                      value={moduleCode}
+                      onChange={(e) => setModuleCode(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                      required
+                    />
                   </div>
-                  <select
-                    value={trainingNameId}
-                    onChange={(e) => setTrainingNameId(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                  >
-                    {trainingNames
-                      .filter((t) => t.isActive || t.id === trainingNameId)
-                      .map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.trainingCode} - {t.trainingTitle} {!t.isActive ? "(Arsip)" : ""}
-                        </option>
-                      ))}
-                  </select>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                      Status Verifikasi
+                    </label>
+                    <select
+                      value={verificationStatus}
+                      onChange={(e) =>
+                        setVerificationStatus(e.target.value as ApprovalStatus)
+                      }
+                      disabled={
+                        currentUser.role !== "kepala_admin" &&
+                        verificationStatus === "Approved"
+                      }
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 disabled:bg-slate-100"
+                    >
+                      <option value="Draft">Draft</option>
+                      <option value="Pending Approval">Pending Approval</option>
+                      <option value="Under Review">Under Review</option>
+                      <option value="Revision Required">Revision Required</option>
+                      {currentUser.role === "kepala_admin" && (
+                        <>
+                          <option value="Approved">Approved (Kepala Admin)</option>
+                          <option value="Rejected">Rejected</option>
+                        </>
+                      )}
+                      <option value="Done">Done</option>
+                      <option value="Archived">Archived</option>
+                    </select>
+                  </div>
+                </div>
 
-                  {canManageModules && inlineTrnOpen && (
-                    <div className="mt-2 p-3 rounded-xl bg-purple-50/80 border border-purple-200 space-y-2 text-xs">
-                      <div className="font-bold text-purple-900 text-[11px]">
-                        Tambah Master Program Pelatihan Baru
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        <input
-                          type="text"
-                          placeholder="Kode (TRN-XX)"
-                          value={inlineTrnCode}
-                          onChange={(e) => setInlineTrnCode(e.target.value)}
-                          className="w-24 rounded-lg border border-purple-200 bg-white px-2 py-1.5 font-mono"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Judul program baru..."
-                          value={inlineTrnTitle}
-                          onChange={(e) => setInlineTrnTitle(e.target.value)}
-                          className="flex-1 min-w-[140px] rounded-lg border border-purple-200 bg-white px-2.5 py-1.5"
-                        />
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <select
-                          value={inlineTrnMethod}
-                          onChange={(e) =>
-                            setInlineTrnMethod(e.target.value as TrainingMethod)
-                          }
-                          className="rounded-lg border border-purple-200 bg-white px-2 py-1"
-                        >
-                          <option value="Offline">Offline</option>
-                          <option value="Online">Online</option>
-                          <option value="Hybrid">Hybrid</option>
-                        </select>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-xs font-bold text-slate-700 uppercase">
+                        Program Training (Master Data)
+                      </label>
+                      {canManageModules && (
                         <button
                           type="button"
-                          onClick={() => {
-                            const res = addMasterTrainingName(
-                              inlineTrnCode.trim() ||
-                              `TRN-${String(trainingNames.length + 1).padStart(2, "0")}`,
-                              inlineTrnTitle.trim(),
-                              inlineTrnMethod
-                            );
-                            if (res.ok && res.data) {
-                              setTrainingNameId(res.data.id);
-                              setInlineTrnCode("");
-                              setInlineTrnTitle("");
-                              setInlineTrnOpen(false);
-                              showModuleNotice(
-                                "success",
-                                `Program "${res.data.trainingCode} — ${res.data.trainingTitle}" ditambahkan & dipilih.`
-                              );
-                            } else {
-                              showModuleNotice(
-                                "error",
-                                res.error || "Gagal menambah Master Program Pelatihan."
-                              );
-                            }
-                          }}
-                          className="px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-semibold"
+                          onClick={() => setInlineTrnOpen((v) => !v)}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 hover:text-purple-800"
                         >
-                          Simpan &amp; Pilih
+                          <Plus className="w-3 h-3" />
+                          <span>{inlineTrnOpen ? "Tutup Form" : "Buat Program Baru"}</span>
                         </button>
-                      </div>
+                      )}
                     </div>
-                  )}
+                    <select
+                      value={trainingNameId}
+                      onChange={(e) => setTrainingNameId(Number(e.target.value))}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    >
+                      {trainingNames
+                        .filter((t) => t.isActive || t.id === trainingNameId)
+                        .map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.trainingCode} - {t.trainingTitle} {!t.isActive ? "(Arsip)" : ""}
+                          </option>
+                        ))}
+                    </select>
+
+                    {canManageModules && inlineTrnOpen && (
+                      <div className="mt-2 p-3 rounded-xl bg-purple-50/80 border border-purple-200 space-y-2 text-xs">
+                        <div className="font-bold text-purple-900 text-[11px]">
+                          Tambah Master Program Pelatihan Baru
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <input
+                            type="text"
+                            placeholder="Kode (TRN-XX)"
+                            value={inlineTrnCode}
+                            onChange={(e) => setInlineTrnCode(e.target.value)}
+                            className="w-24 rounded-lg border border-purple-200 bg-white px-2 py-1.5 font-mono"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Judul program baru..."
+                            value={inlineTrnTitle}
+                            onChange={(e) => setInlineTrnTitle(e.target.value)}
+                            className="flex-1 min-w-[140px] rounded-lg border border-purple-200 bg-white px-2.5 py-1.5"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <select
+                            value={inlineTrnMethod}
+                            onChange={(e) =>
+                              setInlineTrnMethod(e.target.value as TrainingMethod)
+                            }
+                            className="rounded-lg border border-purple-200 bg-white px-2 py-1"
+                          >
+                            <option value="Offline">Offline</option>
+                            <option value="Online">Online</option>
+                            <option value="Hybrid">Hybrid</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = addMasterTrainingName(
+                                inlineTrnCode.trim() ||
+                                `TRN-${String(trainingNames.length + 1).padStart(2, "0")}`,
+                                inlineTrnTitle.trim(),
+                                inlineTrnMethod
+                              );
+                              if (res.ok && res.data) {
+                                setTrainingNameId(res.data.id);
+                                setInlineTrnCode("");
+                                setInlineTrnTitle("");
+                                setInlineTrnOpen(false);
+                                showModuleNotice(
+                                  "success",
+                                  `Program "${res.data.trainingCode} — ${res.data.trainingTitle}" ditambahkan & dipilih.`
+                                );
+                              } else {
+                                showModuleNotice(
+                                  "error",
+                                  res.error || "Gagal menambah Master Program Pelatihan."
+                                );
+                              }
+                            }}
+                            className="px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-semibold"
+                          >
+                            Simpan &amp; Pilih
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                      Instructional Owner / Trainer
+                    </label>
+                    <select
+                      value={ownerTrainerId}
+                      onChange={(e) => setOwnerTrainerId(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    >
+                      {trainers.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
+
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Instructional Owner / Trainer
-                  </label>
-                  <select
-                    value={ownerTrainerId}
-                    onChange={(e) => setOwnerTrainerId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                  >
-                    {trainers.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.fullName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Judul Modul
-                </label>
-                <input
-                  type="text"
-                  placeholder="Contoh: Modul Standarisasi Instalasi FTTH & Fast Connector"
-                  value={moduleTitle}
-                  onChange={(e) => setModuleTitle(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Ringkasan Silabus
-                </label>
-                <textarea
-                  rows={3}
-                  placeholder="Uraikan kompetensi utama, perangkat kerja, dan target teknis modul..."
-                  value={syllabusSummary}
-                  onChange={(e) => setSyllabusSummary(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Learning Objectives (Tujuan Pembelajaran)
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Kompetensi terukur yang dikuasai peserta setelah menyelesaikan modul..."
-                  value={learningObjectives}
-                  onChange={(e) => setLearningObjectives(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Kategori
+                    Judul Modul
                   </label>
                   <input
                     type="text"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Level
-                  </label>
-                  <select
-                    value={level}
-                    onChange={(e) => setLevel(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs bg-white"
-                  >
-                    <option value="Basic">Basic</option>
-                    <option value="Intermediate">Intermediate</option>
-                    <option value="Advanced">Advanced</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Passing Grade
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={passingGrade}
-                    onChange={(e) => setPassingGrade(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-sm font-bold"
+                    placeholder="Contoh: Modul Standarisasi Instalasi FTTH & Fast Connector"
+                    value={moduleTitle}
+                    onChange={(e) => setModuleTitle(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                     required
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Jam Standar
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={standardHours}
-                    onChange={(e) => setStandardHours(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-sm font-bold"
-                    required
-                  />
-                </div>
-              </div>
 
-              {modules.filter((m) => m.id !== editingModId).length > 0 && (
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Prasyarat Modul Sebelumnya (Opsional)
+                    Ringkasan Silabus
                   </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {modules
-                      .filter((m) => m.id !== editingModId && m.verificationStatus !== "Archived")
-                      .map((m) => {
-                        const checked = prerequisiteModuleIds.includes(m.id);
-                        return (
-                          <button
-                            type="button"
-                            key={m.id}
-                            onClick={() => togglePrereqModule(m.id)}
-                            className={`px-2.5 py-1 text-[11px] font-semibold border transition ${checked
-                              ? "bg-blue-600 text-white border-blue-600"
-                              : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                              }`}
-                          >
-                            {m.moduleCode}
-                          </button>
-                        );
-                      })}
+                  <textarea
+                    rows={3}
+                    placeholder="Uraikan kompetensi utama, perangkat kerja, dan target teknis modul..."
+                    value={syllabusSummary}
+                    onChange={(e) => setSyllabusSummary(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Learning Objectives (Tujuan Pembelajaran)
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="Kompetensi terukur yang dikuasai peserta setelah menyelesaikan modul..."
+                    value={learningObjectives}
+                    onChange={(e) => setLearningObjectives(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                      Kategori
+                    </label>
+                    <input
+                      type="text"
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                      Level
+                    </label>
+                    <select
+                      value={level}
+                      onChange={(e) => setLevel(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs bg-white"
+                    >
+                      <option value="Basic">Basic</option>
+                      <option value="Intermediate">Intermediate</option>
+                      <option value="Advanced">Advanced</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                      Passing Grade
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={passingGrade}
+                      onChange={(e) => setPassingGrade(Number(e.target.value))}
+                      className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-sm font-bold"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                      Jam Standar
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={standardHours}
+                      onChange={(e) => setStandardHours(Number(e.target.value))}
+                      className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-sm font-bold"
+                      required
+                    />
                   </div>
                 </div>
-              )}
 
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600" />
-                Modul dengan status Approved otomatis dapat dipilih pada Penjadwalan Batch, Data Peserta, dan Quiz Arena.
-              </div>
+                {modules.filter((m) => m.id !== editingModId).length > 0 && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                      Prasyarat Modul Sebelumnya (Opsional)
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {modules
+                        .filter((m) => m.id !== editingModId && m.verificationStatus !== "Archived")
+                        .map((m) => {
+                          const checked = prerequisiteModuleIds.includes(m.id);
+                          return (
+                            <button
+                              type="button"
+                              key={m.id}
+                              onClick={() => togglePrereqModule(m.id)}
+                              className={`px-2.5 py-1 text-[11px] font-semibold border transition ${checked
+                                ? "bg-blue-600 text-white border-blue-600"
+                                : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                                }`}
+                            >
+                              {m.moduleCode}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600" />
+                  Modul dengan status Approved otomatis dapat dipilih pada Penjadwalan Batch, Data Peserta, dan Quiz Arena.
+                </div>
               </div>
 
               <div className="mt-3 flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 pt-3">

@@ -23,14 +23,12 @@ import {
   LogIn,
   LogOut,
   Menu,
-  Radio,
   RefreshCw,
   Settings,
   ShieldAlert,
   ShieldCheck,
   UserCog,
   Users,
-  Video,
   X,
 } from "lucide-react";
 import {
@@ -83,7 +81,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     isAuthenticated,
     isStoreHydrated,
     sessionCheckError,
-    sessionRemainingSeconds,
     retrySessionHydration,
     logout,
     modules,
@@ -155,6 +152,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     pathname === "/" ||
     pathname === "/login" ||
     pathname === "/certifications/verify" ||
+    pathname === "/terms-policy" ||
     isPublicQuizCodeEntryPage(pathname) ||
     (isAuthenticated && Boolean(pathname?.startsWith("/quiz/play/")));
 
@@ -275,8 +273,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     "/approval": ShieldCheck,
     "/repository": Database,
     "/schedule": CalendarRange,
-    "/meetings": Video,
-    "/kelas-online-local": Radio,
     "/library": Library,
     "/modules": BookOpen,
     "/quiz": Gamepad2,
@@ -331,14 +327,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     {
       href: "/schedule",
       label: t("nav.schedule"),
-    },
-    {
-      href: "/meetings",
-      label: t("nav.meetings"),
-    },
-    {
-      href: "/kelas-online-local",
-      label: tr("Kelas Online Local", "Local Online Class"),
     },
     {
       href: "/library",
@@ -399,7 +387,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         id: "pelaksanaan-peserta",
         labelId: "Pelaksanaan & Peserta",
         labelEn: "Delivery & Learners",
-        hrefs: ["/schedule", "/kelas-online-local", "/meetings", "/users-data", "/trainee-portal"],
+        hrefs: ["/schedule", "/users-data", "/trainee-portal"],
       },
       {
         id: "asisten-sistem",
@@ -417,9 +405,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       },
       {
         id: "materi-kelas",
-        labelId: "Materi & Kelas Online",
-        labelEn: "Content & Online Classes",
-        hrefs: ["/modules", "/kelas-online-local", "/meetings", "/library"],
+        labelId: "Materi & Pustaka",
+        labelEn: "Content & Library",
+        hrefs: ["/modules", "/library"],
       },
       {
         id: "laporan-sertifikasi",
@@ -439,7 +427,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         id: "pengajaran-rutin",
         labelId: "Pengajaran & Tugas Rutin",
         labelEn: "Core Teaching & Routine",
-        hrefs: ["/modules", "/assessments", "/schedule", "/kelas-online-local", "/meetings"],
+        hrefs: ["/modules", "/assessments", "/schedule"],
       },
       {
         id: "referensi-peserta",
@@ -744,8 +732,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     "/approval": tr("Approval", "Approval"),
     "/repository": tr("Pusat Data", "Data"),
     "/schedule": tr("Jadwal", "Schedule"),
-    "/meetings": tr("Kelas Online", "Online Class"),
-    "/kelas-online-local": tr("Kelas Local", "Local Class"),
     "/library": tr("Pustaka", "Library"),
     "/modules": tr("Modul", "Modules"),
     "/quiz": tr("Kuis", "Quiz"),
@@ -799,25 +785,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         t("nav.traineePortal")
       );
     }
-    if (
-      pathname?.startsWith("/kelas-online-local/attendance") ||
-      Boolean(pathname?.match(/^\/kelas-online-local\/[^/]+\/attendance$/))
-    ) {
-      return tr("Data Absensi Otomatis", "Auto Attendance Data");
-    }
     const matched = allNavItems.find((item) => isNavHrefActive(item.href));
     if (matched) return matched.label;
     if (pathname?.startsWith("/quiz")) return tr("Kuis & Ujian", "Quiz & Exam");
     return "MEGAVISION";
   })();
-
-  // Full-viewport immersive layout for Live Video Conference Room (Kelas Online & Kelas Online Local)
-  const isLiveMeetingRoute = Boolean(
-    pathname?.match(/^\/(?:meetings|kelas-online-local)\/[^/]+\/live$/)
-  );
-  if (isLiveMeetingRoute) {
-    return <>{children}</>;
-  }
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
@@ -873,7 +845,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 );
               })}
               <div className={`my-3 border-t border-slate-200 ${sidebarCollapsed ? "mx-1" : "mx-2"}`} />
-              {[{href:'/library',label:t('nav.library'),icon:Library,active:pathname?.startsWith('/library')},{href:'/meetings',label:t('nav.meetings'),icon:Video,active:Boolean(pathname?.startsWith('/meetings'))},{href:'/kelas-online-local',label:tr('Kelas Online Local','Local Online Class'),icon:Radio,active:Boolean(pathname?.startsWith('/kelas-online-local'))},{href:'/assistant',label:tr('Vira','Vira'),icon:Bot,active:Boolean(pathname?.startsWith('/assistant'))},{href:'/profile',label:t('nav.profile'),icon:UserCog,active:pathname?.startsWith('/profile')}].map((item)=>{
+              {[{href:'/library',label:t('nav.library'),icon:Library,active:pathname?.startsWith('/library')},{href:'/assistant',label:tr('Vira','Vira'),icon:Bot,active:Boolean(pathname?.startsWith('/assistant'))},{href:'/profile',label:t('nav.profile'),icon:UserCog,active:pathname?.startsWith('/profile')}].map((item)=>{
                 const NavIcon=item.icon; const isActive=!!item.active;
                 const itemLocked = item.href === '/assistant' && isViraLocked;
                 if (itemLocked) {
@@ -1076,29 +1048,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </div>
             </div>
 
-            {/* Right: Session Timer, Language Switcher & Notifications */}
+            {/* Right: Language Switcher & Notifications */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-              {typeof sessionRemainingSeconds === "number" && (
-                <Link
-                  href="/profile"
-                  title={tr(
-                    "Sisa masa berlaku sesi login (maks. 24 jam)",
-                    "Remaining login session time (max 24 hours)"
-                  )}
-                  className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold tabular-nums transition ${
-                    sessionRemainingSeconds <= 300
-                      ? "bg-amber-50 border-amber-200 text-amber-800"
-                      : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
-                  }`}
-                >
-                  <Clock className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {String(Math.floor(Math.max(0, sessionRemainingSeconds) / 3600)).padStart(2, "0")}:
-                    {String(Math.floor((Math.max(0, sessionRemainingSeconds) % 3600) / 60)).padStart(2, "0")}:
-                    {String(Math.max(0, sessionRemainingSeconds) % 60).padStart(2, "0")}
-                  </span>
-                </Link>
-              )}
               <LanguageSwitcher />
               <button
                 type="button"
@@ -1260,40 +1211,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
             {activeRole === "trainee" && (
               <>
-                <Link
-                  href="/kelas-online-local"
-                  onClick={() => {
-                    setMobileMoreOpen(false);
-                    dispatchNavigationStart("/kelas-online-local");
-                  }}
-                  className={`p-3.5 rounded-2xl border flex items-center gap-3 transition ${
-                    pathname?.startsWith("/kelas-online-local")
-                      ? "bg-blue-50 border-blue-300 text-blue-700"
-                      : "bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100"
-                  }`}
-                >
-                  <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                      pathname?.startsWith("/kelas-online-local")
-                        ? "bg-blue-600 text-white"
-                        : "bg-emerald-50 text-emerald-600 border border-emerald-100"
-                    }`}
-                  >
-                    <Radio className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-semibold leading-tight">
-                      {tr("Kelas Online Local", "Local Online Class")}
-                    </div>
-                    <div className="text-xs text-slate-500 mt-0.5 truncate">
-                      {tr(
-                        "Tatap muka WebRTC lokal, background cam & absensi otomatis",
-                        "Local WebRTC class, virtual cam background & auto attendance"
-                      )}
-                    </div>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
-                </Link>
                 <Link
                   href="/library"
                   onClick={() => {
@@ -1507,33 +1424,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 </Link>
               );
             })}
-            <Link
-              href="/meetings"
-              onClick={() => {
-                setMobileMoreOpen(false);
-                dispatchNavigationStart("/meetings");
-              }}
-              aria-current={pathname?.startsWith("/meetings") ? "page" : undefined}
-              className={`relative flex flex-col items-center justify-center gap-1 px-1 transition-[transform,color] duration-200 motion-reduce:transition-none active:translate-y-0.5 active:scale-95 ${
-                pathname?.startsWith("/meetings")
-                  ? "-translate-y-1 text-blue-700 font-semibold"
-                  : "translate-y-0 text-slate-500 hover:text-slate-800 font-medium"
-              }`}
-            >
-              {pathname?.startsWith("/meetings") && (
-                <span className="absolute top-0 w-8 h-0.5 rounded-full bg-blue-600" />
-              )}
-              <span className={`flex h-8 w-10 items-center justify-center rounded-xl border ${
-                pathname?.startsWith("/meetings")
-                  ? "border-blue-200 bg-blue-50 text-blue-700"
-                  : "border-transparent bg-transparent"
-              }`}>
-                <Video className="w-5 h-5" />
-              </span>
-              <span className="text-[10px] leading-none truncate max-w-full">
-                {tr("Kelas Online", "Online Class")}
-              </span>
-            </Link>
             <button
               type="button"
               onClick={() => setMobileMoreOpen((v) => !v)}

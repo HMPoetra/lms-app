@@ -9,7 +9,6 @@ export type LmsDbSchemaName =
   | "curriculum"
   | "assessment"
   | "training_ops"
-  | "meeting"
   | "library"
   | "ai_assistant"
   | "certification"
@@ -46,13 +45,12 @@ export const LMS_DOMAIN_SCHEMAS: readonly DomainSchemaDefinition[] = [
   {
     schema: "identity",
     label: "Identitas, Auth & Profil",
-    purpose: "Akun user, foto profil permanen, sesi login 24 jam, revoked JWT, token verifikasi email & notifikasi user.",
+    purpose: "Akun user, foto profil permanen, sesi login 24 jam, revoked JWT & notifikasi user.",
     tables: [
       "users",
       "user_profile_images",
       "user_sessions",
       "revoked_tokens",
-      "email_verification_tokens",
       "notifications",
     ],
   },
@@ -96,17 +94,6 @@ export const LMS_DOMAIN_SCHEMAS: readonly DomainSchemaDefinition[] = [
       "enrollments",
       "learning_assignments",
       "material_progress_logs",
-    ],
-  },
-  {
-    schema: "meeting",
-    label: "Kelas Online & WebRTC Local",
-    purpose: "Ruang kelas virtual, peserta meeting, absensi ruang, pesan obrolan & sinyal WebRTC.",
-    tables: [
-      "virtual_rooms",
-      "virtual_room_participants",
-      "virtual_room_messages",
-      "virtual_room_events",
     ],
   },
   {

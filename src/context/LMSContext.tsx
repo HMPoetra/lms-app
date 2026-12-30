@@ -1321,7 +1321,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               setSessionExpiresAtUnix(meData.expiresAtUnix);
               setSessionRemainingSeconds(
                 meData.remainingSeconds ??
-                  Math.max(0, meData.expiresAtUnix - Math.floor(Date.now() / 1000))
+                Math.max(0, meData.expiresAtUnix - Math.floor(Date.now() / 1000))
               );
             }
           }
@@ -1349,7 +1349,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         warnedTwoMinuteRef.current = sessionExpiresAtUnix;
         notifyAction(
           "warning",
-          "Sesi login Anda tersisa kurang dari 5 menit (batas maksimal 24 jam). Harap simpan pekerjaan Anda."
+          "Sesi Anda akan berakhir dalam kurang dari 5 menit karena tidak ada aktivitas. Harap simpan pekerjaan Anda."
         );
       }
       if (rem === 0 && !expiredRedirectingRef.current) {
@@ -1376,6 +1376,69 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => clearInterval(timer);
   }, [isAuthenticated, sessionExpiresAtUnix, notifyAction]);
 
+  // Sliding 24-hour inactivity timeout: real user activity triggers a silent ping (throttled every 5 min)
+  useEffect(() => {
+    if (!isAuthenticated || typeof window === "undefined") return;
+    let lastActivityAt = Date.now();
+    let lastPingSentAt = Date.now();
+    let pingInFlight = false;
+
+    const markActive = () => {
+      lastActivityAt = Date.now();
+    };
+    const events: Array<keyof WindowEventMap> = [
+      "pointerdown",
+      "keydown",
+      "scroll",
+      "mousemove",
+    ];
+    for (const ev of events) {
+      window.addEventListener(ev, markActive, { passive: true });
+    }
+
+    const sendActivityPing = async () => {
+      if (pingInFlight) return;
+      if (lastActivityAt <= lastPingSentAt) return;
+      pingInFlight = true;
+      const sentAt = Date.now();
+      try {
+        const res = await fetch("/api/auth/ping", {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { "x-lms-silent": "1" },
+        });
+        if (res.ok) {
+          const data = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            expiresAtUnix?: number;
+          };
+          if (data.ok && typeof data.expiresAtUnix === "number") {
+            setSessionExpiresAtUnix(data.expiresAtUnix);
+            lastPingSentAt = sentAt;
+          }
+        }
+      } catch {
+        // Ignore transient network errors; next active check retries cleanly
+      } finally {
+        pingInFlight = false;
+      }
+    };
+
+    const interval = window.setInterval(() => {
+      if (Date.now() - lastPingSentAt >= 5 * 60 * 1000) {
+        void sendActivityPing();
+      }
+    }, 60 * 1000);
+
+    return () => {
+      window.clearInterval(interval);
+      for (const ev of events) {
+        window.removeEventListener(ev, markActive);
+      }
+    };
+  }, [isAuthenticated]);
+
   // Auto-recover when network comes back or user returns to the tab after a transient session check failure
   useEffect(() => {
     if (!sessionCheckError) return;
@@ -1397,8 +1460,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const p = String(pathname || "");
     if (
       p.startsWith("/quiz/play") ||
-      p.startsWith("/login") ||
-      /^\/(?:meetings|kelas-online-local)\/[^/]+\/live/.test(p)
+      p.startsWith("/login")
     ) {
       return;
     }
@@ -1615,6 +1677,15 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       pendingMutationsRef.current += 1;
       lastRawStateTextRef.current = "";
       actionQueueRef.current = actionQueueRef.current.then(async () => {
+        const taskId = loadingManager.startTask({
+          kind: "action",
+          scope: `action:${action}`,
+          title: "Menyimpan Perubahan Data",
+          statusText: "Menyinkronkan aksi ke server LMS...",
+          mode: "determinate",
+          progress: 24,
+          blocking: false,
+        });
         try {
           const res = await fetch("/api/lms/actions", {
             method: "POST",
@@ -1622,7 +1693,16 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             headers: withCsrfHeaders({ "Content-Type": "application/json" }),
             body: JSON.stringify({ action, payload }),
           });
+          loadingManager.advanceTask(taskId, {
+            progress: 72,
+            statusText: "Memproses respons server...",
+          });
           if (res.status === 401 && isAuthenticated && !expiredRedirectingRef.current) {
+            loadingManager.failTask(taskId, {
+              message: "Sesi login telah berakhir.",
+              kind: "unauthorized",
+              allowRetry: false,
+            });
             expiredRedirectingRef.current = true;
             currentUserRef.current = GUEST_USER;
             setCurrentUser(GUEST_USER);
@@ -1642,14 +1722,20 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             sessionInvalidated?: boolean;
           };
           if (!res.ok || !json.ok) {
-            notifyAction(
-              "error",
-              json.error || `Perubahan ${action} ditolak oleh server dan dikembalikan.`
-            );
+            const errMsg =
+              json.error || `Perubahan ${action} ditolak oleh server dan dikembalikan.`;
+            loadingManager.failTask(taskId, {
+              message: errMsg,
+              kind: classifyLoadingError(new Error(errMsg), res.status).kind,
+              allowRetry: false,
+            });
+            setTimeout(() => loadingManager.dismissTask(taskId), 2600);
+            notifyAction("error", errMsg);
             await refreshStateFromServer();
             return;
           }
           if (json.sessionInvalidated) {
+            loadingManager.completeTask(taskId, "Sesi diperbarui");
             expiredRedirectingRef.current = true;
             currentUserRef.current = GUEST_USER;
             setCurrentUser(GUEST_USER);
@@ -1672,7 +1758,15 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             storeRef.current = json.snapshot;
             setStore(json.snapshot);
           }
-        } catch {
+          loadingManager.completeTask(taskId, "Perubahan tersimpan");
+        } catch (err) {
+          const classified = classifyLoadingError(err);
+          loadingManager.failTask(taskId, {
+            message: classified.message,
+            kind: classified.kind,
+            allowRetry: false,
+          });
+          setTimeout(() => loadingManager.dismissTask(taskId), 2600);
           notifyAction("warning", `Sinkronisasi ${action} ke server gagal, memuat ulang state.`);
           await refreshStateFromServer();
         } finally {
@@ -1680,7 +1774,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       });
     },
-    [notifyAction, refreshStateFromServer]
+    [isAuthenticated, notifyAction, refreshStateFromServer]
   );
 
   const can = useCallback(
@@ -1818,7 +1912,7 @@ export const LMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setSessionExpiresAtUnix(json.expiresAtUnix);
           setSessionRemainingSeconds(
             json.expiresInSeconds ??
-              Math.max(0, json.expiresAtUnix - Math.floor(Date.now() / 1000))
+            Math.max(0, json.expiresAtUnix - Math.floor(Date.now() / 1000))
           );
         }
         setIsStoreHydrated(true);

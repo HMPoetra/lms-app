@@ -36,12 +36,12 @@ const QUICK_PROMPTS_BY_ROLE: Record<string, string[]> = {
   trainer: [
     "Apakah saya masih ada tugas?",
     "Bagaimana alur pengajuan approval modul dan program?",
-    "Bagaimana cara menggunakan Kelas Online Local & merekam sesi?",
+    "Bagaimana cara menambahkan materi dan menyusun jadwal?",
   ],
   trainee: [
     "Apakah saya masih ada tugas?",
     "Bagaimana progres nilai & modul saya saat ini?",
-    "Bagaimana cara gabung Kelas Online Local & pakai Raise Hand?",
+    "Bagaimana cara memperbarui foto profil saya?",
   ],
 };
 

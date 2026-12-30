@@ -205,7 +205,6 @@ const SENSITIVE_AUDIT_KEYS = new Set([
   "nikHmac",
   "emailEncrypted",
   "phoneEncrypted",
-  "googleSub",
   "codeHash",
   "verificationCode",
   "csrfToken",
@@ -1006,13 +1005,13 @@ export function computeRepositoryMetrics(
     accessible: canAccessRepositoryGroup(role, "governance"),
     breakdown: hasPermission(role, "view_audit_logs")
       ? [
-          {
-            key: "audit",
-            label: "Log Audit Aktivitas",
-            count: snapshot.auditLogs.length,
-            href: "/repository/governance",
-          },
-        ]
+        {
+          key: "audit",
+          label: "Log Audit Aktivitas",
+          count: snapshot.auditLogs.length,
+          href: "/repository/governance",
+        },
+      ]
       : [],
   };
 

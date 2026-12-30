@@ -40,7 +40,6 @@ import {
 } from "@/lib/lms-approval";
 import { evaluateTieredProgramSessionsProgress } from "@/lib/lms-engine";
 import { dispatchNavigationStart } from "@/components/LoadingIndicators";
-import { detectInternalMeetingCode } from "@/components/meetings/EmbeddedMeetingCard";
 
 const InAppResourceModal = dynamic(
   () => import("@/components/InAppMaterialViewer").then((m) => m.InAppResourceModal),
@@ -283,9 +282,6 @@ export function FutureLeaderTraineeSection({
                           {comps.length > 0 && (
                             <div className="space-y-1.5">
                               {comps.map((comp) => {
-                                const codeMatch = comp.contentUrl
-                                  ? detectInternalMeetingCode(comp.contentUrl)
-                                  : null;
                                 const isQuizComp =
                                   (comp.kind === "quiz" ||
                                     comp.kind === "exam" ||
@@ -359,16 +355,6 @@ export function FutureLeaderTraineeSection({
                                             {comp.contentType === "Exam" ? "Buka Ujian" : "Buka Quiz"}
                                           </span>
                                         </Link>
-                                      ) : codeMatch ? (
-                                        <a
-                                          href={`/kelas-online-local/${encodeURIComponent(codeMatch)}?tab=meeting`}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold transition"
-                                        >
-                                          <Video className="w-3 h-3" />
-                                          <span>Masuk Kelas</span>
-                                        </a>
                                       ) : comp.contentUrl && !comp.contentUrl.startsWith("#") ? (
                                         <button
                                           type="button"

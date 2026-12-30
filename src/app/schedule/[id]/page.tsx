@@ -164,13 +164,7 @@ export default function ScheduleBatchAttendancePage() {
       showToast(res.error || "Gagal menyimpan presensi.", "error");
       return;
     }
-    if ((schedule.method === "Online" || schedule.method === "Hybrid") && status === "Hadir") {
-      showToast(
-        "Presensi Hadir tersimpan! Akses kuis virtual_session pada modul terkait otomatis terbuka bagi peserta."
-      );
-    } else {
-      showToast(`Status presensi diperbarui menjadi ${status}.`);
-    }
+    showToast(`Status presensi diperbarui menjadi ${status}.`);
   };
 
   const handleBulkStatus = (status: AttendanceStatus) => {
@@ -184,13 +178,7 @@ export default function ScheduleBatchAttendancePage() {
       showToast(res.error || "Gagal memperbarui presensi massal.", "error");
       return;
     }
-    showToast(
-      `Seluruh ${batchEnrollments.length} peserta ditandai "${status}".${(schedule.method === "Online" || schedule.method === "Hybrid") &&
-        status === "Hadir"
-        ? " Akses kuis virtual_session otomatis terbuka."
-        : ""
-      }`
-    );
+    showToast(`Seluruh ${batchEnrollments.length} peserta ditandai "${status}".`);
   };
 
   const statusBadgeClass = (st: AttendanceStatus) => {
@@ -312,18 +300,6 @@ export default function ScheduleBatchAttendancePage() {
             </span>
           </div>
         </div>
-
-        {(schedule.method === "Online" || schedule.method === "Hybrid") && (
-          <div className="p-3.5 rounded-xl bg-cyan-50/70 border border-cyan-200 text-xs text-cyan-950 flex items-center gap-2.5">
-            <Unlock className="w-4 h-4 text-cyan-700 shrink-0" />
-            <span>
-              <strong>Integrasi Virtual Session Otomatis:</strong> Peserta yang dicatat{" "}
-              <strong>Hadir</strong> pada batch {schedule.method} ini akan otomatis terbuka akses kuis{" "}
-              <code>virtual_session</code> (Zoom/Meet) untuk modul{" "}
-              <strong>{getModuleTitle(schedule.moduleId)}</strong> di Portal Trainee.
-            </span>
-          </div>
-        )}
       </div>
 
       {/* KPI Summary Cards */}

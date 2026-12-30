@@ -115,7 +115,7 @@ function getMaterialTypeIcon(contentType: ModuleMaterial["contentType"]) {
       return CheckCircle2;
     case "Kelas Online":
     case "Virtual Meeting":
-      return Video;
+      return FileText;
     case "Quiz":
       return Gamepad2;
     case "Exam":
@@ -613,14 +613,6 @@ export function TraineePortalClient({
       })
       .filter((entry) => entry.total > 0);
   }, [unifiedQueue, completedIds, mySubmissions, activeEnrollment]);
-
-  const virtualMeetingItems = useMemo(
-    () =>
-      unifiedQueue.filter(
-        (it) => it.material?.contentType === "Kelas Online" || it.material?.contentType === "Virtual Meeting"
-      ),
-    [unifiedQueue]
-  );
 
   const activeModuleCategories = useMemo(
     () => (activeModule ? getModuleActiveCategories(activeModule.id) : []),
@@ -2012,66 +2004,6 @@ export function TraineePortalClient({
                         </div>
                       )}
                     </div>
-
-                    {/* Sesi Meeting Online di Modul (jika ada) */}
-                    {virtualMeetingItems.length > 0 && (
-                      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-sm space-y-3">
-                        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                            <Video className="w-4 h-4 text-blue-600 shrink-0" />
-                            <span>Sesi Meeting Modul</span>
-                          </h2>
-                          <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                            {virtualMeetingItems.length} sesi
-                          </span>
-                        </div>
-                        <div className="space-y-2">
-                          {virtualMeetingItems.map((mItem) => {
-                            const mLocked = Boolean(queueLockMap.get(mItem.key)?.locked);
-                            const mDone = isQueueItemDone(mItem);
-                            const mHref = buildTraineeLessonHref({
-                              enrollmentId: activeEnrollment.id,
-                              itemKey: mItem.key,
-                              previewTraineeId: activePreviewParam,
-                            });
-                            if (mLocked) {
-                              return (
-                                <div
-                                  key={mItem.key}
-                                  className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 flex items-center justify-between gap-2"
-                                >
-                                  <span className="truncate font-medium">
-                                    #{mItem.queueOrder} {mItem.title}
-                                  </span>
-                                  <Lock className="w-3.5 h-3.5 shrink-0" />
-                                </div>
-                              );
-                            }
-                            return (
-                              <Link
-                                key={mItem.key}
-                                href={mHref}
-                                onClick={() => dispatchNavigationStart(mHref)}
-                                className="group p-3 rounded-xl bg-blue-50/50 hover:bg-blue-50 border border-blue-200/80 flex items-center justify-between gap-2 transition"
-                              >
-                                <div className="min-w-0">
-                                  <div className="text-xs sm:text-sm font-semibold text-slate-900 group-hover:text-blue-700 truncate">
-                                    #{mItem.queueOrder} {mItem.title}
-                                  </div>
-                                  <div className="text-xs text-slate-500">
-                                    {mDone
-                                      ? "Sudah selesai"
-                                      : formatOptionalMinutes(mItem.estimatedMinutes, "lower") ||
-                                        "Siap dipelajari"}
-                                  </div>
-                                </div>
-                                <ChevronRight className="w-4 h-4 text-blue-600 shrink-0" />
-                              </Link>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
 
                     {/* Modul Lain yang Diikuti (jika > 1) */}
                     {otherEnrollments.length > 0 && (

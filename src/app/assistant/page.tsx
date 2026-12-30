@@ -50,13 +50,13 @@ const ROLE_QUICK_STARTERS: Record<string, string[]> = {
     "Apakah saya masih ada tugas?",
     "Bagaimana cara melakukan evaluasi peserta?",
     "Bagaimana alur mengajukan modul atau program agar disetujui Head Admin?",
-    "Bagaimana cara menggunakan Kelas Online Local, Raise Hand, dan Rekam Sesi?",
+    "Bagaimana cara menambahkan materi dan menyusun jadwal pelatihan?",
   ],
   trainee: [
     "Apakah saya masih ada tugas?",
     "Bagaimana progres nilai, jadwal, dan sertifikat saya saat ini?",
     "Bagaimana cara belajar materi, mengerjakan kuis, dan mengunduh e-sertifikat?",
-    "Bagaimana cara bergabung ke Kelas Online Local menggunakan kode?",
+    "Bagaimana cara memperbarui foto profil saya?",
   ],
 };
 
@@ -738,7 +738,7 @@ export default function LocalAssistantPage() {
             {[
               { label: "Cek Tugas Saya", prompt: "Apakah saya masih ada tugas?" },
               { label: "Briefing Hari Ini", prompt: "Ringkasan dan briefing saya hari ini" },
-              { label: "Jadwal & Kelas", prompt: "Jadwal dan kelas online saya" },
+              { label: "Jadwal Saya", prompt: "Jadwal pelatihan saya" },
               { label: "Notifikasi", prompt: "Cek notifikasi saya" },
             ].map((chip) => (
               <button

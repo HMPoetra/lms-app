@@ -17,13 +17,12 @@ import {
 } from "./server-db";
 import {
   checkNikDuplicateByHmac,
-  consumeEmailVerificationCodeInDb,
   createUserSessionInDb,
-  findUserIdByGoogleSub,
   recordUserLastLoginInDb,
   revokeAllUserSessionsInDb,
   revokeUserSessionInDb,
   saveUserEncryptedPiiAndOnboarding,
+  touchUserSessionActivityInDb,
   updateUserPasswordHashDirectInDb,
   upsertUserSecurityOverlay,
   validateUserSessionInDb,
@@ -131,7 +130,10 @@ const ONBOARDING_ALLOWED_ACTIONS = new Set([
 export async function resolveAuthenticatedSessionFromRequest(request: Request): Promise<{
   user: UserAccount;
   sessionId?: string;
+  token: string;
+  uaHash?: string;
   issuedAtUnix: number;
+  issuedAtMs: number;
   expiresAtUnix: number;
 } | null> {
   const token = extractSessionToken(request);
@@ -170,8 +172,57 @@ export async function resolveAuthenticatedSessionFromRequest(request: Request): 
   return {
     user: safeUser,
     sessionId: claims.jti,
+    token,
+    uaHash: claims.uaHash || uaHash || undefined,
     issuedAtUnix: claims.iat,
+    issuedAtMs: claims.iatMs ?? claims.iat * 1000,
     expiresAtUnix: claims.exp,
+  };
+}
+
+/**
+ * Slides an active, valid session forward to a fresh 24-hour inactivity window
+ * while keeping the original `jti` and `iatMs` so password-change / admin revocations
+ * continue to invalidate the session immediately.
+ */
+export async function refreshAuthenticatedSessionIfNeeded(params: {
+  resolved: NonNullable<Awaited<ReturnType<typeof resolveAuthenticatedSessionFromRequest>>>;
+  minIdleSecondsBeforeRotate?: number;
+}): Promise<{ token: string; expiresAtUnix: number; remainingSeconds: number } | null> {
+  const { resolved, minIdleSecondsBeforeRotate = 300 } = params;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const idleSeconds = nowSec - resolved.issuedAtUnix;
+  if (idleSeconds < minIdleSecondsBeforeRotate) {
+    return null;
+  }
+
+  const nextExpiresAtUnix = nowSec + MAX_SESSION_TTL_SECONDS;
+  const nextToken = signSessionToken(
+    {
+      sub: resolved.user.id,
+      role: resolved.user.role,
+      email: resolved.user.email,
+      jti: resolved.sessionId,
+      uaHash: resolved.uaHash,
+      acctStatus: resolved.user.accountStatus || "Active",
+      iatMs: resolved.issuedAtMs,
+    },
+    MAX_SESSION_TTL_SECONDS
+  );
+
+  await touchUserSessionActivityInDb({
+    sessionId: resolved.sessionId,
+    userId: resolved.user.id,
+    previousToken: resolved.token,
+    nextToken,
+    issuedAtSec: nowSec,
+    expiresAtSec: nextExpiresAtUnix,
+  });
+
+  return {
+    token: nextToken,
+    expiresAtUnix: nextExpiresAtUnix,
+    remainingSeconds: MAX_SESSION_TTL_SECONDS,
   };
 }
 
@@ -342,60 +393,6 @@ export async function authenticateUserCredentialsOnServer(params: {
     loginMethod: "password",
   });
 
-  return {
-    ok: true,
-    status: 200,
-    user: safeUser,
-    token: session.token,
-    expiresAtUnix: session.expiresAtUnix,
-    expiresInSeconds: session.expiresInSeconds,
-  };
-}
-
-export async function authenticateGoogleUserOnServer(params: {
-  googleSub: string;
-  googleEmail: string;
-  ip?: string;
-  headers?: Headers;
-}): Promise<{
-  ok: boolean;
-  status: number;
-  error?: string;
-  user?: UserAccount;
-  token?: string;
-  expiresAtUnix?: number;
-  expiresInSeconds?: number;
-}> {
-  const userId = await findUserIdByGoogleSub(params.googleSub);
-  if (!userId) {
-    return {
-      ok: false,
-      status: 403,
-      error:
-        "Akun Google ini belum dihubungkan ke akun LMS mana pun. Login menggunakan kredensial LMS terlebih dahulu lalu hubungkan Google pada menu Profil Saya.",
-    };
-  }
-  const dbUser = await getDbUserWithHashById(userId);
-  if (!dbUser) {
-    return { ok: false, status: 404, error: "Akun LMS tertaut tidak ditemukan." };
-  }
-  if (!dbUser.isActive || dbUser.accountStatus === "Suspended") {
-    return {
-      ok: false,
-      status: 403,
-      error: "Akun LMS Anda dinonaktifkan.",
-    };
-  }
-
-  const { passwordHash: _ignored, ...safeUser } = dbUser;
-  void _ignored;
-  const session = await issueAuthenticatedSessionForUser({
-    safeUser,
-    ip: params.ip,
-    headers: params.headers,
-    rememberIdentifier: true,
-    loginMethod: "google",
-  });
   return {
     ok: true,
     status: 200,
@@ -634,9 +631,6 @@ export async function executeLmsServerAction(params: {
                 nikMasked: undefined,
                 emailEncrypted: undefined,
                 phoneEncrypted: undefined,
-                googleSub: undefined,
-                googleEmail: undefined,
-                googleConnectedAt: undefined,
                 accountStatus: "Suspended",
                 anonymizedAt: formatDateTimeNow(),
               }),
@@ -893,53 +887,47 @@ export async function completeUserOnboardingOnServer(params: {
       ok: false,
       status: 400,
       error:
-        "Anda wajib menyetujui kebijakan pelindungan & kerahasiaan data pribadi (UU PDP No. 27 Tahun 2022) sebelum mengaktifkan akun.",
+        "Anda wajib membaca dan menyetujui Syarat & Ketentuan serta Kebijakan Privasi sebelum mengaktifkan akun.",
     };
   }
 
-  let newPasswordHash: string | undefined;
-  if (typeof p.newPassword === "string" && p.newPassword.trim().length > 0) {
-    const cleanPw = p.newPassword.trim();
-    if (cleanPw.length < 6) {
-      return {
-        ok: false,
-        status: 400,
-        error: "Kata sandi baru minimal 6 karakter.",
-      };
-    }
-    newPasswordHash = hashPasswordArgon2id(cleanPw);
+  const cleanPw = typeof p.newPassword === "string" ? p.newPassword.trim() : "";
+  if (!cleanPw) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Ubah kata sandi awal wajib diisi sebelum membuka modul.",
+    };
   }
-
-  // Verify email ownership unless already verified for this exact email
-  let emailVerifiedAt =
-    actor.emailVerifiedAt && actor.email.toLowerCase() === cleanEmail
-      ? actor.emailVerifiedAt
-      : undefined;
-  if (!emailVerifiedAt) {
-    const code = String(p.emailVerificationCode || "").trim();
-    if (!/^\d{6}$/.test(code)) {
-      return {
-        ok: false,
-        status: 400,
-        error:
-          "Email wajib diverifikasi dengan kode 6 digit. Tekan Kirim Kode Verifikasi lalu masukkan kodenya.",
-      };
-    }
-    const verifRes = await consumeEmailVerificationCodeInDb({
-      userId: actor.id,
-      email: cleanEmail,
-      rawCode: code,
-      purpose: "profile_verification",
-    });
-    if (!verifRes.ok) {
-      return {
-        ok: false,
-        status: 400,
-        error: verifRes.error || "Kode verifikasi email tidak valid.",
-      };
-    }
-    emailVerifiedAt = formatDateTimeNow();
+  if (cleanPw.length < 6) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Kata sandi baru minimal 6 karakter.",
+    };
   }
+  if (cleanPw.length > 128) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Kata sandi baru maksimal 128 karakter.",
+    };
+  }
+  const currentDbUser = await getDbUserWithHashById(actor.id);
+  if (currentDbUser?.passwordHash) {
+    const isSamePassword = await verifyPasswordScryptAsync(
+      cleanPw,
+      currentDbUser.passwordHash
+    ).catch(() => false);
+    if (isSamePassword) {
+      return {
+        ok: false,
+        status: 400,
+        error: "Kata sandi baru wajib berbeda dari kata sandi awal Anda.",
+      };
+    }
+  }
+  const newPasswordHash = hashPasswordArgon2id(cleanPw);
 
   const nowFull = formatDateTimeNow();
   const retentionDate = new Date();
@@ -1012,10 +1000,9 @@ export async function completeUserOnboardingOnServer(params: {
       phoneNumber: waCheck.data!,
       accountStatus: "Active",
       profileStatus: "Complete",
-      emailVerifiedAt,
       profileCompletedAt: nowFull,
       pdpConsentAt: nowFull,
-      pdpConsentVersion: "UU-PDP-2022-v1",
+      pdpConsentVersion: "TERMS-PRIVACY-2026-v1",
       dataRetentionUntil,
     });
 
@@ -1040,10 +1027,9 @@ export async function completeUserOnboardingOnServer(params: {
       profileStatus: "Complete",
       nikMasked: piiMeta.nikMasked,
       nikVerified: true,
-      emailVerifiedAt,
       profileCompletedAt: nowFull,
       pdpConsentAt: nowFull,
-      pdpConsentVersion: "UU-PDP-2022-v1",
+      pdpConsentVersion: "TERMS-PRIVACY-2026-v1",
       dataRetentionUntil,
     };
 
@@ -1067,7 +1053,6 @@ export async function completeUserOnboardingOnServer(params: {
         placementId: orgData.placementId,
         jobPositionId: orgData.jobPositionId,
         jobLevelId: orgData.jobLevelId,
-        emailVerified: true,
         pdpConsentAt: nowFull,
         passwordChanged: Boolean(newPasswordHash),
       }),

@@ -139,10 +139,10 @@ function appendCompletedQuizMaterialIds(params: {
   const pkg = quizPackageId
     ? snap.quizPackages.find((x) => x.id === quizPackageId)
     : snap.quizPackages.find(
-        (x) =>
-          (x.moduleId === moduleId || x.linkedModuleIds?.includes(moduleId)) &&
-          x.category === category
-      );
+      (x) =>
+        (x.moduleId === moduleId || x.linkedModuleIds?.includes(moduleId)) &&
+        x.category === category
+    );
   const pkgKkm = pkg?.passingGrade ?? mod?.passingGrade ?? 75;
   if (score < pkgKkm) return completed;
 
@@ -1200,10 +1200,10 @@ export function handleOperationsAction(params: {
       if (enrollmentId !== undefined && targetEnr && mod) {
         const examMat = entry.isExam
           ? snap.materials.find(
-              (m) =>
-                m.moduleId === moduleId &&
-                (entry.examMaterialId ? m.id === entry.examMaterialId : m.contentType === "Exam" || Boolean(m.isExam))
-            )
+            (m) =>
+              m.moduleId === moduleId &&
+              (entry.examMaterialId ? m.id === entry.examMaterialId : m.contentType === "Exam" || Boolean(m.isExam))
+          )
           : undefined;
         const examKkm = resolveExamPassingGrade(examMat, mod.passingGrade);
         const nextCompletedIds = appendCompletedQuizMaterialIds({
@@ -1472,7 +1472,7 @@ export function handleOperationsAction(params: {
         if (!single || !single.ok) {
           return fail(
             single?.error ||
-              `Gagal menghapus data nilai #${id}. Tidak ada data yang dihapus.`
+            `Gagal menghapus data nilai #${id}. Tidak ada data yang dihapus.`
           );
         }
         workingSnap = single.nextSnap || workingSnap;
@@ -2529,18 +2529,18 @@ export function handleOperationsAction(params: {
       const nextUsers = linkedUser
         ? snap.users
         : [
-            ...snap.users,
-            buildExternalTraineeUser({
-              traineeId,
-              fullName,
-              phoneNumber: created.phoneNumber,
-              companyId: created.companyId,
-              placementId: created.placementId,
-              jobPositionId: created.jobPositionId,
-              jobLevelId: created.jobLevelId,
-              gender: created.gender,
-            }),
-          ];
+          ...snap.users,
+          buildExternalTraineeUser({
+            traineeId,
+            fullName,
+            phoneNumber: created.phoneNumber,
+            companyId: created.companyId,
+            placementId: created.placementId,
+            jobPositionId: created.jobPositionId,
+            jobLevelId: created.jobLevelId,
+            gender: created.gender,
+          }),
+        ];
 
       let nextSnap: LMSStoreSnapshot = {
         ...snap,
@@ -3082,10 +3082,10 @@ export function handleOperationsAction(params: {
       if (!isAlreadyDone && actor.role === "trainee") {
         const prereq = mod
           ? checkModulePrerequisites({
-              module: mod,
-              modules: snap.modules,
-              traineeEnrollments: traineeEnrs,
-            })
+            module: mod,
+            modules: snap.modules,
+            traineeEnrollments: traineeEnrs,
+          })
           : { ok: true, missingModules: [] };
         if (!prereq.ok) {
           return fail(

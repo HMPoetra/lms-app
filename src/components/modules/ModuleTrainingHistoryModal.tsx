@@ -26,7 +26,6 @@ import { useFeedback } from "@/context/FeedbackContext";
 import { useLanguage } from "@/context/LanguageContext";
 import type { ModuleItem } from "@/lib/lms-types";
 import type {
-  HistoryMeetingSnapshot,
   HistoryQuizSnapshot,
   HistoryResourceCategory,
   HistoryResourceSnapshot,
@@ -103,12 +102,9 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
   const [participantCountText, setParticipantCountText] = useState("");
   const [summaryNotes, setSummaryNotes] = useState("");
 
-  const [selectedMeetings, setSelectedMeetings] = useState<HistoryMeetingSnapshot[]>([]);
   const [selectedQuizzes, setSelectedQuizzes] = useState<HistoryQuizSnapshot[]>([]);
   const [selectedResources, setSelectedResources] = useState<HistoryResourceSnapshot[]>([]);
 
-  const [showAllMeetings, setShowAllMeetings] = useState(false);
-  const [showAllMeetingsList, setShowAllMeetingsList] = useState(false);
   const [showAllQuizzesList, setShowAllQuizzesList] = useState(false);
   const [showAllLibraryList, setShowAllLibraryList] = useState(false);
   const [showAllMaterialsList, setShowAllMaterialsList] = useState(false);
@@ -131,7 +127,6 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
     if (!open) return;
     setErrorMsg(null);
     setSaving(false);
-    setShowAllMeetingsList(false);
     setShowAllQuizzesList(false);
     setShowAllLibraryList(false);
     setShowAllMaterialsList(false);
@@ -151,7 +146,6 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
         initialRecord.participantCount > 0 ? String(initialRecord.participantCount) : ""
       );
       setSummaryNotes(initialRecord.summaryNotes || "");
-      setSelectedMeetings(initialRecord.meetings || []);
       setSelectedQuizzes(initialRecord.quizzes || []);
       setSelectedResources(initialRecord.resources || []);
     } else {
@@ -163,7 +157,6 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
       setInstructorName(defaultInstructorName);
       setParticipantCountText("");
       setSummaryNotes("");
-      setSelectedMeetings([]);
       setSelectedQuizzes([]);
       setSelectedResources([]);
     }
@@ -172,18 +165,6 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
   const moduleSchedules = useMemo(
     () => (sources?.schedules || []).filter((s) => s.moduleId === moduleId),
     [sources?.schedules, moduleId]
-  );
-
-  const visibleMeetings = useMemo(() => {
-    const all = sources?.meetings || [];
-    if (showAllMeetings) return all;
-    const ended = all.filter((m) => m.roomStatus === "ended");
-    return ended;
-  }, [sources?.meetings, showAllMeetings]);
-
-  const endedMeetingCount = useMemo(
-    () => (sources?.meetings || []).filter((m) => m.roomStatus === "ended").length,
-    [sources?.meetings]
   );
 
   const visibleQuizzes = useMemo(() => {
@@ -224,26 +205,6 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
   }, [sources?.materials, resourceSearch, onlyUsedResources, moduleId]);
 
   if (!open) return null;
-
-  const isMeetingSelected = (roomCode: string) =>
-    selectedMeetings.some((m) => m.roomCode === roomCode);
-
-  const toggleMeeting = (item: HistoryMeetingSnapshot) => {
-    if (isMeetingSelected(item.roomCode)) {
-      setSelectedMeetings((prev) => prev.filter((m) => m.roomCode !== item.roomCode));
-      return;
-    }
-    setSelectedMeetings((prev) => [...prev, item]);
-    if (!sessionTitle.trim()) {
-      setSessionTitle(`Riwayat Pelatihan: ${item.roomName}`);
-    }
-    if (item.endedAt && /^\d{4}-\d{2}-\d{2}/.test(item.endedAt)) {
-      setTrainingDate(item.endedAt.slice(0, 10));
-    }
-    if (!participantCountText && item.joinedParticipantCount > 0) {
-      setParticipantCountText(String(item.joinedParticipantCount));
-    }
-  };
 
   const isQuizSelected = (quizPackageId: string) =>
     selectedQuizzes.some((q) => q.quizPackageId === quizPackageId);
@@ -317,15 +278,14 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
       return;
     }
     if (
-      selectedMeetings.length === 0 &&
       selectedQuizzes.length === 0 &&
       selectedResources.length === 0 &&
       summaryNotes.trim().length < 5
     ) {
       setErrorMsg(
         tr(
-          "Pilih minimal 1 Kelas Online, Quiz, atau Video/PDF/Tutorial (atau isi ringkasan minimal 5 karakter).",
-          "Select at least 1 Online Class, Quiz, or Video/PDF/Tutorial (or enter summary notes)."
+          "Pilih minimal 1 Quiz atau Video/PDF/Tutorial (atau isi ringkasan minimal 5 karakter).",
+          "Select at least 1 Quiz or Video/PDF/Tutorial (or enter summary notes)."
         )
       );
       return;
@@ -349,7 +309,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
           instructorName: instructorName.trim(),
           participantCount: participantCountText ? Number(participantCountText) : undefined,
           summaryNotes: summaryNotes.trim(),
-          meetings: selectedMeetings,
+          meetings: [],
           quizzes: selectedQuizzes,
           resources: selectedResources,
         }),
@@ -409,8 +369,8 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
               </h2>
               <p className="text-[11px] text-slate-500 truncate">
                 {tr(
-                  "Arsipkan Kelas Online yang sudah selesai bersama Quiz, Tutorial, Video, dan PDF yang telah digunakan.",
-                  "Archive completed Online Classes along with used Quizzes, Tutorials, Videos, and PDFs."
+                  "Arsipkan Quiz, Tutorial, Video, dan PDF yang telah digunakan dalam pelatihan.",
+                  "Archive used Quizzes, Tutorials, Videos, and PDFs from training."
                 )}
               </p>
             </div>
@@ -528,7 +488,7 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
                 type="number"
                 min={0}
                 max={5000}
-                placeholder="Otomatis dari meeting/quiz jika dikosongkan"
+                placeholder="Otomatis dari quiz jika dikosongkan"
                 value={participantCountText}
                 onChange={(e) => setParticipantCountText(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white focus:outline-none focus:border-blue-500"
@@ -536,158 +496,13 @@ export const ModuleTrainingHistoryModal: React.FC<ModuleTrainingHistoryModalProp
             </div>
           </div>
 
-          {/* 1. Kelas Online yang Sudah Selesai */}
-          <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Video className="w-4 h-4 text-emerald-700" />
-                <span className="text-xs font-extrabold text-emerald-950 uppercase">
-                  1. {tr("Kelas Online yang Sudah Selesai", "Completed Online Classes")}
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                  {selectedMeetings.length} dipilih
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showAllMeetings}
-                    onChange={(e) => setShowAllMeetings(e.target.checked)}
-                    className="rounded border-emerald-300 text-emerald-600"
-                  />
-                  <span>
-                    {tr(
-                      `Tampilkan semua status (${sources?.meetings.length || 0})`,
-                      `Show all statuses (${sources?.meetings.length || 0})`
-                    )}
-                  </span>
-                </label>
-                <button
-                  type="button"
-                  onClick={onRefreshSources}
-                  disabled={loadingSources}
-                  className="text-[11px] font-bold px-2 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
-                >
-                  {loadingSources ? "Memuat..." : "Muat Ulang"}
-                </button>
-              </div>
-            </div>
-
-            {loadingSources && !sources ? (
-              <div className="p-4 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-                <OpenBookAnimation size="xs" />
-                <span>Memuat daftar Kelas Online dari Supabase...</span>
-              </div>
-            ) : visibleMeetings.length === 0 ? (
-              <div className="p-3.5 rounded-xl bg-white border border-dashed border-emerald-300 text-xs text-slate-600 text-center space-y-1">
-                <p className="font-semibold">
-                  {endedMeetingCount === 0
-                    ? "Belum ada Kelas Online berstatus Selesai (Ended)."
-                    : "Tidak ada Kelas Online yang cocok."}
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  Setelah Anda membuat Kelas Online dan menekan Akhiri Kelas Online, ruang tersebut otomatis muncul di sini — atau centang &ldquo;Tampilkan semua status&rdquo;.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {(showAllMeetingsList ? visibleMeetings : visibleMeetings.slice(0, 6)).map((rm) => {
-                  const active = isMeetingSelected(rm.roomCode);
-                  return (
-                    <button
-                      key={rm.roomCode}
-                      type="button"
-                      onClick={() =>
-                        toggleMeeting({
-                          roomCode: rm.roomCode,
-                          roomName: rm.roomName,
-                          roomStatus: rm.roomStatus,
-                          hostName: rm.hostName,
-                          startedAt: rm.startedAt,
-                          endedAt: rm.endedAt,
-                          joinedParticipantCount: rm.joinedParticipantCount,
-                          participantNames: rm.participantNames,
-                          messageCount: rm.messageCount,
-                        })
-                      }
-                      className={`p-3 rounded-xl border text-left transition flex items-start gap-2.5 ${
-                        active
-                          ? "bg-white border-emerald-600 ring-2 ring-emerald-500/20"
-                          : "bg-white/85 border-emerald-200 hover:border-emerald-400"
-                      }`}
-                    >
-                      <div
-                        className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
-                          active
-                            ? "bg-emerald-600 border-emerald-600 text-white"
-                            : "border-slate-300 bg-white"
-                        }`}
-                      >
-                        {active && <Check className="w-3 h-3" />}
-                      </div>
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                          <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                            {rm.roomCode}
-                          </span>
-                          <span
-                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
-                              rm.roomStatus === "ended"
-                                ? "bg-slate-800 text-white"
-                                : rm.roomStatus === "active"
-                                  ? "bg-emerald-600 text-white"
-                                  : "bg-amber-100 text-amber-800"
-                            }`}
-                          >
-                            {rm.roomStatus === "ended"
-                              ? "Selesai Digunakan"
-                              : rm.roomStatus === "active"
-                                ? "Live Aktif"
-                                : "Terjadwal"}
-                          </span>
-                        </div>
-                        <div className="text-xs font-bold text-slate-900 line-clamp-1">
-                          {rm.roomName}
-                        </div>
-                        <div className="text-[10px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <span>Host: {rm.hostName}</span>
-                          <span>• {rm.joinedParticipantCount} Peserta</span>
-                          <span>• {rm.messageCount} Chat</span>
-                        </div>
-                        {rm.endedAt && (
-                          <div className="text-[10px] text-slate-400">
-                            Selesai: {formatIsoShort(rm.endedAt)}
-                          </div>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-                </div>
-                {visibleMeetings.length > 6 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllMeetingsList((v) => !v)}
-                    className="text-[11px] font-semibold text-emerald-700 hover:underline"
-                  >
-                    {showAllMeetingsList
-                      ? tr("Tampilkan lebih sedikit", "Show fewer")
-                      : tr(`Tampilkan semua (${visibleMeetings.length})`, `Show all (${visibleMeetings.length})`)}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* 2. Quiz & Evaluasi yang Sudah Digunakan */}
+          {/* 1. Quiz & Evaluasi yang Sudah Digunakan */}
           <div className="p-4 rounded-xl border border-purple-200 bg-purple-50/40 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Gamepad2 className="w-4 h-4 text-purple-700" />
                 <span className="text-xs font-extrabold text-purple-950 uppercase">
-                  2. {tr("Quiz / Evaluasi yang Sudah Digunakan", "Used Quizzes & Evaluations")}
+                  1. {tr("Quiz / Evaluasi yang Sudah Digunakan", "Used Quizzes & Evaluations")}
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[10px] font-bold">
                   {selectedQuizzes.length} dipilih
